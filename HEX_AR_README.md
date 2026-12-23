@@ -184,6 +184,19 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 - `HEX_AR_IDEAS.md`: أفكار التطوير القادمة (منها نموذج لغوي بمفتاح API لتحسين الصياغة + مهارات).
 - `HEX_AR_README.md`: هذا الملف.
 
+## اختبار الواجهة بدون هاتف (x86_64 + apksim في WSL)
+
+`apksim` (droidsim) المدمج في Android CLI يعمل على Linux x86_64 / macOS arm64 فقط، ولا يقبل APK يحوي مكتبات arm64 فقط. لذلك تبقى نسخة التوزيع arm64-v8a، ويُبنى للاختبار فقط APK يضم x86_64 (مجلد `lib/x86_64/`):
+
+1. مؤقتاً في `android/app/build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a", "x86_64") }`.
+2. من `android`: `.\gradlew.bat :app:assembleRelease --console=plain` مع `HEX_ANDROID_KEYSTORE_PROPERTIES=.keystore-ar\keystore.properties` و`C:\Program Files\Git\usr\bin` في PATH (كما في `build-hex-ar.ps1`)، ثم انسخ `app-release.apk` إلى مسار اختبار وأعد `build.gradle.kts` بـ `git checkout --`.
+3. من WSL (فيه `android` CLI ‏1.1.17205650 وapksim مثبتان مسبقاً):
+   - ملف جهاز عربي: انسخ profile الهاتف إلى `~/.config/droidsim/profiles/phone-ar.json` مع `"locale": "ar"`.
+   - التشغيل: `ANDROID_CLI_APKSIM=1 android apksim -- /mnt/c/.../HexAR-x86.apk --headless --instance hexar-ar --fresh --profile phone-ar --timeout 900`.
+   - لقطة: `ANDROID_CLI_APKSIM=1 android apksim -- screenshot hexar-ar out.png`؛ تفاعل: `... -- input hexar-ar tap X Y` / `swipe X1 Y1 X2 Y2 MS` / `text "..."`؛ شجرة الواجهة: `... -- ctl hexar-ar dump-views`.
+   - لفتح شاشة الإعدادات مباشرة (تخطي معالج الإعداد): ضع في `~/.apksim/run/hexar-ar/data/data/ly.anoma.hex.ar/shared_prefs/setup.xml` القيمة `<int name="page" value="3" />` قبل تشغيل المثيل دون `--fresh`.
+4. حدود apksim: لا يشغّل لوحة مفاتيح Hex كلوحة مفاتيح نظام (لا IME)، ولا يختبر الإملاء/الميكروفون الفعلي؛ اختبرهما على هاتف حقيقي. محاكي Pixel_9 على ويندوز (WHPX + x86_64) شغّل النسخة x86_64 لكنه علّق بـ `QEMU2 main loop` عند الانتقال إلى شاشة الاختبار، فلا يُعتمد عليه.
+
 ## سجل التغييرات
 
 ### 0.2.4-ar (2026-12-24)
@@ -196,3 +209,4 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 - إضافة Labs › OpenCode AI (تحسين الصياغة عبر OpenCode / OpenCode Go بمفتاح مشفر).
 - تطبيق مراجعة الترجمة العربية الكاملة: صيغ جمع عربية كاملة (6 لكل جمع)، إصلاحات XML والاقتباسات والمصطلحات والتذكير/التأنيث، وتعريب أوصاف المفاتيح لقارئ الشاشة.
 - `update-hex-ar-translations.ps1` لتوليد جدول المراجعة، وتحديث `HEX_AR_TRANSLATIONS.md` (652 مدخلاً / 712 صفاً).
+- اختبار الواجهة في WSL عبر apksim بنسخة اختبار x86_64: تأكيد RTL والترجمة في الإعداد والرئيسية والمختبرات وصفحة OpenCode AI (حفظ المفتاح مشفّراً عبر Keystore وتبديل OpenCode Go).
