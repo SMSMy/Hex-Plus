@@ -108,7 +108,7 @@
     <string name="keyboard_menu_style">النمط</string>
     <string name="keyboard_menu_language">اللغة</string>
     <string name="keyboard_menu_next_dictation">الإملاء التالي</string>
-    <string name="keyboard_menu_feedback">تغذية الكتابة الراجعة</string>
+    <string name="keyboard_menu_feedback">استجابة الكتابة</string>
     <string name="keyboard_menu_accents">المزيد من الأحرف</string>
     <string name="keyboard_menu_clipboard">الحافظة</string>
     <string name="keyboard_paste_copied">لصق «%1$s»</string>

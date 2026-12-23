@@ -149,6 +149,8 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 
 - `build-hex-ar.ps1`: بناء APK منسوخ إلى `dist` وإلى `C:\Code-backup`.
 - `check-hex-ar-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders (شغّله بعد كل دمج من upstream).
+- `HEX_AR_TRANSLATIONS.md`: جدول مراجعة الترجمة العربية كاملاً (630 مدخلاً: المفتاح + الإنجليزية + العربية) لتعديل وتحسين الترجمة.
+- `HEX_AR_IDEAS.md`: أفكار التطوير القادمة (منها نموذج لغوي بمفتاح API لتحسين الصياغة + مهارات).
 - `HEX_AR_README.md`: هذا الملف.
 
 ## سجل التغييرات
