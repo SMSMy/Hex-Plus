@@ -102,7 +102,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             // order is fixed and nothing is recorded.
             Page.Language -> {
                 val recent = ime.feedback.recentLanguagesFirst
-                val languages = if (recent) DictationLanguage.recentFirst(prefs.recentLanguages) else DictationLanguage.entries
+                val languages = if (recent) DictationLanguage.recentFirst(prefs.recentLanguages) else DictationLanguage.supported
                 (listOf(null) + languages).forEach { value ->
                     row(value?.label ?: automatic(choices = true), if (prefs.language == value) chosen else "") {
                         prefs.language = value; ime.nextEnglish = null

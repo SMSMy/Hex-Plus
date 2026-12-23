@@ -1,0 +1,37 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- إرسال الملاحظات، بنفس صياغة نموذج Hex على iPhone. -->
+    <string name="feedback_send_feedback">إرسال ملاحظات</string>
+    <string name="feedback_problem">مشكلة</string>
+    <string name="feedback_idea">فكرة</string>
+    <string name="feedback_question">سؤال</string>
+    <string name="feedback_other">أخرى</string>
+    <string name="feedback_subject">الموضوع (اختياري)</string>
+    <string name="feedback_message">ماذا حدث، أو ماذا تريد؟</string>
+    <string name="feedback_count">%1$s من %2$s حرف</string>
+    <string name="feedback_pictures">الصور</string>
+    <string name="feedback_add">إضافة</string>
+    <string name="feedback_add_picture">إضافة صورة</string>
+    <string name="feedback_picture">الصورة %1$d</string>
+    <string name="feedback_remove_picture">إزالة الصورة %1$d</string>
+    <string name="feedback_window_note">الصورة الأولى هي Hex كما كان عند فتح هذا. يُستبعد منها أي إملاء معروض في الرئيسية.</string>
+    <string name="feedback_picture_unreadable">تعذّر فتح تلك الصورة.</string>
+    <string name="feedback_email">البريد الإلكتروني للرد (اختياري)</string>
+    <string name="feedback_sends_email">عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وبريدك الإلكتروني، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها، ومعرّف تثبيت عشوائي يجمع تقاريرك، إلى صندوق ملاحظات Anomaly (Bellhop). لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر.</string>
+    <string name="feedback_sends_anonymous">عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها إلى صندوق ملاحظات Anomaly (Bellhop). بدون بريد إلكتروني تكون الرسالة مجهولة الهوية: لا يُرسل معرّف تثبيت، ولا يمكن الرد عليها. لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر.</string>
+    <string name="feedback_send">إرسال</string>
+    <string name="feedback_sending">جارٍ الإرسال… %1$d%%</string>
+    <string name="feedback_retrying">جارٍ الإرسال… إعادة المحاولة</string>
+    <string name="feedback_message_too_long">الرسالة طويلة جدًا. اجعلها أقل من 20,000 حرف.</string>
+    <string name="feedback_pictures_too_large">الصور كبيرة جدًا معًا. أزل واحدة وحاول مرة أخرى.</string>
+    <string name="feedback_invalid_email">يبدو أن هذا البريد الإلكتروني غير صحيح. صححه، أو امسحه للإرسال بدونه.</string>
+    <string name="feedback_offline">تعذّر الإرسال: يبدو أن هاتفك غير متصل. رسالتك لا تزال هنا؛ حاول مرة أخرى عند الاتصال.</string>
+    <string name="feedback_too_large">هذا كبير جدًا للإرسال. أزل صورة، أو أضف صورة أصغر، وحاول مرة أخرى.</string>
+    <string name="feedback_unsupported_image">تعذّرت قراءة إحدى الصور. أزلها وحاول مرة أخرى.</string>
+    <string name="feedback_try_later">هناك تقارير كثيرة جدًا الآن. حاول مرة أخرى بعد قليل.</string>
+    <string name="feedback_unavailable">الملاحظات غير متاحة في هذا الإصدار من Hex.</string>
+    <string name="feedback_failed">تعذّر إرسال ملاحظاتك. حاول مرة أخرى بعد قليل.</string>
+    <string name="feedback_thanks_title">شكرًا على ملاحظاتك</string>
+    <string name="feedback_thanks_email">وصلت إلى فريق Hex. إذا ردوا، ستتلقى بريدًا إلكترونيًا على %1$s، وستحتاج إلى تأكيد عنوانك مرة واحدة من ذلك البريد. لم يُرسل أي بريد إلكتروني بعد.</string>
+    <string name="feedback_thanks_anonymous">وصلت إلى فريق Hex. لم تضف بريدًا إلكترونيًا، لذا أُرسلت مجهولة الهوية ولا يمكن الرد عليها.</string>
+    <string name="feedback_thanks">وصلت إلى فريق Hex.</string>
+</resources>

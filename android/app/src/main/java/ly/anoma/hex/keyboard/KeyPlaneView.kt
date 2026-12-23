@@ -1285,8 +1285,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
     fun refreshSpace() {
         val next = ime.preferences.options(ime.nextEnglish)
-        // Translation is always from Spanish, also while Automatic listens for it among other languages.
-        val label = if (next.translate) context.getString(R.string.keyboard_space_translate, DictationLanguage.Spanish.label)
+        // Translation is always from Arabic, also while Automatic listens for it among other languages.
+        val label = if (next.translate) context.getString(R.string.keyboard_space_translate, DictationLanguage.Arabic.label)
             else next.spoken.label
         spaceKey.contentDescription = context.getString(R.string.keyboard_space)
         // What TalkBack's long click does, which follows Labs › Keyboard › Hold space: dictate on and off, or the list.

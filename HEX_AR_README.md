@@ -1,0 +1,162 @@
+# Hex AR — نسخة أندرويد محلية تدعم العربية والإنجليزية فقط
+
+هذا المجلد هو **نسخة (fork) محلية** من مشروع Hex الأصلي:
+- الأصل / Upstream: https://github.com/anomalyco/hex
+- الفرع الأصلي: `dev`
+- آخر قاعدة (base commit) أُخذت منها هذه النسخة: `3eb05cff34877db34231d1c8716417e89bd5cdaa` (2026-12-23)
+- فرع العمل المحلي: `hex-ar` (من `dev`)
+- ريموت `upstream` يشير إلى مستودع الأصل.
+
+## القاعدة الثابتة لهذه النسخة
+
+**ندعم العربية والإنجليزية فقط — لا نُعيد أي لغة أخرى إطلاقاً في هذا الـ fork.**
+
+تفاصيل ذلك:
+- **الإملاء (Dictation):** العربية `ar` والإنجليزية `en` فقط. `DictationLanguage.supported = [English, Arabic]`، و`DictationLanguage.matching()` لا يعيد غير `en`/`ar`.
+- **تخطيط لوحة المفاتيح:** الإنجليزية والعربية فقط، والكيبورد العربي متاح مباشرة **بدون** مفتاح Labs (`Spoken.available() = [English, Arabic]`).
+- **واجهة التطبيق:** إنجليزية افتراضياً + ترجمة عربية كاملة في `android/app/src/main/res/values-ar/`؛ بقية ترجمات `values-de/es/fr/it/nb/ru/tr/zh-rCN` محذوفة عمداً، والواجهة تتبع لغة النظام (عربي/إنجليزي) مع `locales_config` عربي/إنجليزي.
+- **بقية لغات الكود** قد تبقى في enums/اختبارات الأصل للتوافق البرمجي، لكن يجب أن تبقى **مخفية وغير قابلة للاختيار** في كل واجهات التطبيق.
+- **جميع الميزات كما هي:** لم تُحذف أي ميزة؛ تجارب Labs باقية كما هي (أُزيل فقط مفتاحا Labs لكيبورد العربية/الكورية لأن العربية صارت أساسية ولأن الكورية مخفية).
+
+## هوية النسخة والتثبيت بجانب Google Play
+
+- Package / applicationId: `ly.anoma.hex.ar` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview`)
+- اسم التطبيق: **Hex AR**
+- versionName: `0.2.4-ar` (base `0.2.4` + لاحقة `-ar`)، versionCode: 7
+- التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
+- شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
+- لا يستخدم التطبيق تحديثات Google Play ولا Hex Preview الرسمية؛ يُحدَّث ببناء APK جديد بنفس المفتاح وتثبيته فوق القديم.
+
+## البناء (Windows)
+
+المتطلبات (موجودة على هذا الجهاز):
+- JDK 21 (`C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot`)
+- Android SDK: `C:\Users\hshli\AppData\Local\Android\Sdk` (platform `android-36`، build-tools `36.0.0`، cmake `3.22.1`، NDK `27.2.12479018`)
+- GNU patch من Git for Windows: `C:\Program Files\Git\usr\bin\patch.exe`
+- `android/local.properties` يحدد `sdk.dir` (غير مُتتبَّع).
+
+أمر البناء الجاهز (يضبط PATH وkeystore ويبني وينسخ الـ APK):
+
+```powershell
+cd C:\Code-backup\Hex-AR
+.\build-hex-ar.ps1
+```
+
+الناتج:
+- `C:\Code-backup\Hex-AR\dist\Hex-AR-<version>-ar.apk` (حالياً `Hex-AR-0.2.4-ar.apk`)
+- نسخة أيضاً في `C:\Code-backup\Hex-AR-<version>-ar.apk`
+
+أو يدوياً:
+
+```powershell
+cd C:\Code-backup\Hex-AR\android
+$env:PATH = 'C:\Program Files\Git\usr\bin;' + $env:PATH   # لـ patch المستخدم في CMake
+$env:HEX_ANDROID_KEYSTORE_PROPERTIES = 'C:\Code-backup\Hex-AR\.keystore-ar\keystore.properties'
+.\gradlew.bat :app:assembleRelease --console=plain
+```
+
+ملاحظة: أول بناء ينزّل تبعيات Gradle وwhisper.cpp/transcribe.cpp (تحتاج إنترنت) ثم يُخزّنها.
+
+## ماذا تغيّر عن الأصل؟ (ملفات الـ fork)
+
+1. `android/app/build.gradle.kts`
+   - `release`: `applicationIdSuffix = ".ar"` و`versionNameSuffix = "-ar"` للتثبيت بجانب Play.
+   - إصلاح بناء ويندوز: إيجاد `cmake.exe` و`llvm-nm.exe` في فحص المكتبات الأصلية (`merge*NativeLibs`).
+2. `android/app/src/main/AndroidManifest.xml` + `android/app/src/main/res/xml/locales_config.xml`
+   - دعم RTL موجود أصلاً (`supportsRtl=true`)، وإضافة `android:localeConfig` بلغتين `ar` و`en`.
+3. `android/app/src/main/java/ly/anoma/hex/speech/SpeechOptions.kt`
+   - إضافة `DictationLanguage.Arabic("ar", "العربية", Spoken.Arabic)`.
+   - `DictationLanguage.supported = [English, Arabic]` وقصر `matching/automatic/candidates/recentFirst/recorded` عليها.
+   - `Spoken.available()` يعيد `[English, Arabic]` فقط (العربية بلا شرط Labs).
+   - تفعيل «Translate what I say» للعربية: `translatable` للعربية، و`writtenIn` يترجم فقط عندما تكون اللغة المُختارة العربية.
+4. `android/app/src/main/java/ly/anoma/hex/HexSettings.kt`
+   - قائمة لغة الإملاء = `DictationLanguage.supported`، قائمة التخطيط = `Spoken.available()`.
+   - إزالة صفَّي Labs للكيبورد العربي والكوري فقط.
+   - نصوص الترجمة/التنظيف تشير للعربية بدل الإسبانية.
+5. `android/app/src/main/java/ly/anoma/hex/keyboard/SpeechMenu.kt`
+   - قائمة اللغة في قائمة Hex = اللغة المدعومة فقط.
+6. `android/app/src/main/java/ly/anoma/hex/keyboard/KeyPlaneView.kt`
+   - لافتة مفتاح المسافة عند الترجمة تستخدم `DictationLanguage.Arabic.label`.
+7. `android/app/src/main/cpp/hexspeech.cpp`
+   - `hex_whisper_state_set_languages(..., translate ? whisper_lang_id("ar") : -1)` بدل `"es"` حتى يترجم Whisper العربية إلى الإنجليزية عند اختيارها ضمن Automatic listens.
+8. `android/app/src/main/res/values/strings.xml` و`strings_keyboard.xml`
+   - `app_name` = `Hex AR`.
+   - تحديث نصوص الترجمة والتنظيف لتناسب العربية/الإنجليزية فقط.
+   - `keyboard_space_translate` صار قابلاً للترجمة (وفي `values-ar`: `%1$s ← الإنجليزية`).
+9. `android/app/src/main/res/values-ar/` (جديد)
+   - ترجمة عربية كاملة لكل النصوص: 630 مدخلاً (618 string + 12 plurals) في 5 ملفات (`strings.xml`, `strings_keyboard.xml`, `strings_diagnostics.xml`, `strings_feedback.xml`, `strings_emoji.xml`).
+10. حذف مجلدات الترجمات الأخرى: `values-de`, `values-es`, `values-fr`, `values-it`, `values-nb`, `values-ru`, `values-tr`, `values-zh-rCN`.
+11. `HEX_AR_README.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `.gitignore`.
+
+## نظام الإملاء العربي — كيف يعمل وما حدوده
+
+- النماذج الموجودة أصلاً في تطبيق أندرويد هي **Whisper multilingual**:
+  - `whisper-tiny.bin` (ggml-tiny-q5_1) مدمج داخل APK.
+  - `whisper-small-q5_1` (~190MB) يُحمَّل عند الإعداد (النموذج الافتراضي).
+  - كلاهما يدعم العربية نظرياً؛ التطبيق سابقاً لم يكن يمرر `language="ar"` أبداً.
+- الآن عند اختيار العربية أو Automatic على جهاز عربي تُمرَّر `ar` إلى Whisper، فيكتب النص العربي.
+- **Translate what I say** مع العربية يستخدم مهمة الترجمة في Whisper (عربي → إنجليزي).
+- **حدود يجب تذكرها:**
+  - دقة الإملاء العربي تعتمد على النموذج (small أفضل من tiny) وجودة الصوت.
+  - الكيبورد العربي **للكتابة فقط** حالياً: لا يوجد نموذج كتابة عربي (لا تنبؤات/تصحيح تلقائي/سحب) — كما في الأصل.
+  - «تنظيف ما أقوله» (SpokenCleanup) و«علامات الترقيم المنطوقة» و«تنسيق القوائم» لها قواعد إنجليزية فقط؛ مع العربية تمر كما هي (الميزات موجودة وتعمل للإنجليزية).
+  - Whisper قد يخرج علامات ترقيم لاتينية `.` `,` في النص العربي؛ هذا متوقع حالياً.
+
+## التحديث من المشروع الأصلي (مهم للمستقبل)
+
+المستودع الحالي مستنسخ بعمق 1 (shallow) لتسريع أول بناء. **قبل أول دمج لتحديث من upstream** نفّذ مرة واحدة لجلب التاريخ الكامل (وإلا لن يجد Git سلفاً مشتركاً):
+
+```powershell
+cd C:\Code-backup\Hex-AR
+git fetch --unshallow upstream dev
+```
+
+ثم لكل تحديث:
+
+```powershell
+cd C:\Code-backup\Hex-AR
+git status                       # يجب أن يكون نظيفاً أو اعمل commit لتغييراتك
+git fetch upstream dev
+git log --oneline HEAD..upstream/dev | Select-Object -First 30   # شوف الجديد
+git merge upstream/dev           # أو git rebase upstream/dev (أنظف تاريخاً؛ حل التعارضات)
+```
+
+قواعد حل التعارضات والحفاظ على الـ fork:
+1. **لا تُرجِع اللغات الأخرى:** لا تعِد `values-de/es/fr/...` ولا `Spoken.available` متعدد اللغات ولا قوائم `DictationLanguage.entries` غير المقيّدة ولا صفوف Labs للكيبورد العربي/الكوري.
+2. حافظ على `applicationIdSuffix = ".ar"` و`versionNameSuffix = "-ar"` وعلى إصلاحات ويندوز في `build.gradle.kts`.
+3. حافظ على `Spoken.Arabic` و`DictationLanguage.Arabic` و`DictationLanguage.supported` وترتيب `matching()` وقصر `automatic/candidates/recentFirst/recorded`.
+4. حافظ على تحويل الترجمة العربية في `SpeechOptions.kt` (`translatable`/`writtenIn`) وفي `hexspeech.cpp` (`whisper_lang_id("ar")`).
+5. إذا أضاف upstream نصوصاً جديدة إلى `res/values/strings*.xml`:
+   - أضف ترجمتها إلى `res/values-ar/strings*.xml` بنفس أسماء المفاتيح والـ placeholders.
+   - شغّل `.\check-hex-ar-translations.ps1` لمعرفة الناقص أو عدم تطابق الـ placeholders.
+   - النص غير المترجم يسقط تلقائياً إلى الإنجليزية، لكن الأفضل ترجمته.
+6. إذا أضاف upstream لغات/خيارات/إعدادات تخص لغات أخرى، أخفها من الواجهة مع إبقاء الكود متماسكاً (أو أبقها غير قابلة للاختيار).
+7. راجع `git diff upstream/dev --stat` وتأكد أن ملفات `values-ar` الجديدة ما زالت كاملة.
+8. اختبر يدوياً على الهاتف (أو المحاكي إذا توفرت صورة arm64):
+   - التطبيق يظهر باسم **Hex AR** بجانب **Hex** ولا يستبدله.
+   - الواجهة عربية عند لغة النظام العربية، وإنجليزية عند الإنجليزية.
+   - قائمة لغة الإملاء: Automatic / العربية / English فقط.
+   - قائمة تخطيط الكيبورد: Automatic / العربية / English فقط، والعربية تظهر بدون Labs.
+   - الإملاء بالعربية يكتب نصاً عربياً (بعد تحميل نموذج small أو بالنموذج المدمج).
+   - الترجمة (Translate what I say) مع العربية تكتب الإنجليزية.
+9. ابنِ ووزّع:
+   ```powershell
+   .\build-hex-ar.ps1
+   ```
+   عند رفع إصدار جديد: عدّل `versionName`/`versionCode` في `android/app/build.gradle.kts` (يبقى `-ar` تلقائياً) ثم أعد البناء؛ ثبّت فوق القديم (نفس مفتاح التوقيع) لتحافظ على البيانات.
+
+## أدوات مساعدة
+
+- `build-hex-ar.ps1`: بناء APK منسوخ إلى `dist` وإلى `C:\Code-backup`.
+- `check-hex-ar-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders (شغّله بعد كل دمج من upstream).
+- `HEX_AR_README.md`: هذا الملف.
+
+## سجل التغييرات
+
+### 0.2.4-ar (2026-12-24)
+- أول بناء: قاعدة `dev` عند `3eb05cf`.
+- دعم العربية والإنجليزية فقط في الواجهة والإملاء والكيبورد.
+- ترجمة عربية كاملة للواجهة (630 مدخلاً).
+- إضافة الإملاء العربي عبر Whisper الموجود أصلاً + ترجمة عربية→إنجليزية.
+- كيبورد عربي متاح مباشرة بدون Labs.
+- نسخة مستقلة `ly.anoma.hex.ar` باسم Hex AR.

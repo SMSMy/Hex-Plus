@@ -3,7 +3,7 @@
          Russian (values-ru) and German (values-de). Spanish, French, Italian and Norwegian have only the emoji picker's
          titles, so lint is told not to expect the rest there (MissingTranslation); every string here has a Chinese, a
          Turkish, a Russian and a German one. -->
-    <string name="app_name" translatable="false">Hex</string>
+    <string name="app_name" translatable="false">Hex AR</string>
     <string name="full_keyboard">Full keyboard</string>
     <string name="voice_only">Voice only</string>
     <string name="back">Back</string>
@@ -101,12 +101,12 @@
     <string name="dictation_end_with_period">End with a period</string>
     <string name="dictation_end_with_period_detail">Off drops the final period, keeps ? and !</string>
     <string name="settings_translate">Translate what I say</string>
-    <string name="settings_translate_detail">Speak Spanish, Hex writes English</string>
-    <string name="settings_translate_heard">Spanish Hex hears is written in English; other languages as spoken</string>
-    <string name="settings_translate_needs_spanish">Spanish to English only. Set Dictation language to Español to use it</string>
+    <string name="settings_translate_detail">Speak Arabic, Hex writes English</string>
+    <string name="settings_translate_heard">Arabic Hex hears is written in English; English stays as spoken</string>
+    <string name="settings_translate_needs_spanish">Arabic to English only. Set Dictation language to العربية to use it</string>
     <string name="settings_clean">Clean up what I say</string>
     <string name="settings_clean_detail">Drops ums, repeats and corrected words</string>
-    <string name="settings_clean_unavailable">Available for English, Spanish, German, Norwegian and Indonesian</string>
+    <string name="settings_clean_unavailable">Available for English</string>
     <string name="dictation_vocabulary">Custom vocabulary</string>
     <string name="dictation_vocabulary_detail">Spell names and terms your way</string>
     <string name="dictation_vocabulary_hint">One name or term per line</string>

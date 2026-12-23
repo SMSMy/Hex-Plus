@@ -21,3 +21,8 @@ __pycache__/
 /.render
 /captures
 /ios/scripts/.build-german-capitals/
+
+# Hex AR local fork: local signing keystore and built APK copies (do not commit secrets/artifacts).
+/.keystore-ar/
+/dist/
+

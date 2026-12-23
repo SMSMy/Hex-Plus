@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- Labs › التشخيص، في Hex Preview ونسخ التصحيح. -->
+    <string name="labs_troubleshooting">استكشاف الأخطاء وإصلاحها</string>
+    <string name="diagnostics">التشخيص</string>
+    <string name="diagnostics_detail">تقرير عن كيفية عمل Hex على هذا الهاتف</string>
+    <string name="diagnostics_contents">يتضمن التقرير طراز هذا الهاتف، وإصدار Android، والذاكرة، والمعالج، ودعم الاهتزاز، وإصدار Hex، والإعدادات، وأوقات الاختبارات، ومدة آخر إملاء لك. لا شيء مما كتبته أو قلته، ولا يُرسل أي شيء.</string>
+    <string name="diagnostics_check">فحص هذا الهاتف</string>
+    <string name="diagnostics_none">انقر على «فحص هذا الهاتف» أو على اختبار لإنشاء التقرير.</string>
+    <string name="diagnostics_copy">نسخ التقرير</string>
+    <string name="diagnostics_speed">اختبار السرعة</string>
+    <string name="diagnostics_speed_detail">يحوّل مقطعًا إنجليزيًا مضمّنًا مدته 11 ثانية إلى نص مرتين بكل طريقة يمكن لـ Hex تشغيله بها. قد يستغرق ذلك بضع دقائق.</string>
+    <string name="diagnostics_run_app">التشغيل في التطبيق</string>
+    <string name="diagnostics_run_keyboard">التشغيل في لوحة المفاتيح</string>
+    <string name="diagnostics_run_keyboard_detail">ثم افتح حقل نص في تطبيق آخر</string>
+    <string name="diagnostics_waiting">افتح حقل نص في تطبيق آخر لبدء ذلك</string>
+    <string name="diagnostics_running">جارٍ تشغيل %1$d من %2$d</string>
+    <string name="diagnostics_done">تم. الأوقات موجودة في التقرير.</string>
+    <string name="diagnostics_failed">لم يتم تحميل نموذج الكلام</string>
+    <string name="diagnostics_haptics">الاهتزاز اللمسي</string>
+    <string name="diagnostics_haptics_detail">اكتب بضعة أحرف في تطبيق آخر، مثل الرسائل، ثم عُد إلى هنا.</string>
+    <string name="diagnostics_tick">النقر عبر الهزاز</string>
+    <string name="diagnostics_tick_detail">ما يشغّله ضغط المفتاح، وفق مفاتيح Hex</string>
+    <string name="diagnostics_android_tap">النقر بالطريقة التي يستخدمها Android للوحات المفاتيح</string>
+    <string name="diagnostics_android_tap_detail">نقرة لوحة المفاتيح الخاصة بـ Android، والتي تتحكم فيها إعداداته</string>
+    <string name="diagnostics_tap_press">ضغط المفتاح</string>
+    <string name="diagnostics_tap_release">رفع المفتاح المضغوط</string>
+    <string name="diagnostics_tap_start">بدء الإملاء</string>
+    <string name="diagnostics_tap_end">انتهاء الإملاء</string>
+    <string name="diagnostics_tap_word">كلمة Delete المطول</string>
+    <string name="diagnostics_tap_heavy_click">نقرة قوية</string>
+    <string name="diagnostics_tap_click">نقرة</string>
+    <string name="diagnostics_tap_tick">نبضة</string>
+    <string name="diagnostics_tap_predefined" formatted="false">%1$s: %2$s الخاص بـ Android</string>
+    <string name="diagnostics_tap_pulse" formatted="false">%1$s: نبضة مدتها %2$d مللي ثانية %3$s، لأن هذا الهاتف لا يوفر %4$s الخاص بـ Android</string>
+    <string name="diagnostics_tap_default_strength">بالقوة الافتراضية للهاتف</string>
+    <string name="diagnostics_tap_strength" formatted="false">بقوة %1$d%%</string>
+    <string name="diagnostics_pulse">نبضة أقوى</string>
+    <string name="diagnostics_pulse_detail">نبضة طويلة بكامل القوة، مهما كانت المفاتيح</string>
+    <string name="diagnostics_strip_running">جارٍ تشغيل اختبار سرعة Hex…</string>
+    <string name="diagnostics_strip_done">انتهى اختبار السرعة. انقر لعرضه</string>
+    <string name="diagnostics_dismiss">إغلاق</string>
+</resources>

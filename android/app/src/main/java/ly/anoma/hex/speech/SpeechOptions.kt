@@ -31,17 +31,16 @@ internal enum class Spoken(val code: String, val label: String, val hasModel: Bo
             "no", "nb", "nn" -> Norwegian
             else -> entries.firstOrNull { it.code == code }
         }
-        /** The layouts Keyboard › Keyboard layout offers: the Arabic and Korean ones only while their Labs › Keyboard
-         * switch is on, so the lab off hides it exactly as a shipped build does. */
+        /** The layouts Keyboard › Keyboard layout offers in this build: English and Arabic only. */
         fun available(arabicLayout: Boolean = false, koreanLayout: Boolean = false): List<Spoken> =
-            entries.filter { !it.labs || (it == Arabic && arabicLayout) || (it == Korean && koreanLayout) }
+            listOf(English, Arabic)
     }
 }
 
 /** What Whisper is asked to transcribe ([code], Whisper's name for it) and the layout the
  * keyboard follows while it is the dictation language, when there is one. */
 internal enum class DictationLanguage(val code: String, val label: String, val layout: Spoken?) {
-    English("en", "English", Spoken.English), Spanish("es", "Español", Spoken.Spanish),
+    English("en", "English", Spoken.English), Arabic("ar", "العربية", Spoken.Arabic), Spanish("es", "Español", Spoken.Spanish),
     German("de", "Deutsch", Spoken.German), Norwegian("no", "Norsk", Spoken.Norwegian),
     French("fr", "Français", Spoken.French), Italian("it", "Italiano", Spoken.Italian), Dutch("nl", "Nederlands", null),
     // One entry for Brazil and Portugal: Whisper has a single "pt", and Hex has no regional rules. Its typing
@@ -60,30 +59,30 @@ internal enum class DictationLanguage(val code: String, val label: String, val l
     Indonesian("id", "Indonesia", null);
 
     companion object {
+        /** Dictation languages offered by this build: Arabic and English only. */
+        val supported: List<DictationLanguage> = listOf(English, Arabic)
         fun matching(code: String?): DictationLanguage? = when (code) {
-            "no", "nb", "nn" -> Norwegian
-            // Android's Locale still names Indonesian by its legacy ISO 639 code, "in".
-            "in" -> Indonesian
-            else -> entries.firstOrNull { it.code == code }
+            "en" -> English
+            "ar" -> Arabic
+            else -> null
         }
         /** Automatic: the keyboard's layout when one is chosen there, as iPhone dictation follows the
          * keyboard's language, else the first of the phone's languages Hex dictates, else English. */
         fun automatic(keyboard: Spoken?, system: List<String>): DictationLanguage =
-            entries.firstOrNull { keyboard != null && it.layout == keyboard }
+            supported.firstOrNull { keyboard != null && it.layout == keyboard }
                 ?: system.firstNotNullOfOrNull(::matching) ?: English
         /** Labs › Automatic listens for the language: the languages Automatic chooses among, at most three. Its own
          * language ([keyboard], [automatic]'s) comes first and is kept unless the speech is clearly another; then the
-         * phone's other languages Hex dictates, in the phone's order; then the last one picked by hand ([picked]). Bokmål
-         * and Nynorsk are one ([matching]); Danish, which Hex doesn't dictate, never counts. */
+         * phone's other languages Hex dictates, in the phone's order; then the last one picked by hand ([picked]). */
         fun candidates(keyboard: DictationLanguage, system: List<String>, picked: DictationLanguage?): List<DictationLanguage> =
-            (listOf(keyboard) + system.mapNotNull(::matching) + listOfNotNull(picked)).distinct().take(3)
+            (listOf(keyboard) + system.mapNotNull(::matching) + listOfNotNull(picked)).distinct().filter { it in supported }.take(3)
         /** Labs › Keyboard › Recent languages first: how many hand-picked languages lead the Hex menu's Language page. */
         const val RECENT_LIMIT = 3
-        /** The Language page's order with the lab on: [recent] (newest first), then every other language in its usual order. */
-        fun recentFirst(recent: List<DictationLanguage>): List<DictationLanguage> = (recent + entries).distinct()
+        /** The Language page's order with the lab on: [recent] (newest first), then every other supported language in its usual order. */
+        fun recentFirst(recent: List<DictationLanguage>): List<DictationLanguage> = (recent + supported).distinct()
         /** [recent] once [picked] was chosen by hand: it moves to the front, kept once, at most [RECENT_LIMIT]. */
         fun recorded(recent: List<DictationLanguage>, picked: DictationLanguage): List<DictationLanguage> =
-            (listOf(picked) + recent).distinct().take(RECENT_LIMIT)
+            (listOf(picked) + recent).distinct().filter { it in supported }.take(RECENT_LIMIT)
     }
 }
 
@@ -153,7 +152,7 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
     val languages get() = candidates.ifEmpty { listOf(spoken) }
     /** These options once the decode chose [heard] among [candidates]: the text is formatted and inserted in it, and it
      * was translated only when it was Spanish (whisper-language-choice.patch transcribes any other). */
-    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard, translate = translate && heard == DictationLanguage.Spanish)
+    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard, translate = translate && heard == DictationLanguage.Arabic)
     /** Whisper's prompt and Parakeet's vocabulary. A translated dictation gets only the custom terms, and off
      * the lab's hints are the terms exactly as they always were. */
     val recognitionHints get() = if (!learnFixes || translate) vocabulary else hints
@@ -213,8 +212,8 @@ internal class SpeechPreferences(private val context: Context) {
     /** What a dictation chooses among now ([SpeechOptions.candidates]): empty unless Automatic is chosen with the lab on. */
     val candidates: List<DictationLanguage>
         get() = if (language != null || !listenForLanguage) emptyList() else automaticCandidates
-    /** Whether Translate what I say applies: Spanish is the dictation language, or one Automatic chooses among. */
-    val translatable get() = DictationLanguage.Spanish in candidates.ifEmpty { listOf(spoken) }
+    /** Whether Translate what I say applies: Arabic is the dictation language, or one Automatic chooses among. */
+    val translatable get() = DictationLanguage.Arabic in candidates.ifEmpty { listOf(spoken) }
     // Clean up what I say: on by default, as on Desktop and iPhone; off where the language has no
     // rules (SpokenCleanup.supports), which Settings says rather than a switch reading On.
     var clean: Boolean

@@ -80,7 +80,7 @@
     <string name="keyboard_next">Next keyboard</string>
     <string name="keyboard_hex">Hex dictation</string>
     <string name="keyboard_space">Space</string>
-    <string name="keyboard_space_translate" translatable="false">%1$s → English</string>
+    <string name="keyboard_space_translate">%1$s → English</string>
     <string name="keyboard_period">Period</string>
     <string name="keyboard_comma">Comma</string>
     <string name="keyboard_at">At sign</string>

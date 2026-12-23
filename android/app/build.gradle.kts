@@ -141,6 +141,8 @@ android {
             isJniDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            applicationIdSuffix = ".ar"
+            versionNameSuffix = "-ar"
             signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -220,10 +222,13 @@ tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictati
 // nothing exported but JNI entry points.
 tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview)NativeLibs")) }.configureEach {
     val script = file("src/main/cpp/check-imports.cmake")
-    val cmake = android.sdkDirectory.resolve("cmake/3.22.1/bin/cmake")
-    val nm = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles().orEmpty().map { it.resolve("bin/llvm-nm") }
+    val cmakeDir = android.sdkDirectory.resolve("cmake/3.22.1/bin")
+    val cmake = cmakeDir.resolve("cmake.exe").takeIf { it.isFile } ?: cmakeDir.resolve("cmake")
+    val nm = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles().orEmpty().flatMap {
+        listOf(it.resolve("bin/llvm-nm"), it.resolve("bin/llvm-nm.exe"))
+    }.filter { it.isFile }
     doLast {
-        val tool = nm.first { it.canExecute() }
+        val tool = nm.first()
         val libraries = outputs.files.asFileTree.matching { include("**/*.so") }.files
         check(libraries.isNotEmpty()) { "No native libraries to check" }
         for (library in libraries) {
