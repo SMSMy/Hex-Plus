@@ -10,7 +10,21 @@ $failed = $false
 function Get-Placeholders([string]$text) {
     if ($null -eq $text) { return @() }
     $matches = [regex]::Matches($text, '%(?:\d+\$)?(?:\d+\.\d+f|\d+d|[sd])|%%')
-    return @($matches | ForEach-Object { $_.Value } | Sort-Object)
+    return @($matches | ForEach-Object { $_.Value } | Sort-Object -Unique)
+}
+
+function Read-PluralMap([string]$path) {
+    [xml]$doc = Get-Content $path -Raw -Encoding UTF8
+    $map = @{}
+    foreach ($n in $doc.resources.ChildNodes) {
+        if ($n.NodeType -ne [System.Xml.XmlNodeType]::Element -or $n.LocalName -ne 'plurals') { continue }
+        $key = $n.GetAttribute('name')
+        if (-not $key) { continue }
+        $items = @{}
+        foreach ($it in $n.SelectNodes('item')) { $items[$it.GetAttribute('quantity')] = $it.InnerText }
+        $map[$key] = $items
+    }
+    return $map
 }
 
 function Read-ResourceMap([string]$path) {
@@ -51,7 +65,28 @@ foreach ($name in $files) {
         }
     }
 
-    if ($missing.Count -eq 0 -and $extra.Count -eq 0 -and $placeholderMismatch.Count -eq 0) {
+    # Arabic needs all six Android plural quantities, each keeping every placeholder of the English plural.
+    $pluralProblems = @()
+    $bp = Read-PluralMap $basePath
+    $ap = Read-PluralMap $arPath
+    $arabicQuantities = @('zero', 'one', 'two', 'few', 'many', 'other')
+    foreach ($key in ($bp.Keys | Sort-Object)) {
+        if (-not $ap.ContainsKey($key)) { continue }
+        $needed = @()
+        foreach ($q in $bp[$key].Keys) { $needed += Get-Placeholders $bp[$key][$q] }
+        $needed = @($needed | Sort-Object -Unique)
+        foreach ($q in $arabicQuantities) {
+            if (-not $ap[$key].ContainsKey($q) -or [string]::IsNullOrWhiteSpace($ap[$key][$q])) {
+                $pluralProblems += "$key missing quantity '$q'"
+                continue
+            }
+            $have = Get-Placeholders $ap[$key][$q]
+            $missingPh = @($needed | Where-Object { $have -notcontains $_ })
+            if ($missingPh.Count) { $pluralProblems += "$key [$q] missing placeholders: $($missingPh -join ' ')" }
+        }
+    }
+
+    if ($missing.Count -eq 0 -and $extra.Count -eq 0 -and $placeholderMismatch.Count -eq 0 -and $pluralProblems.Count -eq 0) {
         Write-Host "OK: $name ($($b.Count) keys)" -ForegroundColor Green
     } else {
         $failed = $true
@@ -61,6 +96,10 @@ foreach ($name in $files) {
         if ($placeholderMismatch.Count) {
             Write-Host "  Placeholder mismatch ($($placeholderMismatch.Count)):"
             $placeholderMismatch | ForEach-Object { Write-Host "    $_" }
+        }
+        if ($pluralProblems.Count) {
+            Write-Host "  Plural problems ($($pluralProblems.Count)):"
+            $pluralProblems | ForEach-Object { Write-Host "    $_" }
         }
     }
 }

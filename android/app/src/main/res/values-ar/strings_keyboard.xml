@@ -25,7 +25,7 @@
     <!-- بلغ تسجيل ما مدته دقيقة واحدة: يُدرج نصه مع هذه الملاحظة. -->
     <string name="keyboard_note_minute">توقف عند دقيقة واحدة</string>
     <!-- سحب أثناء الإملاء بلغة إملاء بلا نموذج كتابة (لا تخطيط مثبت) لا يكتب شيئًا: يوضح الشريط ذلك، مرة لكل حقل. %1$s هي اللغة كما يسميها مفتاح المسافة (Nederlands، Polski…). -->
-    <string name="keyboard_note_swipe">الكتابة بالسحب غير متاحة في %1$s بعد</string>
+    <string name="keyboard_note_swipe">الكتابة بالسحب غير متاحة لـ %1$s بعد</string>
     <string name="keyboard_note_dismiss">إغلاق</string>
     <!-- Labs › Keyboard › Learn new words: تهجئة أُبقيت كما كتبت انضمت إلى القاموس الشخصي؛ النقر على السطر يزيلها مجددًا. %1$s هي الكلمة. -->
     <string name="keyboard_note_learned">تمت إضافة «%1$s» إلى قاموسك. انقر للإزالة</string>
@@ -38,16 +38,16 @@
     <string name="keyboard_kept">إدراج الإملاء</string>
     <string name="keyboard_kept_discard">تجاهل الإملاء</string>
     <string name="keyboard_pane">لوحة مفاتيح Hex، %1$s</string>
-    <string name="keyboard_shift_on">Shift مفعّل</string>
-    <string name="keyboard_caps_lock_on">Caps lock مفعّل</string>
+    <string name="keyboard_shift_on">تفعيل الأحرف الكبيرة (Shift)</string>
+    <string name="keyboard_caps_lock_on">تفعيل قفل الأحرف الكبيرة (Caps lock)</string>
     <string name="keyboard_more_characters">إظهار المزيد من الأحرف</string>
     <string name="keyboard_type_held">كتابة %1$s</string>
     <string name="keyboard_space_language_action">لغة الإملاء، %1$s</string>
     <!-- Labs › Keyboard › Hold space to dictate: النقر الطويل لـ TalkBack على مفتاح المسافة يشغّل الإملاء ويوقفه. -->
-    <string name="keyboard_space_dictate_action">أملِ</string>
+    <string name="keyboard_space_dictate_action">إملاء</string>
     <string name="keyboard_transcribing">جارٍ تحويل الكلام إلى نص</string>
     <string name="keyboard_recording">جارٍ التسجيل</string>
-    <string name="keyboard_literal" translatable="false">“%1$s”</string>
+    <string name="keyboard_literal" translatable="false">«%1$s»</string>
     <string name="keyboard_keep">الإبقاء على %1$s</string>
     <string name="keyboard_suggest">اقتراح %1$s</string>
     <string name="keyboard_suggest_emoji">اقتراح الرمز التعبيري %1$s</string>
@@ -81,13 +81,13 @@
     <string name="keyboard_at">علامة @</string>
     <string name="keyboard_slash">شرطة مائلة</string>
     <string name="keyboard_correction">تصحيح %1$s</string>
-    <string name="keyboard_return">إرجاع</string>
+    <string name="keyboard_return">إدخال</string>
     <string name="keyboard_page_numbers" translatable="false">123</string>
-    <string name="keyboard_page_symbols" translatable="false">=\&lt;</string>
+    <string name="keyboard_page_symbols" translatable="false">=\\&lt;</string>
     <string name="keyboard_more_symbols">المزيد من الرموز</string>
     <string name="keyboard_page_swiftkey_symbols" translatable="false">{&amp;=</string>
     <string name="keyboard_tab_label" translatable="false">Tab</string>
-    <string name="keyboard_tab">Tab</string>
+    <string name="keyboard_tab">مفتاح الجدولة (Tab)</string>
     <string name="keyboard_pad_symbols" translatable="false">!?#</string>
     <string name="keyboard_pad">لوحة الأرقام</string>
     <string name="keyboard_pad_label" translatable="false">12\n34</string>
@@ -96,8 +96,8 @@
     <string name="keyboard_symbols">الرموز</string>
     <string name="keyboard_pause">إيقاف مؤقت</string>
     <string name="keyboard_wait">انتظار</string>
-    <string name="keyboard_caps_lock">Caps lock</string>
-    <string name="keyboard_shift">Shift</string>
+    <string name="keyboard_caps_lock">قفل الأحرف الكبيرة (Caps lock)</string>
+    <string name="keyboard_shift">مفتاح الأحرف الكبيرة (Shift)</string>
     <string name="keyboard_delete">حذف</string>
     <string name="keyboard_action_done">تم</string>
     <string name="keyboard_action_go">انتقال</string>
@@ -115,9 +115,13 @@
     <string name="keyboard_menu_volume">مستوى الصوت</string>
     <string name="keyboard_clipboard_empty">يظهر النص الذي تنسخه هنا لمدة ساعة</string>
     <string name="keyboard_clipboard_hint">انقر للصق، واضغط مطولًا للتثبيت أو الحذف</string>
-    <plurals name="keyboard_clipboard_clear_confirm">
-        <item quantity="one">مسح %d نص منسوخ؟ تبقى النصوص المثبتة.</item>
-        <item quantity="other">مسح %d نصوص منسوخة؟ تبقى النصوص المثبتة.</item>
+        <plurals name="keyboard_clipboard_clear_confirm">
+        <item quantity="zero">مسح %d نص منسوخ؟ تبقى النصوص المثبّتة.</item>
+        <item quantity="one">مسح نص منسوخ واحد (%d)؟ تبقى النصوص المثبّتة.</item>
+        <item quantity="two">مسح نصّين منسوخين (%d)؟ تبقى النصوص المثبّتة.</item>
+        <item quantity="few">مسح %d نصوص منسوخة؟ تبقى النصوص المثبّتة.</item>
+        <item quantity="many">مسح %d نصًا منسوخًا؟ تبقى النصوص المثبّتة.</item>
+        <item quantity="other">مسح %d نص منسوخ؟ تبقى النصوص المثبّتة.</item>
     </plurals>
     <string name="keyboard_clipboard_pin">تثبيت</string>
     <string name="keyboard_clipboard_unpin">إلغاء التثبيت</string>
@@ -128,10 +132,10 @@
     <string name="keyboard_menu_automatic">تلقائي</string>
     <string name="keyboard_paste_english">لصق بالإنجليزية</string>
     <string name="keyboard_paste_spoken">لصق كما نُطق</string>
-    <string name="keyboard_menu_clean">تنظيف ما أقوله</string>
+    <string name="keyboard_menu_clean">تنقيح ما أقوله</string>
     <string name="keyboard_menu_clean_unavailable">غير متاح لهذه اللغة</string>
     <string name="keyboard_menu_translate">ترجمة ما أقوله</string>
-    <string name="keyboard_menu_popups">النوافذ المنبثقة للمفاتيح</string>
+    <string name="keyboard_menu_popups">انبثاق المفاتيح</string>
     <string name="keyboard_menu_haptics">الاهتزاز اللمسي للمفاتيح</string>
     <string name="keyboard_on">مفعّل</string>
     <string name="keyboard_off">متوقف</string>

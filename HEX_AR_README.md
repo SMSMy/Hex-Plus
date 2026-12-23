@@ -84,7 +84,8 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = 'C:\Code-backup\Hex-AR\.keystore-ar\keyst
    - تحديث نصوص الترجمة والتنظيف لتناسب العربية/الإنجليزية فقط.
    - `keyboard_space_translate` صار قابلاً للترجمة (وفي `values-ar`: `%1$s ← الإنجليزية`).
 9. `android/app/src/main/res/values-ar/` (جديد)
-   - ترجمة عربية كاملة لكل النصوص: 630 مدخلاً (618 string + 12 plurals) في 5 ملفات (`strings.xml`, `strings_keyboard.xml`, `strings_diagnostics.xml`, `strings_feedback.xml`, `strings_emoji.xml`).
+   - ترجمة عربية كاملة لكل النصوص: 652 مدخلاً (640 string + 12 plurals) في 5 ملفات (`strings.xml`, `strings_keyboard.xml`, `strings_diagnostics.xml`, `strings_feedback.xml`, `strings_emoji.xml`).
+   - كل `<plurals>` يحتوي صيغ الجمع العربية الست (`zero`, `one`, `two`, `few`, `many`, `other`) مع إبقاء كل الـ placeholders في جميع الصيغ.
 10. حذف مجلدات الترجمات الأخرى: `values-de`, `values-es`, `values-fr`, `values-it`, `values-nb`, `values-ru`, `values-tr`, `values-zh-rCN`.
 11. `android/app/src/main/java/ly/anoma/hex/speech/OpenCode.kt` (جديد) + `android/app/src/main/java/ly/anoma/hex/AiSettings.kt` (جديد) + تعديل `HexSettings.kt`/`SpeechOptions.kt`/`MicCapture.kt`:
     - **Labs › OpenCode AI**: تفعيل تحسين صياغة الإملاء عبر OpenCode.
@@ -93,7 +94,15 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = 'C:\Code-backup\Hex-AR\.keystore-ar\keyst
     - جلب النماذج من `/inference/v1/models` أو `/inference/go/v1/models` (نماذج chat-completions فقط) واختيار النموذج.
     - حقل «تعليمات المهارة (اختياري)» يضاف إلى System prompt.
     - خطوة التحسين بعد `SpokenText.format` في `MicCapture.transcribe`؛ عند أي فشل/مهلة/انقطاع يُدرج النص الأصلي كما هو، ولا يُرسل الصوت أبداً.
-12. `HEX_AR_README.md`، `HEX_AR_TRANSLATIONS.md`، `HEX_AR_IDEAS.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `.gitignore`.
+12. `HEX_AR_README.md`، `HEX_AR_TRANSLATIONS.md`، `HEX_AR_IDEAS.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `update-hex-ar-translations.ps1`، `.gitignore`.
+13. تطبيق مراجعة الترجمة الكاملة (`C:\Code-backup\التعليق على الترجمة.md`):
+    - إصلاح تهريب `keyboard_page_symbols` (`=\\&lt;`) وإضافة علامتي التنصيص في `language_list_separator` (`"، "`).
+    - تحويل كل `<plurals>` إلى الصيغ الست الكاملة بدل `one`/`other` فقط.
+    - تغيير `learn_fixes_count` إلى `عدد التصحيحات: %1$d` لتصحيح القواعد لكل الأعداد.
+    - توحيد المصطلحات (التصحيحات، تفعيل، تنقيح ما أقوله، انبثاق المفاتيح، النص الناتج، منقّح، التعرّف على الكلام للتطبيقات، الاستجابة لطلبات الكلام من التطبيقات).
+    - إصلاح التذكير/التأنيث (`#590`, `#591`, `words_count_there`)، وإصلاح صياغات `#14`, `#86`, `#121`, `#188`, `#226`, `#250`, `#341`, `#503`, وغيرها كما في المراجعة.
+    - تعريب أوصاف المفاتيح لقارئ الشاشة (`Shift`, `Caps lock`, `Tab`) مع إبقاء الاسم الفني بين قوسين.
+    - تحديث `check-hex-ar-translations.ps1` ليتحقق من وجود الصيغ الست ومن كل الـ placeholders في كل صيغة، وإضافة `update-hex-ar-translations.ps1` لتوليد `HEX_AR_TRANSLATIONS.md`.
 
 ## OpenCode AI (Labs › OpenCode AI)
 
@@ -120,7 +129,7 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = 'C:\Code-backup\Hex-AR\.keystore-ar\keyst
 - **حدود يجب تذكرها:**
   - دقة الإملاء العربي تعتمد على النموذج (small أفضل من tiny) وجودة الصوت.
   - الكيبورد العربي **للكتابة فقط** حالياً: لا يوجد نموذج كتابة عربي (لا تنبؤات/تصحيح تلقائي/سحب) — كما في الأصل.
-  - «تنظيف ما أقوله» (SpokenCleanup) و«علامات الترقيم المنطوقة» و«تنسيق القوائم» لها قواعد إنجليزية فقط؛ مع العربية تمر كما هي (الميزات موجودة وتعمل للإنجليزية).
+  - «تنقيح ما أقوله» (SpokenCleanup) و«علامات الترقيم المنطوقة» و«تنسيق القوائم» لها قواعد إنجليزية فقط؛ مع العربية تمر كما هي (الميزات موجودة وتعمل للإنجليزية).
   - Whisper قد يخرج علامات ترقيم لاتينية `.` `,` في النص العربي؛ هذا متوقع حالياً.
 
 ## التحديث من المشروع الأصلي (مهم للمستقبل)
@@ -169,8 +178,9 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 ## أدوات مساعدة
 
 - `build-hex-ar.ps1`: بناء APK منسوخ إلى `dist` وإلى `C:\Code-backup`.
-- `check-hex-ar-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders (شغّله بعد كل دمج من upstream).
-- `HEX_AR_TRANSLATIONS.md`: جدول مراجعة الترجمة العربية كاملاً (630 مدخلاً: المفتاح + الإنجليزية + العربية) لتعديل وتحسين الترجمة.
+- `check-hex-ar-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders، ويتحقق من وجود صيغ الجمع العربية الست (`zero`, `one`, `two`, `few`, `many`, `other`) ومن كل الـ placeholders في كل صيغة (شغّله بعد كل دمج من upstream).
+- `update-hex-ar-translations.ps1`: يولّد `HEX_AR_TRANSLATIONS.md` من ملفات `values` و`values-ar` (بما فيها صيغ الجمع الست) بعد أي تعديل على الترجمة.
+- `HEX_AR_TRANSLATIONS.md`: جدول مراجعة الترجمة العربية كاملاً (652 مدخلاً: المفتاح + الإنجليزية + العربية، 712 صفاً مع صيغ الجمع الست) لتعديل وتحسين الترجمة.
 - `HEX_AR_IDEAS.md`: أفكار التطوير القادمة (منها نموذج لغوي بمفتاح API لتحسين الصياغة + مهارات).
 - `HEX_AR_README.md`: هذا الملف.
 
@@ -184,3 +194,5 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 - كيبورد عربي متاح مباشرة بدون Labs.
 - نسخة مستقلة `ly.anoma.hex.ar` باسم Hex AR.
 - إضافة Labs › OpenCode AI (تحسين الصياغة عبر OpenCode / OpenCode Go بمفتاح مشفر).
+- تطبيق مراجعة الترجمة العربية الكاملة: صيغ جمع عربية كاملة (6 لكل جمع)، إصلاحات XML والاقتباسات والمصطلحات والتذكير/التأنيث، وتعريب أوصاف المفاتيح لقارئ الشاشة.
+- `update-hex-ar-translations.ps1` لتوليد جدول المراجعة، وتحديث `HEX_AR_TRANSLATIONS.md` (652 مدخلاً / 712 صفاً).
