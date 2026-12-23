@@ -465,4 +465,27 @@
     <string name="quick_hint">تحدّث، ثم انقر على «إنهاء الإملاء»</string>
     <string name="quick_copied">تم النسخ. الصقه حيث كنت تكتب.</string>
     <string name="quick_close">إغلاق</string>
+    <!-- Labs › OpenCode AI -->
+    <string name="labs_ai">OpenCode AI</string>
+    <string name="ai_title">تحسين الصياغة عبر OpenCode</string>
+    <string name="ai_status_off">متوقف</string>
+    <string name="ai_enable">تحسين صياغة الإملاء عبر OpenCode</string>
+    <string name="ai_enable_detail">يرسل نص الإملاء فقط (وليس الصوت أبداً) إلى OpenCode بعد الإملاء لتحسين الصياغة وعلامات الترقيم. عند الفشل يبقى النص الأصلي.</string>
+    <string name="ai_go">استخدام OpenCode Go</string>
+    <string name="ai_go_detail">استخدم نقطة نهاية اشتراك OpenCode Go بدلاً من OpenCode Models.</string>
+    <string name="ai_model">النموذج</string>
+    <string name="ai_model_choose">اختيار</string>
+    <string name="ai_model_none_selected">لم يُختر نموذج</string>
+    <string name="ai_model_loading">جارٍ جلب النماذج…</string>
+    <string name="ai_model_failed">تعذّر جلب النماذج. تحقق من مفتاح API والاتصال.</string>
+    <string name="ai_model_none">لا توجد نماذج محادثة متاحة.</string>
+    <string name="ai_key">مفتاح API الخاص بـ OpenCode</string>
+    <string name="ai_key_saved">محفوظ ومشفّر على هذا الهاتف</string>
+    <string name="ai_key_missing">لا يوجد مفتاح محفوظ</string>
+    <string name="ai_key_hint">الصق مفتاح API هنا</string>
+    <string name="ai_key_save">حفظ المفتاح</string>
+    <string name="ai_key_clear">إزالة المفتاح</string>
+    <string name="ai_instruction">تعليمات المهارة (اختياري)</string>
+    <string name="ai_instruction_detail">تعليمات إضافية تُضاف إلى طلب تحسين الصياغة، مثل أسلوب الكتابة أو مهمة معيّنة.</string>
+    <string name="ai_instruction_hint">مثال: أعد الصياغة بأسلوب رسمي…</string>
 </resources>

@@ -86,7 +86,28 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = 'C:\Code-backup\Hex-AR\.keystore-ar\keyst
 9. `android/app/src/main/res/values-ar/` (جديد)
    - ترجمة عربية كاملة لكل النصوص: 630 مدخلاً (618 string + 12 plurals) في 5 ملفات (`strings.xml`, `strings_keyboard.xml`, `strings_diagnostics.xml`, `strings_feedback.xml`, `strings_emoji.xml`).
 10. حذف مجلدات الترجمات الأخرى: `values-de`, `values-es`, `values-fr`, `values-it`, `values-nb`, `values-ru`, `values-tr`, `values-zh-rCN`.
-11. `HEX_AR_README.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `.gitignore`.
+11. `android/app/src/main/java/ly/anoma/hex/speech/OpenCode.kt` (جديد) + `android/app/src/main/java/ly/anoma/hex/AiSettings.kt` (جديد) + تعديل `HexSettings.kt`/`SpeechOptions.kt`/`MicCapture.kt`:
+    - **Labs › OpenCode AI**: تفعيل تحسين صياغة الإملاء عبر OpenCode.
+    - مفتاح API يُخزَّن مشفّراً عبر Android Keystore (AES/GCM) في SharedPreferences باسم `ai`.
+    - اختيار OpenCode Models أو **OpenCode Go** (نقطة النهاية `/inference/go/openai/v1` مع ترويسة `x-opencode-session` وUser-Agent خاص `HexAR-Android/...`).
+    - جلب النماذج من `/inference/v1/models` أو `/inference/go/v1/models` (نماذج chat-completions فقط) واختيار النموذج.
+    - حقل «تعليمات المهارة (اختياري)» يضاف إلى System prompt.
+    - خطوة التحسين بعد `SpokenText.format` في `MicCapture.transcribe`؛ عند أي فشل/مهلة/انقطاع يُدرج النص الأصلي كما هو، ولا يُرسل الصوت أبداً.
+12. `HEX_AR_README.md`، `HEX_AR_TRANSLATIONS.md`، `HEX_AR_IDEAS.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `.gitignore`.
+
+## OpenCode AI (Labs › OpenCode AI)
+
+- المسار في التطبيق: **الإعدادات → Labs → OpenCode AI → Polish with OpenCode / تحسين الصياغة عبر OpenCode**.
+- الخطوات:
+  1. الصق مفتاح API من OpenCode Console (`oc_sk_...`) واضغط «حفظ المفتاح».
+  2. اختر «استخدام OpenCode Go» إذا كان لديك اشتراك Go (وإلا اتركه لـ OpenCode Models).
+  3. اضغط «النموذج» ليجلب القائمة من OpenCode ويختار نموذج chat-completions مناسب (مثل `deepseek-v4.1-flash` لـ Go).
+  4. فعّل «تحسين صياغة الإملاء عبر OpenCode»، ويمكن كتابة «تعليمات المهارة» اختيارياً.
+- سلوك التشغيل: بعد الإملاء وتنسيقه يُرسل النص فقط (وليس الصوت) إلى `/chat/completions` مع تعليمات لتحسين الصياغة والترقيم والحفاظ على المعنى، ثم يُدرج الناتج. أي خطأ → يُدرج النص الأصلي.
+- ملاحظات:
+  - النماذج المجانية في OpenCode (المثل `...-free`) غالباً ترفض العملاء الخارجيين (HTTP 403)؛ استخدم نموذجاً مدفوعاً أو نموذج Go.
+  - عند تبديل OpenCode Models ↔ Go، أعد اختيار النموذج إذا لم يكن متاحاً في الطرف الآخر.
+  - عند تعطيل الميزة لا يحدث أي اتصال شبكي.
 
 ## نظام الإملاء العربي — كيف يعمل وما حدوده
 
@@ -158,7 +179,8 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 ### 0.2.4-ar (2026-12-24)
 - أول بناء: قاعدة `dev` عند `3eb05cf`.
 - دعم العربية والإنجليزية فقط في الواجهة والإملاء والكيبورد.
-- ترجمة عربية كاملة للواجهة (630 مدخلاً).
+- ترجمة عربية كاملة للواجهة (652 مدخلاً الآن) + `HEX_AR_TRANSLATIONS.md` للمراجعة.
 - إضافة الإملاء العربي عبر Whisper الموجود أصلاً + ترجمة عربية→إنجليزية.
 - كيبورد عربي متاح مباشرة بدون Labs.
 - نسخة مستقلة `ly.anoma.hex.ar` باسم Hex AR.
+- إضافة Labs › OpenCode AI (تحسين الصياغة عبر OpenCode / OpenCode Go بمفتاح مشفر).

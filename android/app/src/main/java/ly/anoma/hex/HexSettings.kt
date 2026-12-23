@@ -69,9 +69,10 @@ private enum class Page(val title: Int) {
     Feedback(R.string.feedback_send_feedback), Diagnostics(R.string.diagnostics),
     Replacements(R.string.words_replacements), WordsFile(R.string.words_file), KeyColors(R.string.key_color),
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound),
-    HardwareShortcuts(R.string.hardware_shortcut);
+    HardwareShortcuts(R.string.hardware_shortcut), Ai(R.string.ai_title), AiModels(R.string.ai_model);
     val parent get() = when (this) {
-        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts -> Labs
+        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts, Ai -> Labs
+        AiModels -> Ai
         Language, Styles, Replacements, WordsFile -> Dictation
         Layout, Height -> Keyboard
         Policy, Licences -> Privacy
@@ -148,11 +149,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     var licence by rememberSaveable { mutableStateOf("") }
     var practice by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val ai = remember(context) { AiPreferences(context) }
     // The activity and the IME write the same preferences.
     // Observe them even while trying the keyboard inside this page.
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {
-        val stores = listOf("speech", "typing", AdaptiveTouchStore.FILE, ModelChoiceStore.FILE).map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
+        val stores = listOf("speech", "typing", AdaptiveTouchStore.FILE, ModelChoiceStore.FILE, "ai").map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
         val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }
         stores.forEach { it.registerOnSharedPreferenceChangeListener(changed) }
         onDispose { stores.forEach { it.unregisterOnSharedPreferenceChangeListener(changed) } }
@@ -504,6 +506,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Feedback -> FeedbackForm(done = { open(Page.Home) })
                     Page.Diagnostics -> if (BuildConfig.DIAGNOSTICS) DiagnosticsPage()
+                    Page.Ai -> AiSettingsPage(ai, revision) { open(Page.AiModels) }
+                    Page.AiModels -> AiModelsPage(ai, revision) { open(Page.Ai) }
                     Page.Replacements -> WordReplacementsPage(speech, words, revision)
                     Page.WordsFile -> WordsFilePage(speech, words, revision)
                     Page.Labs -> {
@@ -828,6 +832,20 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Rule()
                                 Toggle(stringResource(R.string.test_keyboard_on_home), stringResource(R.string.test_keyboard_on_home_detail),
                                     testOnHome) { typing.testKeyboardOnHome = it }
+                            }
+                            // OpenCode AI: optional post-processing, off by default and configured here.
+                            Label(stringResource(R.string.labs_ai), muted = true, size = 14,
+                                mod = Modifier.padding(start = 16.dp))
+                            Card {
+                                val aiOn = remember(revision) { ai.enabled }
+                                val aiModel = remember(revision) { ai.model }
+                                val aiStatus = when {
+                                    !aiOn -> stringResource(R.string.ai_status_off)
+                                    aiModel.isBlank() -> stringResource(R.string.ai_model_none_selected)
+                                    else -> aiModel
+                                }
+                                Entry(stringResource(R.string.ai_title), aiStatus, action = { open(Page.Ai) },
+                                    titleLines = 2, noteLines = 2)
                             }
                             // Hex Preview and debug builds only.
                             if (BuildConfig.DIAGNOSTICS) {

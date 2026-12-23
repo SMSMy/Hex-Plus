@@ -3,7 +3,7 @@
 هذا الملف يعرض كل النصوص العربية المستخدمة في واجهة **Hex AR** مقابل النص الإنجليزي الأصلي، لتسهيل المراجعة والتحسين.
 
 - المصدر: `android/app/src/main/res/values/` (الإنجليزية) و `android/app/src/main/res/values-ar/` (العربية).
-- عدد المدخلات: **630** مدخلًا (618 نصًا + 12 صيغة جمع) موزعة على 5 ملفات.
+- عدد المدخلات: **652** مدخلاً (640 نصًا + 12 صيغة جمع) موزعة على 5 ملفات (إجمالي 664 صفاً مع عناصر الجمع).
 - بعد تعديل أي نص هنا، أرسل التعديلات وسأطبقها على ملفات `values-ar/*.xml` ثم أفحصها بـ `check-hex-ar-translations.ps1` وأعيد بناء الـ APK.
 - Placeholders مثل `%1$s` و`%2$d` و`%1$d%%` يجب أن تبقى كما هي بالضبط عند تعديل الترجمة.
 
@@ -24,6 +24,8 @@
 | Voice only | الصوت فقط |
 | Clipboard history | سجل الحافظة |
 | Auto / Automatic | تلقائي |
+| OpenCode AI polish | تحسين الصياغة عبر OpenCode |
+| Skill instruction | تعليمات المهارة |
 
 ## 1. `strings.xml` — نصوص التطبيق الرئيسية
 
@@ -462,241 +464,263 @@
 | 431 | `quick_hint` | Speak, then tap Finish dictation | تحدّث، ثم انقر على «إنهاء الإملاء» |
 | 432 | `quick_copied` | Copied. Paste it where you were typing. | تم النسخ. الصقه حيث كنت تكتب. |
 | 433 | `quick_close` | Close | إغلاق |
+| 434 | `labs_ai` | OpenCode AI | OpenCode AI |
+| 435 | `ai_title` | Polish with OpenCode | تحسين الصياغة عبر OpenCode |
+| 436 | `ai_status_off` | Off | متوقف |
+| 437 | `ai_enable` | Polish dictation with OpenCode | تحسين صياغة الإملاء عبر OpenCode |
+| 438 | `ai_enable_detail` | Sends the transcript text (never audio) to OpenCode after dictation to improve wording and punctuation. Falls back to the original text on failure. | يرسل نص الإملاء فقط (وليس الصوت أبداً) إلى OpenCode بعد الإملاء لتحسين الصياغة وعلامات الترقيم. عند الفشل يبقى النص الأصلي. |
+| 439 | `ai_go` | Use OpenCode Go | استخدام OpenCode Go |
+| 440 | `ai_go_detail` | Use your OpenCode Go subscription endpoint instead of OpenCode Models. | استخدم نقطة نهاية اشتراك OpenCode Go بدلاً من OpenCode Models. |
+| 441 | `ai_model` | Model | النموذج |
+| 442 | `ai_model_choose` | Choose | اختيار |
+| 443 | `ai_model_none_selected` | Not selected | لم يُختر نموذج |
+| 444 | `ai_model_loading` | Fetching models… | جارٍ جلب النماذج… |
+| 445 | `ai_model_failed` | Couldn’t fetch models. Check the API key and connection. | تعذّر جلب النماذج. تحقق من مفتاح API والاتصال. |
+| 446 | `ai_model_none` | No chat models available. | لا توجد نماذج محادثة متاحة. |
+| 447 | `ai_key` | OpenCode API key | مفتاح API الخاص بـ OpenCode |
+| 448 | `ai_key_saved` | Saved and encrypted on this phone | محفوظ ومشفّر على هذا الهاتف |
+| 449 | `ai_key_missing` | No key saved | لا يوجد مفتاح محفوظ |
+| 450 | `ai_key_hint` | Paste your API key here | الصق مفتاح API هنا |
+| 451 | `ai_key_save` | Save key | حفظ المفتاح |
+| 452 | `ai_key_clear` | Remove key | إزالة المفتاح |
+| 453 | `ai_instruction` | Skill instruction (optional) | تعليمات المهارة (اختياري) |
+| 454 | `ai_instruction_detail` | Extra instructions added to the polish request, such as a writing style or a task. | تعليمات إضافية تُضاف إلى طلب تحسين الصياغة، مثل أسلوب الكتابة أو مهمة معيّنة. |
+| 455 | `ai_instruction_hint` | Example: Rewrite in a formal tone… | مثال: أعد الصياغة بأسلوب رسمي… |
 
 ## 2. `strings_keyboard.xml` — نصوص لوحة المفاتيح
 
 | # | المفتاح (key) | English | العربية |
 |---:|---|---|---|
-| 434 | `keyboard_hint_hold` | Hold Hex to talk | اضغط مطولًا على Hex للتحدث |
-| 435 | `keyboard_hint_password` | Dictation off in password fields | الإملاء متوقف في حقول كلمات المرور |
-| 436 | `keyboard_hint_microphone` | Allow the microphone in Hex | السماح بالميكروفون في Hex |
-| 437 | `keyboard_hint_hardware` | Tap Hex or press %1$s to dictate | انقر على Hex أو اضغط %1$s للإملاء |
-| 438 | `keyboard_hint_hardware_tap` | Tap Hex to dictate | انقر على Hex للإملاء |
-| 439 | `voice_only_hint` | Say what you want to type | قل ما تريد كتابته |
-| 440 | `voice_only_listening` | Listening… | جارٍ الاستماع… |
-| 441 | `voice_only_unavailable` | Dictation can’t start here | لا يمكن بدء الإملاء هنا |
-| 442 | `voice_only_back` | Back to your keyboard | العودة إلى لوحة مفاتيحك |
-| 443 | `voice_bar_hint` | Tap Hex to talk | انقر على Hex للتحدث |
-| 444 | `voice_bar_show_keyboard` | Show keyboard | إظهار لوحة المفاتيح |
-| 445 | `voice_bar_kept` | Dictation waiting. Show keyboard to insert it | الإملاء في الانتظار. أظهر لوحة المفاتيح لإدراجه |
-| 446 | `keyboard_note_microphone` | Microphone unavailable. Try again. | الميكروفون غير متاح. حاول مرة أخرى. |
-| 447 | `keyboard_note_transcribe` | Couldn’t transcribe. Try again. | تعذّر تحويل الكلام إلى نص. حاول مرة أخرى. |
-| 448 | `keyboard_note_no_speech` | No speech heard | لم يُسمع كلام |
-| 449 | `keyboard_note_mic_muted` | The phone muted the microphone. Check its Modes and microphone access | كتم الهاتف الميكروفون. تحقق من «الأوضاع» ووصول الميكروفون |
-| 450 | `keyboard_note_model` | Speech model unavailable | نموذج الكلام غير متاح |
-| 451 | `keyboard_note_minute` | Stopped at 1 minute | توقف عند دقيقة واحدة |
-| 452 | `keyboard_note_swipe` | Swipe typing isn’t available in %1$s yet | الكتابة بالسحب غير متاحة في %1$s بعد |
-| 453 | `keyboard_note_dismiss` | Dismiss | إغلاق |
-| 454 | `keyboard_note_learned` | Added “%1$s” to your dictionary. Tap to remove | تمت إضافة «%1$s» إلى قاموسك. انقر للإزالة |
-| 455 | `keyboard_note_low_memory` | Low on memory: used standard dictation. | الذاكرة منخفضة: تم استخدام الإملاء القياسي. |
-| 456 | `keyboard_cancel_dictation` | Cancel dictation | إلغاء الإملاء |
-| 457 | `keyboard_finish_dictation` | Finish dictation | إنهاء الإملاء |
-| 458 | `keyboard_undo_dictation` | Undo dictation | التراجع عن الإملاء |
-| 459 | `keyboard_kept` | Insert dictation | إدراج الإملاء |
-| 460 | `keyboard_kept_discard` | Discard dictation | تجاهل الإملاء |
-| 461 | `keyboard_pane` | Hex keyboard, %1$s | لوحة مفاتيح Hex، %1$s |
-| 462 | `keyboard_shift_on` | Shift enabled | Shift مفعّل |
-| 463 | `keyboard_caps_lock_on` | Caps lock enabled | Caps lock مفعّل |
-| 464 | `keyboard_more_characters` | Show more characters | إظهار المزيد من الأحرف |
-| 465 | `keyboard_type_held` | Type %1$s | كتابة %1$s |
-| 466 | `keyboard_space_language_action` | Dictation language, %1$s | لغة الإملاء، %1$s |
-| 467 | `keyboard_space_dictate_action` | Dictate | أملِ |
-| 468 | `keyboard_transcribing` | Transcribing | جارٍ تحويل الكلام إلى نص |
-| 469 | `keyboard_recording` | Recording | جارٍ التسجيل |
-| 470 | `keyboard_literal` | “%1$s” | “%1$s” |
-| 471 | `keyboard_keep` | Keep %1$s | الإبقاء على %1$s |
-| 472 | `keyboard_suggest` | Suggest %1$s | اقتراح %1$s |
-| 473 | `keyboard_suggest_emoji` | Suggest emoji %1$s | اقتراح الرمز التعبيري %1$s |
-| 474 | `keyboard_menu` | Hex menu | قائمة Hex |
-| 475 | `keyboard_menu_open` | Hex menu | قائمة Hex |
-| 476 | `keyboard_menu_done` | Done | تم |
-| 477 | `keyboard_menu_more` | ⋯ | ⋯ |
-| 478 | `keyboard_numbers_label` | \?123 | \?123 |
-| 479 | `keyboard_numbers_label_arabic` | ١٢٣ | ١٢٣ |
-| 480 | `keyboard_numbers` | Numbers and symbols | الأرقام والرموز |
-| 481 | `keyboard_letters_label` | ABC | ABC |
-| 482 | `keyboard_letters_label_arabic` | أبج | أبج |
-| 483 | `keyboard_letters` | Letters | الأحرف |
-| 484 | `keyboard_emoji` | Emoji | الرموز التعبيرية |
-| 485 | `emoji_search_hint` | Search emoji | البحث عن رمز تعبيري |
-| 486 | `emoji_search_none` | No emoji | لا توجد رموز تعبيرية |
-| 487 | `emoji_search_close` | Close search | إغلاق البحث |
-| 488 | `keyboard_tool_paste` | Paste | لصق |
-| 489 | `keyboard_tool_copy` | Copy | نسخ |
-| 490 | `keyboard_tool_settings` | Keyboard settings | إعدادات لوحة المفاتيح |
-| 491 | `keyboard_tool_undo` | Undo autocorrection | التراجع عن التصحيح التلقائي |
-| 492 | `keyboard_tools_show` | Show keyboard tools | إظهار أدوات لوحة المفاتيح |
-| 493 | `keyboard_tools_hide` | Show suggestions | إظهار الاقتراحات |
-| 494 | `keyboard_next` | Next keyboard | لوحة المفاتيح التالية |
-| 495 | `keyboard_hex` | Hex dictation | إملاء Hex |
-| 496 | `keyboard_space` | Space | مسافة |
-| 497 | `keyboard_space_translate` | %1$s → English | %1$s ← الإنجليزية |
-| 498 | `keyboard_period` | Period | نقطة |
-| 499 | `keyboard_comma` | Comma | فاصلة |
-| 500 | `keyboard_at` | At sign | علامة @ |
-| 501 | `keyboard_slash` | Slash | شرطة مائلة |
-| 502 | `keyboard_correction` | Correction %1$s | تصحيح %1$s |
-| 503 | `keyboard_return` | Return | إرجاع |
-| 504 | `keyboard_page_numbers` | 123 | 123 |
-| 505 | `keyboard_page_symbols` | =\\&lt; | =\&lt; |
-| 506 | `keyboard_more_symbols` | More symbols | المزيد من الرموز |
-| 507 | `keyboard_page_swiftkey_symbols` | {&amp;= | {&amp;= |
-| 508 | `keyboard_tab_label` | Tab | Tab |
-| 509 | `keyboard_tab` | Tab | Tab |
-| 510 | `keyboard_pad_symbols` | !?# | !?# |
-| 511 | `keyboard_pad` | Number pad | لوحة الأرقام |
-| 512 | `keyboard_pad_label` | 12\n34 | 12\n34 |
-| 513 | `keyboard_phone_symbols` | Phone symbols | رموز الهاتف |
-| 514 | `keyboard_phone_keypad` | Phone keypad | لوحة مفاتيح الهاتف |
-| 515 | `keyboard_symbols` | Symbols | الرموز |
-| 516 | `keyboard_pause` | Pause | إيقاف مؤقت |
-| 517 | `keyboard_wait` | Wait | انتظار |
-| 518 | `keyboard_caps_lock` | Caps lock | Caps lock |
-| 519 | `keyboard_shift` | Shift | Shift |
-| 520 | `keyboard_delete` | Delete | حذف |
-| 521 | `keyboard_action_done` | Done | تم |
-| 522 | `keyboard_action_go` | Go | انتقال |
-| 523 | `keyboard_action_next` | Next | التالي |
-| 524 | `keyboard_action_previous` | Previous | السابق |
-| 525 | `keyboard_action_search` | Search | بحث |
-| 526 | `keyboard_action_send` | Send | إرسال |
-| 527 | `keyboard_menu_style` | Style | النمط |
-| 528 | `keyboard_menu_language` | Language | اللغة |
-| 529 | `keyboard_menu_next_dictation` | Next dictation | الإملاء التالي |
-| 530 | `keyboard_menu_feedback` | Typing feedback | استجابة الكتابة |
-| 531 | `keyboard_menu_accents` | More characters | المزيد من الأحرف |
-| 532 | `keyboard_menu_clipboard` | Clipboard | الحافظة |
-| 533 | `keyboard_paste_copied` | Paste “%1$s” | لصق «%1$s» |
-| 534 | `keyboard_menu_volume` | Volume | مستوى الصوت |
-| 535 | `keyboard_clipboard_empty` | Text you copy shows here for an hour | يظهر النص الذي تنسخه هنا لمدة ساعة |
-| 536 | `keyboard_clipboard_hint` | Tap to paste, hold to pin or delete | انقر للصق، واضغط مطولًا للتثبيت أو الحذف |
-| 537 | `keyboard_clipboard_clear_confirm` [one] | Clear %d copied text? Pinned ones stay. | مسح %d نص منسوخ؟ تبقى النصوص المثبتة. |
-| 538 | `keyboard_clipboard_clear_confirm` [other] | Clear %d copied texts? Pinned ones stay. | مسح %d نصوص منسوخة؟ تبقى النصوص المثبتة. |
-| 539 | `keyboard_clipboard_pin` | Pin | تثبيت |
-| 540 | `keyboard_clipboard_unpin` | Unpin | إلغاء التثبيت |
-| 541 | `keyboard_clipboard_pinned` | Pinned | مثبّت |
-| 542 | `keyboard_clipboard_delete` | Delete | حذف |
-| 543 | `keyboard_clipboard_cancel` | Cancel | إلغاء |
-| 544 | `keyboard_clipboard_clear` | Clear | مسح |
-| 545 | `keyboard_menu_automatic` | Automatic | تلقائي |
-| 546 | `keyboard_paste_english` | Paste in English | لصق بالإنجليزية |
-| 547 | `keyboard_paste_spoken` | Paste as spoken | لصق كما نُطق |
-| 548 | `keyboard_menu_clean` | Clean up what I say | تنظيف ما أقوله |
-| 549 | `keyboard_menu_clean_unavailable` | Not for this language | غير متاح لهذه اللغة |
-| 550 | `keyboard_menu_translate` | Translate what I say | ترجمة ما أقوله |
-| 551 | `keyboard_menu_popups` | Key pop-ups | النوافذ المنبثقة للمفاتيح |
-| 552 | `keyboard_menu_haptics` | Key haptics | الاهتزاز اللمسي للمفاتيح |
-| 553 | `keyboard_on` | On | مفعّل |
-| 554 | `keyboard_off` | Off | متوقف |
-| 555 | `keyboard_menu_chosen` | ✓ | ✓ |
-| 556 | `keyboard_menu_arrow` | › | › |
-| 557 | `keyboard_menu_more_value` | "%1$s  ›" | "%1$s  ›" |
-| 558 | `settings_auto_capitalisation` | Auto-capitalisation | الكتابة بحرف كبير تلقائيًا |
-| 559 | `settings_auto_capitalisation_detail` | Capitalises the start of sentences | يكتب بداية الجمل بحرف كبير |
+| 456 | `keyboard_hint_hold` | Hold Hex to talk | اضغط مطولًا على Hex للتحدث |
+| 457 | `keyboard_hint_password` | Dictation off in password fields | الإملاء متوقف في حقول كلمات المرور |
+| 458 | `keyboard_hint_microphone` | Allow the microphone in Hex | السماح بالميكروفون في Hex |
+| 459 | `keyboard_hint_hardware` | Tap Hex or press %1$s to dictate | انقر على Hex أو اضغط %1$s للإملاء |
+| 460 | `keyboard_hint_hardware_tap` | Tap Hex to dictate | انقر على Hex للإملاء |
+| 461 | `voice_only_hint` | Say what you want to type | قل ما تريد كتابته |
+| 462 | `voice_only_listening` | Listening… | جارٍ الاستماع… |
+| 463 | `voice_only_unavailable` | Dictation can’t start here | لا يمكن بدء الإملاء هنا |
+| 464 | `voice_only_back` | Back to your keyboard | العودة إلى لوحة مفاتيحك |
+| 465 | `voice_bar_hint` | Tap Hex to talk | انقر على Hex للتحدث |
+| 466 | `voice_bar_show_keyboard` | Show keyboard | إظهار لوحة المفاتيح |
+| 467 | `voice_bar_kept` | Dictation waiting. Show keyboard to insert it | الإملاء في الانتظار. أظهر لوحة المفاتيح لإدراجه |
+| 468 | `keyboard_note_microphone` | Microphone unavailable. Try again. | الميكروفون غير متاح. حاول مرة أخرى. |
+| 469 | `keyboard_note_transcribe` | Couldn’t transcribe. Try again. | تعذّر تحويل الكلام إلى نص. حاول مرة أخرى. |
+| 470 | `keyboard_note_no_speech` | No speech heard | لم يُسمع كلام |
+| 471 | `keyboard_note_mic_muted` | The phone muted the microphone. Check its Modes and microphone access | كتم الهاتف الميكروفون. تحقق من «الأوضاع» ووصول الميكروفون |
+| 472 | `keyboard_note_model` | Speech model unavailable | نموذج الكلام غير متاح |
+| 473 | `keyboard_note_minute` | Stopped at 1 minute | توقف عند دقيقة واحدة |
+| 474 | `keyboard_note_swipe` | Swipe typing isn’t available in %1$s yet | الكتابة بالسحب غير متاحة في %1$s بعد |
+| 475 | `keyboard_note_dismiss` | Dismiss | إغلاق |
+| 476 | `keyboard_note_learned` | Added “%1$s” to your dictionary. Tap to remove | تمت إضافة «%1$s» إلى قاموسك. انقر للإزالة |
+| 477 | `keyboard_note_low_memory` | Low on memory: used standard dictation. | الذاكرة منخفضة: تم استخدام الإملاء القياسي. |
+| 478 | `keyboard_cancel_dictation` | Cancel dictation | إلغاء الإملاء |
+| 479 | `keyboard_finish_dictation` | Finish dictation | إنهاء الإملاء |
+| 480 | `keyboard_undo_dictation` | Undo dictation | التراجع عن الإملاء |
+| 481 | `keyboard_kept` | Insert dictation | إدراج الإملاء |
+| 482 | `keyboard_kept_discard` | Discard dictation | تجاهل الإملاء |
+| 483 | `keyboard_pane` | Hex keyboard, %1$s | لوحة مفاتيح Hex، %1$s |
+| 484 | `keyboard_shift_on` | Shift enabled | Shift مفعّل |
+| 485 | `keyboard_caps_lock_on` | Caps lock enabled | Caps lock مفعّل |
+| 486 | `keyboard_more_characters` | Show more characters | إظهار المزيد من الأحرف |
+| 487 | `keyboard_type_held` | Type %1$s | كتابة %1$s |
+| 488 | `keyboard_space_language_action` | Dictation language, %1$s | لغة الإملاء، %1$s |
+| 489 | `keyboard_space_dictate_action` | Dictate | أملِ |
+| 490 | `keyboard_transcribing` | Transcribing | جارٍ تحويل الكلام إلى نص |
+| 491 | `keyboard_recording` | Recording | جارٍ التسجيل |
+| 492 | `keyboard_literal` | “%1$s” | “%1$s” |
+| 493 | `keyboard_keep` | Keep %1$s | الإبقاء على %1$s |
+| 494 | `keyboard_suggest` | Suggest %1$s | اقتراح %1$s |
+| 495 | `keyboard_suggest_emoji` | Suggest emoji %1$s | اقتراح الرمز التعبيري %1$s |
+| 496 | `keyboard_menu` | Hex menu | قائمة Hex |
+| 497 | `keyboard_menu_open` | Hex menu | قائمة Hex |
+| 498 | `keyboard_menu_done` | Done | تم |
+| 499 | `keyboard_menu_more` | ⋯ | ⋯ |
+| 500 | `keyboard_numbers_label` | \?123 | \?123 |
+| 501 | `keyboard_numbers_label_arabic` | ١٢٣ | ١٢٣ |
+| 502 | `keyboard_numbers` | Numbers and symbols | الأرقام والرموز |
+| 503 | `keyboard_letters_label` | ABC | ABC |
+| 504 | `keyboard_letters_label_arabic` | أبج | أبج |
+| 505 | `keyboard_letters` | Letters | الأحرف |
+| 506 | `keyboard_emoji` | Emoji | الرموز التعبيرية |
+| 507 | `emoji_search_hint` | Search emoji | البحث عن رمز تعبيري |
+| 508 | `emoji_search_none` | No emoji | لا توجد رموز تعبيرية |
+| 509 | `emoji_search_close` | Close search | إغلاق البحث |
+| 510 | `keyboard_tool_paste` | Paste | لصق |
+| 511 | `keyboard_tool_copy` | Copy | نسخ |
+| 512 | `keyboard_tool_settings` | Keyboard settings | إعدادات لوحة المفاتيح |
+| 513 | `keyboard_tool_undo` | Undo autocorrection | التراجع عن التصحيح التلقائي |
+| 514 | `keyboard_tools_show` | Show keyboard tools | إظهار أدوات لوحة المفاتيح |
+| 515 | `keyboard_tools_hide` | Show suggestions | إظهار الاقتراحات |
+| 516 | `keyboard_next` | Next keyboard | لوحة المفاتيح التالية |
+| 517 | `keyboard_hex` | Hex dictation | إملاء Hex |
+| 518 | `keyboard_space` | Space | مسافة |
+| 519 | `keyboard_space_translate` | %1$s → English | %1$s ← الإنجليزية |
+| 520 | `keyboard_period` | Period | نقطة |
+| 521 | `keyboard_comma` | Comma | فاصلة |
+| 522 | `keyboard_at` | At sign | علامة @ |
+| 523 | `keyboard_slash` | Slash | شرطة مائلة |
+| 524 | `keyboard_correction` | Correction %1$s | تصحيح %1$s |
+| 525 | `keyboard_return` | Return | إرجاع |
+| 526 | `keyboard_page_numbers` | 123 | 123 |
+| 527 | `keyboard_page_symbols` | =\\&lt; | =\&lt; |
+| 528 | `keyboard_more_symbols` | More symbols | المزيد من الرموز |
+| 529 | `keyboard_page_swiftkey_symbols` | {&amp;= | {&amp;= |
+| 530 | `keyboard_tab_label` | Tab | Tab |
+| 531 | `keyboard_tab` | Tab | Tab |
+| 532 | `keyboard_pad_symbols` | !?# | !?# |
+| 533 | `keyboard_pad` | Number pad | لوحة الأرقام |
+| 534 | `keyboard_pad_label` | 12\n34 | 12\n34 |
+| 535 | `keyboard_phone_symbols` | Phone symbols | رموز الهاتف |
+| 536 | `keyboard_phone_keypad` | Phone keypad | لوحة مفاتيح الهاتف |
+| 537 | `keyboard_symbols` | Symbols | الرموز |
+| 538 | `keyboard_pause` | Pause | إيقاف مؤقت |
+| 539 | `keyboard_wait` | Wait | انتظار |
+| 540 | `keyboard_caps_lock` | Caps lock | Caps lock |
+| 541 | `keyboard_shift` | Shift | Shift |
+| 542 | `keyboard_delete` | Delete | حذف |
+| 543 | `keyboard_action_done` | Done | تم |
+| 544 | `keyboard_action_go` | Go | انتقال |
+| 545 | `keyboard_action_next` | Next | التالي |
+| 546 | `keyboard_action_previous` | Previous | السابق |
+| 547 | `keyboard_action_search` | Search | بحث |
+| 548 | `keyboard_action_send` | Send | إرسال |
+| 549 | `keyboard_menu_style` | Style | النمط |
+| 550 | `keyboard_menu_language` | Language | اللغة |
+| 551 | `keyboard_menu_next_dictation` | Next dictation | الإملاء التالي |
+| 552 | `keyboard_menu_feedback` | Typing feedback | استجابة الكتابة |
+| 553 | `keyboard_menu_accents` | More characters | المزيد من الأحرف |
+| 554 | `keyboard_menu_clipboard` | Clipboard | الحافظة |
+| 555 | `keyboard_paste_copied` | Paste “%1$s” | لصق «%1$s» |
+| 556 | `keyboard_menu_volume` | Volume | مستوى الصوت |
+| 557 | `keyboard_clipboard_empty` | Text you copy shows here for an hour | يظهر النص الذي تنسخه هنا لمدة ساعة |
+| 558 | `keyboard_clipboard_hint` | Tap to paste, hold to pin or delete | انقر للصق، واضغط مطولًا للتثبيت أو الحذف |
+| 559 | `keyboard_clipboard_clear_confirm` [one] | Clear %d copied text? Pinned ones stay. | مسح %d نص منسوخ؟ تبقى النصوص المثبتة. |
+| 560 | `keyboard_clipboard_clear_confirm` [other] | Clear %d copied texts? Pinned ones stay. | مسح %d نصوص منسوخة؟ تبقى النصوص المثبتة. |
+| 561 | `keyboard_clipboard_pin` | Pin | تثبيت |
+| 562 | `keyboard_clipboard_unpin` | Unpin | إلغاء التثبيت |
+| 563 | `keyboard_clipboard_pinned` | Pinned | مثبّت |
+| 564 | `keyboard_clipboard_delete` | Delete | حذف |
+| 565 | `keyboard_clipboard_cancel` | Cancel | إلغاء |
+| 566 | `keyboard_clipboard_clear` | Clear | مسح |
+| 567 | `keyboard_menu_automatic` | Automatic | تلقائي |
+| 568 | `keyboard_paste_english` | Paste in English | لصق بالإنجليزية |
+| 569 | `keyboard_paste_spoken` | Paste as spoken | لصق كما نُطق |
+| 570 | `keyboard_menu_clean` | Clean up what I say | تنظيف ما أقوله |
+| 571 | `keyboard_menu_clean_unavailable` | Not for this language | غير متاح لهذه اللغة |
+| 572 | `keyboard_menu_translate` | Translate what I say | ترجمة ما أقوله |
+| 573 | `keyboard_menu_popups` | Key pop-ups | النوافذ المنبثقة للمفاتيح |
+| 574 | `keyboard_menu_haptics` | Key haptics | الاهتزاز اللمسي للمفاتيح |
+| 575 | `keyboard_on` | On | مفعّل |
+| 576 | `keyboard_off` | Off | متوقف |
+| 577 | `keyboard_menu_chosen` | ✓ | ✓ |
+| 578 | `keyboard_menu_arrow` | › | › |
+| 579 | `keyboard_menu_more_value` | "%1$s  ›" | "%1$s  ›" |
+| 580 | `settings_auto_capitalisation` | Auto-capitalisation | الكتابة بحرف كبير تلقائيًا |
+| 581 | `settings_auto_capitalisation_detail` | Capitalises the start of sentences | يكتب بداية الجمل بحرف كبير |
 
 ## 3. `strings_diagnostics.xml` — نصوص التشخيص (Labs)
 
 | # | المفتاح (key) | English | العربية |
 |---:|---|---|---|
-| 560 | `labs_troubleshooting` | Troubleshooting | استكشاف الأخطاء وإصلاحها |
-| 561 | `diagnostics` | Diagnostics | التشخيص |
-| 562 | `diagnostics_detail` | A report on how Hex runs on this phone | تقرير عن كيفية عمل Hex على هذا الهاتف |
-| 563 | `diagnostics_contents` | The report has this phone’s model, Android version, memory, processor and vibration support, and Hex’s version, settings, test times and how long your last dictation took. Nothing you typed or said, and nothing is sent. | يتضمن التقرير طراز هذا الهاتف، وإصدار Android، والذاكرة، والمعالج، ودعم الاهتزاز، وإصدار Hex، والإعدادات، وأوقات الاختبارات، ومدة آخر إملاء لك. لا شيء مما كتبته أو قلته، ولا يُرسل أي شيء. |
-| 564 | `diagnostics_check` | Check this phone | فحص هذا الهاتف |
-| 565 | `diagnostics_none` | Tap Check this phone or a test to make the report. | انقر على «فحص هذا الهاتف» أو على اختبار لإنشاء التقرير. |
-| 566 | `diagnostics_copy` | Copy report | نسخ التقرير |
-| 567 | `diagnostics_speed` | Speed test | اختبار السرعة |
-| 568 | `diagnostics_speed_detail` | Transcribes a bundled 11-second English clip twice each way Hex can run it. It can take a few minutes. | يحوّل مقطعًا إنجليزيًا مضمّنًا مدته 11 ثانية إلى نص مرتين بكل طريقة يمكن لـ Hex تشغيله بها. قد يستغرق ذلك بضع دقائق. |
-| 569 | `diagnostics_run_app` | Run in the app | التشغيل في التطبيق |
-| 570 | `diagnostics_run_keyboard` | Run in the keyboard | التشغيل في لوحة المفاتيح |
-| 571 | `diagnostics_run_keyboard_detail` | Then open a text field in another app | ثم افتح حقل نص في تطبيق آخر |
-| 572 | `diagnostics_waiting` | Open a text field in another app to start it | افتح حقل نص في تطبيق آخر لبدء ذلك |
-| 573 | `diagnostics_running` | Running %1$d of %2$d | جارٍ تشغيل %1$d من %2$d |
-| 574 | `diagnostics_done` | Done. The times are in the report. | تم. الأوقات موجودة في التقرير. |
-| 575 | `diagnostics_failed` | The speech model didn’t load | لم يتم تحميل نموذج الكلام |
-| 576 | `diagnostics_haptics` | Haptics | الاهتزاز اللمسي |
-| 577 | `diagnostics_haptics_detail` | Type a few letters in another app, like Messages, then come back here. | اكتب بضعة أحرف في تطبيق آخر، مثل الرسائل، ثم عُد إلى هنا. |
-| 578 | `diagnostics_tick` | Tap through the vibrator | النقر عبر الهزاز |
-| 579 | `diagnostics_tick_detail` | What a key press plays, with Hex’s switches | ما يشغّله ضغط المفتاح، وفق مفاتيح Hex |
-| 580 | `diagnostics_android_tap` | Tap the way Android does for keyboards | النقر بالطريقة التي يستخدمها Android للوحات المفاتيح |
-| 581 | `diagnostics_android_tap_detail` | Android’s own keyboard tap, which its settings control | نقرة لوحة المفاتيح الخاصة بـ Android، والتي تتحكم فيها إعداداته |
-| 582 | `diagnostics_tap_press` | Key press | ضغط المفتاح |
-| 583 | `diagnostics_tap_release` | Held key lifting | رفع المفتاح المضغوط |
-| 584 | `diagnostics_tap_start` | Dictation start | بدء الإملاء |
-| 585 | `diagnostics_tap_end` | Dictation end | انتهاء الإملاء |
-| 586 | `diagnostics_tap_word` | Held Delete’s word | كلمة Delete المطول |
-| 587 | `diagnostics_tap_heavy_click` | heavy click | نقرة قوية |
-| 588 | `diagnostics_tap_click` | click | نقرة |
-| 589 | `diagnostics_tap_tick` | tick | نبضة |
-| 590 | `diagnostics_tap_predefined` | %1$s: Android’s %2$s | %1$s: %2$s الخاص بـ Android |
-| 591 | `diagnostics_tap_pulse` | %1$s: a %2$d ms pulse %3$s, because this phone doesn’t offer Android’s %4$s | %1$s: نبضة مدتها %2$d مللي ثانية %3$s، لأن هذا الهاتف لا يوفر %4$s الخاص بـ Android |
-| 592 | `diagnostics_tap_default_strength` | at the phone’s default strength | بالقوة الافتراضية للهاتف |
-| 593 | `diagnostics_tap_strength` | at %1$d%% strength | بقوة %1$d%% |
-| 594 | `diagnostics_pulse` | Stronger pulse | نبضة أقوى |
-| 595 | `diagnostics_pulse_detail` | A long, full-strength pulse, whatever the switches say | نبضة طويلة بكامل القوة، مهما كانت المفاتيح |
-| 596 | `diagnostics_strip_running` | Running Hex’s speed test… | جارٍ تشغيل اختبار سرعة Hex… |
-| 597 | `diagnostics_strip_done` | Speed test done. Tap to see it | انتهى اختبار السرعة. انقر لعرضه |
-| 598 | `diagnostics_dismiss` | Dismiss | إغلاق |
+| 582 | `labs_troubleshooting` | Troubleshooting | استكشاف الأخطاء وإصلاحها |
+| 583 | `diagnostics` | Diagnostics | التشخيص |
+| 584 | `diagnostics_detail` | A report on how Hex runs on this phone | تقرير عن كيفية عمل Hex على هذا الهاتف |
+| 585 | `diagnostics_contents` | The report has this phone’s model, Android version, memory, processor and vibration support, and Hex’s version, settings, test times and how long your last dictation took. Nothing you typed or said, and nothing is sent. | يتضمن التقرير طراز هذا الهاتف، وإصدار Android، والذاكرة، والمعالج، ودعم الاهتزاز، وإصدار Hex، والإعدادات، وأوقات الاختبارات، ومدة آخر إملاء لك. لا شيء مما كتبته أو قلته، ولا يُرسل أي شيء. |
+| 586 | `diagnostics_check` | Check this phone | فحص هذا الهاتف |
+| 587 | `diagnostics_none` | Tap Check this phone or a test to make the report. | انقر على «فحص هذا الهاتف» أو على اختبار لإنشاء التقرير. |
+| 588 | `diagnostics_copy` | Copy report | نسخ التقرير |
+| 589 | `diagnostics_speed` | Speed test | اختبار السرعة |
+| 590 | `diagnostics_speed_detail` | Transcribes a bundled 11-second English clip twice each way Hex can run it. It can take a few minutes. | يحوّل مقطعًا إنجليزيًا مضمّنًا مدته 11 ثانية إلى نص مرتين بكل طريقة يمكن لـ Hex تشغيله بها. قد يستغرق ذلك بضع دقائق. |
+| 591 | `diagnostics_run_app` | Run in the app | التشغيل في التطبيق |
+| 592 | `diagnostics_run_keyboard` | Run in the keyboard | التشغيل في لوحة المفاتيح |
+| 593 | `diagnostics_run_keyboard_detail` | Then open a text field in another app | ثم افتح حقل نص في تطبيق آخر |
+| 594 | `diagnostics_waiting` | Open a text field in another app to start it | افتح حقل نص في تطبيق آخر لبدء ذلك |
+| 595 | `diagnostics_running` | Running %1$d of %2$d | جارٍ تشغيل %1$d من %2$d |
+| 596 | `diagnostics_done` | Done. The times are in the report. | تم. الأوقات موجودة في التقرير. |
+| 597 | `diagnostics_failed` | The speech model didn’t load | لم يتم تحميل نموذج الكلام |
+| 598 | `diagnostics_haptics` | Haptics | الاهتزاز اللمسي |
+| 599 | `diagnostics_haptics_detail` | Type a few letters in another app, like Messages, then come back here. | اكتب بضعة أحرف في تطبيق آخر، مثل الرسائل، ثم عُد إلى هنا. |
+| 600 | `diagnostics_tick` | Tap through the vibrator | النقر عبر الهزاز |
+| 601 | `diagnostics_tick_detail` | What a key press plays, with Hex’s switches | ما يشغّله ضغط المفتاح، وفق مفاتيح Hex |
+| 602 | `diagnostics_android_tap` | Tap the way Android does for keyboards | النقر بالطريقة التي يستخدمها Android للوحات المفاتيح |
+| 603 | `diagnostics_android_tap_detail` | Android’s own keyboard tap, which its settings control | نقرة لوحة المفاتيح الخاصة بـ Android، والتي تتحكم فيها إعداداته |
+| 604 | `diagnostics_tap_press` | Key press | ضغط المفتاح |
+| 605 | `diagnostics_tap_release` | Held key lifting | رفع المفتاح المضغوط |
+| 606 | `diagnostics_tap_start` | Dictation start | بدء الإملاء |
+| 607 | `diagnostics_tap_end` | Dictation end | انتهاء الإملاء |
+| 608 | `diagnostics_tap_word` | Held Delete’s word | كلمة Delete المطول |
+| 609 | `diagnostics_tap_heavy_click` | heavy click | نقرة قوية |
+| 610 | `diagnostics_tap_click` | click | نقرة |
+| 611 | `diagnostics_tap_tick` | tick | نبضة |
+| 612 | `diagnostics_tap_predefined` | %1$s: Android’s %2$s | %1$s: %2$s الخاص بـ Android |
+| 613 | `diagnostics_tap_pulse` | %1$s: a %2$d ms pulse %3$s, because this phone doesn’t offer Android’s %4$s | %1$s: نبضة مدتها %2$d مللي ثانية %3$s، لأن هذا الهاتف لا يوفر %4$s الخاص بـ Android |
+| 614 | `diagnostics_tap_default_strength` | at the phone’s default strength | بالقوة الافتراضية للهاتف |
+| 615 | `diagnostics_tap_strength` | at %1$d%% strength | بقوة %1$d%% |
+| 616 | `diagnostics_pulse` | Stronger pulse | نبضة أقوى |
+| 617 | `diagnostics_pulse_detail` | A long, full-strength pulse, whatever the switches say | نبضة طويلة بكامل القوة، مهما كانت المفاتيح |
+| 618 | `diagnostics_strip_running` | Running Hex’s speed test… | جارٍ تشغيل اختبار سرعة Hex… |
+| 619 | `diagnostics_strip_done` | Speed test done. Tap to see it | انتهى اختبار السرعة. انقر لعرضه |
+| 620 | `diagnostics_dismiss` | Dismiss | إغلاق |
 
 ## 4. `strings_feedback.xml` — نصوص إرسال الملاحظات
 
 | # | المفتاح (key) | English | العربية |
 |---:|---|---|---|
-| 599 | `feedback_send_feedback` | Send feedback | إرسال ملاحظات |
-| 600 | `feedback_problem` | Problem | مشكلة |
-| 601 | `feedback_idea` | Idea | فكرة |
-| 602 | `feedback_question` | Question | سؤال |
-| 603 | `feedback_other` | Other | أخرى |
-| 604 | `feedback_subject` | Subject (optional) | الموضوع (اختياري) |
-| 605 | `feedback_message` | What happened, or what would you like? | ماذا حدث، أو ماذا تريد؟ |
-| 606 | `feedback_count` | %1$s of %2$s characters | %1$s من %2$s حرف |
-| 607 | `feedback_pictures` | Pictures | الصور |
-| 608 | `feedback_add` | Add | إضافة |
-| 609 | `feedback_add_picture` | Add a picture | إضافة صورة |
-| 610 | `feedback_picture` | Picture %1$d | الصورة %1$d |
-| 611 | `feedback_remove_picture` | Remove picture %1$d | إزالة الصورة %1$d |
-| 612 | `feedback_window_note` | The first picture is Hex as it was when you opened this. A dictation shown on Home is left out of it. | الصورة الأولى هي Hex كما كان عند فتح هذا. يُستبعد منها أي إملاء معروض في الرئيسية. |
-| 613 | `feedback_picture_unreadable` | That picture couldn’t be opened. | تعذّر فتح تلك الصورة. |
-| 614 | `feedback_email` | Email for a reply (optional) | البريد الإلكتروني للرد (اختياري) |
-| 615 | `feedback_sends_email` | When you tap Send, Hex sends your message, the pictures above, your email, Hex’s version and the language and speech model it dictates with, your phone’s model, Android version and language, the screen you opened this from, and a random install ID that keeps your reports together, to Anomaly’s feedback inbox (Bellhop). Nothing you dictate or type elsewhere is sent. | عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وبريدك الإلكتروني، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها، ومعرّف تثبيت عشوائي يجمع تقاريرك، إلى صندوق ملاحظات Anomaly (Bellhop). لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر. |
-| 616 | `feedback_sends_anonymous` | When you tap Send, Hex sends your message, the pictures above, Hex’s version and the language and speech model it dictates with, your phone’s model, Android version and language, and the screen you opened this from to Anomaly’s feedback inbox (Bellhop). Without an email it’s anonymous: no install ID is sent, and it can’t be answered. Nothing you dictate or type elsewhere is sent. | عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها إلى صندوق ملاحظات Anomaly (Bellhop). بدون بريد إلكتروني تكون الرسالة مجهولة الهوية: لا يُرسل معرّف تثبيت، ولا يمكن الرد عليها. لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر. |
-| 617 | `feedback_send` | Send | إرسال |
-| 618 | `feedback_sending` | Sending… %1$d%% | جارٍ الإرسال… %1$d%% |
-| 619 | `feedback_retrying` | Sending… trying again | جارٍ الإرسال… إعادة المحاولة |
-| 620 | `feedback_message_too_long` | The message is too long. Keep it under 20,000 characters. | الرسالة طويلة جدًا. اجعلها أقل من 20,000 حرف. |
-| 621 | `feedback_pictures_too_large` | The pictures are too large together. Remove one and try again. | الصور كبيرة جدًا معًا. أزل واحدة وحاول مرة أخرى. |
-| 622 | `feedback_invalid_email` | That email doesn’t look right. Fix it, or clear it to send without one. | يبدو أن هذا البريد الإلكتروني غير صحيح. صححه، أو امسحه للإرسال بدونه. |
-| 623 | `feedback_offline` | Couldn’t send: your phone seems to be offline. Your message is still here; try again when you’re connected. | تعذّر الإرسال: يبدو أن هاتفك غير متصل. رسالتك لا تزال هنا؛ حاول مرة أخرى عند الاتصال. |
-| 624 | `feedback_too_large` | That’s too large to send. Remove a picture, or add a smaller one, and try again. | هذا كبير جدًا للإرسال. أزل صورة، أو أضف صورة أصغر، وحاول مرة أخرى. |
-| 625 | `feedback_unsupported_image` | One of the pictures couldn’t be read. Remove it and try again. | تعذّرت قراءة إحدى الصور. أزلها وحاول مرة أخرى. |
-| 626 | `feedback_try_later` | Too many reports right now. Try again in a little while. | هناك تقارير كثيرة جدًا الآن. حاول مرة أخرى بعد قليل. |
-| 627 | `feedback_unavailable` | Feedback is unavailable in this version of Hex. | الملاحظات غير متاحة في هذا الإصدار من Hex. |
-| 628 | `feedback_failed` | Couldn’t send your feedback. Try again in a little while. | تعذّر إرسال ملاحظاتك. حاول مرة أخرى بعد قليل. |
-| 629 | `feedback_thanks_title` | Thanks for your feedback | شكرًا على ملاحظاتك |
-| 630 | `feedback_thanks_email` | It’s with the Hex team. If they reply, you’ll get an email at %1$s, and you’ll need to confirm your address once from that email. Nothing has been emailed yet. | وصلت إلى فريق Hex. إذا ردوا، ستتلقى بريدًا إلكترونيًا على %1$s، وستحتاج إلى تأكيد عنوانك مرة واحدة من ذلك البريد. لم يُرسل أي بريد إلكتروني بعد. |
-| 631 | `feedback_thanks_anonymous` | It’s with the Hex team. You didn’t add an email, so it was sent anonymously and can’t be answered. | وصلت إلى فريق Hex. لم تضف بريدًا إلكترونيًا، لذا أُرسلت مجهولة الهوية ولا يمكن الرد عليها. |
-| 632 | `feedback_thanks` | It’s with the Hex team. | وصلت إلى فريق Hex. |
+| 621 | `feedback_send_feedback` | Send feedback | إرسال ملاحظات |
+| 622 | `feedback_problem` | Problem | مشكلة |
+| 623 | `feedback_idea` | Idea | فكرة |
+| 624 | `feedback_question` | Question | سؤال |
+| 625 | `feedback_other` | Other | أخرى |
+| 626 | `feedback_subject` | Subject (optional) | الموضوع (اختياري) |
+| 627 | `feedback_message` | What happened, or what would you like? | ماذا حدث، أو ماذا تريد؟ |
+| 628 | `feedback_count` | %1$s of %2$s characters | %1$s من %2$s حرف |
+| 629 | `feedback_pictures` | Pictures | الصور |
+| 630 | `feedback_add` | Add | إضافة |
+| 631 | `feedback_add_picture` | Add a picture | إضافة صورة |
+| 632 | `feedback_picture` | Picture %1$d | الصورة %1$d |
+| 633 | `feedback_remove_picture` | Remove picture %1$d | إزالة الصورة %1$d |
+| 634 | `feedback_window_note` | The first picture is Hex as it was when you opened this. A dictation shown on Home is left out of it. | الصورة الأولى هي Hex كما كان عند فتح هذا. يُستبعد منها أي إملاء معروض في الرئيسية. |
+| 635 | `feedback_picture_unreadable` | That picture couldn’t be opened. | تعذّر فتح تلك الصورة. |
+| 636 | `feedback_email` | Email for a reply (optional) | البريد الإلكتروني للرد (اختياري) |
+| 637 | `feedback_sends_email` | When you tap Send, Hex sends your message, the pictures above, your email, Hex’s version and the language and speech model it dictates with, your phone’s model, Android version and language, the screen you opened this from, and a random install ID that keeps your reports together, to Anomaly’s feedback inbox (Bellhop). Nothing you dictate or type elsewhere is sent. | عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وبريدك الإلكتروني، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها، ومعرّف تثبيت عشوائي يجمع تقاريرك، إلى صندوق ملاحظات Anomaly (Bellhop). لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر. |
+| 638 | `feedback_sends_anonymous` | When you tap Send, Hex sends your message, the pictures above, Hex’s version and the language and speech model it dictates with, your phone’s model, Android version and language, and the screen you opened this from to Anomaly’s feedback inbox (Bellhop). Without an email it’s anonymous: no install ID is sent, and it can’t be answered. Nothing you dictate or type elsewhere is sent. | عند النقر على «إرسال»، يرسل Hex رسالتك، والصور أعلاه، وإصدار Hex، واللغة ونموذج الكلام الذي يملي به، وطراز هاتفك، وإصدار Android ولغته، والشاشة التي فتحت هذا منها إلى صندوق ملاحظات Anomaly (Bellhop). بدون بريد إلكتروني تكون الرسالة مجهولة الهوية: لا يُرسل معرّف تثبيت، ولا يمكن الرد عليها. لا يُرسل أي شيء تمليه أو تكتبه في مكان آخر. |
+| 639 | `feedback_send` | Send | إرسال |
+| 640 | `feedback_sending` | Sending… %1$d%% | جارٍ الإرسال… %1$d%% |
+| 641 | `feedback_retrying` | Sending… trying again | جارٍ الإرسال… إعادة المحاولة |
+| 642 | `feedback_message_too_long` | The message is too long. Keep it under 20,000 characters. | الرسالة طويلة جدًا. اجعلها أقل من 20,000 حرف. |
+| 643 | `feedback_pictures_too_large` | The pictures are too large together. Remove one and try again. | الصور كبيرة جدًا معًا. أزل واحدة وحاول مرة أخرى. |
+| 644 | `feedback_invalid_email` | That email doesn’t look right. Fix it, or clear it to send without one. | يبدو أن هذا البريد الإلكتروني غير صحيح. صححه، أو امسحه للإرسال بدونه. |
+| 645 | `feedback_offline` | Couldn’t send: your phone seems to be offline. Your message is still here; try again when you’re connected. | تعذّر الإرسال: يبدو أن هاتفك غير متصل. رسالتك لا تزال هنا؛ حاول مرة أخرى عند الاتصال. |
+| 646 | `feedback_too_large` | That’s too large to send. Remove a picture, or add a smaller one, and try again. | هذا كبير جدًا للإرسال. أزل صورة، أو أضف صورة أصغر، وحاول مرة أخرى. |
+| 647 | `feedback_unsupported_image` | One of the pictures couldn’t be read. Remove it and try again. | تعذّرت قراءة إحدى الصور. أزلها وحاول مرة أخرى. |
+| 648 | `feedback_try_later` | Too many reports right now. Try again in a little while. | هناك تقارير كثيرة جدًا الآن. حاول مرة أخرى بعد قليل. |
+| 649 | `feedback_unavailable` | Feedback is unavailable in this version of Hex. | الملاحظات غير متاحة في هذا الإصدار من Hex. |
+| 650 | `feedback_failed` | Couldn’t send your feedback. Try again in a little while. | تعذّر إرسال ملاحظاتك. حاول مرة أخرى بعد قليل. |
+| 651 | `feedback_thanks_title` | Thanks for your feedback | شكرًا على ملاحظاتك |
+| 652 | `feedback_thanks_email` | It’s with the Hex team. If they reply, you’ll get an email at %1$s, and you’ll need to confirm your address once from that email. Nothing has been emailed yet. | وصلت إلى فريق Hex. إذا ردوا، ستتلقى بريدًا إلكترونيًا على %1$s، وستحتاج إلى تأكيد عنوانك مرة واحدة من ذلك البريد. لم يُرسل أي بريد إلكتروني بعد. |
+| 653 | `feedback_thanks_anonymous` | It’s with the Hex team. You didn’t add an email, so it was sent anonymously and can’t be answered. | وصلت إلى فريق Hex. لم تضف بريدًا إلكترونيًا، لذا أُرسلت مجهولة الهوية ولا يمكن الرد عليها. |
+| 654 | `feedback_thanks` | It’s with the Hex team. | وصلت إلى فريق Hex. |
 
 ## 5. `strings_emoji.xml` — عناوين أقسام الرموز التعبيرية
 
 | # | المفتاح (key) | English | العربية |
 |---:|---|---|---|
-| 633 | `emoji_category_recent` | Recently used | المستخدمة مؤخرًا |
-| 634 | `emoji_category_emotions` | Smileys and emotions | الوجوه المبتسمة والمشاعر |
-| 635 | `emoji_category_people` | People | الأشخاص |
-| 636 | `emoji_category_animals_nature` | Animals and nature | الحيوانات والطبيعة |
-| 637 | `emoji_category_food_drink` | Food and drink | الطعام والشراب |
-| 638 | `emoji_category_travel_places` | Travel and places | السفر والأماكن |
-| 639 | `emoji_category_activity` | Activities and events | الأنشطة والفعاليات |
-| 640 | `emoji_category_objects` | Objects | الأشياء |
-| 641 | `emoji_category_symbols` | Symbols | الرموز |
-| 642 | `emoji_category_flags` | Flags | الأعلام |
+| 655 | `emoji_category_recent` | Recently used | المستخدمة مؤخرًا |
+| 656 | `emoji_category_emotions` | Smileys and emotions | الوجوه المبتسمة والمشاعر |
+| 657 | `emoji_category_people` | People | الأشخاص |
+| 658 | `emoji_category_animals_nature` | Animals and nature | الحيوانات والطبيعة |
+| 659 | `emoji_category_food_drink` | Food and drink | الطعام والشراب |
+| 660 | `emoji_category_travel_places` | Travel and places | السفر والأماكن |
+| 661 | `emoji_category_activity` | Activities and events | الأنشطة والفعاليات |
+| 662 | `emoji_category_objects` | Objects | الأشياء |
+| 663 | `emoji_category_symbols` | Symbols | الرموز |
+| 664 | `emoji_category_flags` | Flags | الأعلام |
 
 ---
 
 ## ملاحظات المراجعة
 
-- النصوص التي بقيت بالإنجليزية عمدًا: أسماء العلامات والمنتجات (`Hex`, `OpenCode`, `Labs`, `Whisper`, `SwiftKey`, `Gboard`, `Android`, `Wi-Fi`)، وأسماء المفاتيح الفنية (`Shift`, `Caps lock`, `Tab`)، ورموز لوحات المفاتيح (`ABC`, `123`, `=<`, `{&=`) — إن رغبت بتعريب أسماء المفاتيح مثل `Shift` → `إزاحة` أو `Caps lock` → `قفل الأحرف الكبيرة` يمكن تعديلها.
-- النصوص الطويلة جدًا (سياسات الخصوصية، سجل التغييرات داخل التطبيق، التشخيص) ترجمتها تفسيرية وقد تحتاج صياغة أدق من متحدث أصلي.
-- تمت مراجعة أولية وضبط بعض العبارات مثل: «استجابة الكتابة»، «اهتزازة خفيفة»، «إدخالات غير صالحة»، و«تطبيقات العمل».
+- النصوص التي بقيت بالإنجليزية عمدًا: أسماء العلامات والمنتجات (`Hex`, `OpenCode`, `OpenCode Go`, `OpenCode Models`, `Labs`, `Whisper`, `SwiftKey`, `Gboard`, `Android`, `Wi-Fi`)، وأسماء المفاتيح الفنية (`Shift`, `Caps lock`, `Tab`)، ورموز لوحات المفاتيح (`ABC`, `123`, `=<`, `{&=`) — إن رغبت بتعريب أسماء المفاتيح يمكن تعديلها.
+- النصوص الطويلة جدًا (سياسات الخصوصية، التشخيص) ترجمتها تفسيرية وقد تحتاج صياغة أدق من متحدث أصلي.
+- أُضيفت نصوص **Labs › OpenCode AI** الجديدة (22 نصاً) إلى `strings.xml` أعلى الجدول.
 

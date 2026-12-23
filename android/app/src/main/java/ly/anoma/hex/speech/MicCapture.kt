@@ -341,7 +341,14 @@ internal class MicCapture(
                 if (ticket.cancelled) return@execute
                 // Labs › Automatic listens for the language: formatted and inserted in the language it was written in.
                 val options = heard.spoken?.let(ticket.options::writtenIn) ?: ticket.options
-                when (val text = heard.text?.let { SpokenText.format(it, options) }) {
+                val formatted = heard.text?.let { SpokenText.format(it, options) }
+                // Labs › OpenCode AI: polish the formatted transcript; falls back to it on any failure.
+                val polished = if (formatted.isNullOrBlank()) formatted else {
+                    val ai = options.ai
+                    if (ai == null || ticket.cancelled) formatted
+                    else OpenCodeClient.polish(formatted, ai, if (options.translate) "en" else options.spoken.code)
+                }
+                when (val text = polished) {
                     null -> complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
                     "" -> complete(ticket, "No speech heard")
                     else -> complete(ticket, dictationNote(note, heard.note), text, heard.text, options)

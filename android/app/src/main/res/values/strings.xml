@@ -489,4 +489,27 @@
     <string name="quick_hint">Speak, then tap Finish dictation</string>
     <string name="quick_copied">Copied. Paste it where you were typing.</string>
     <string name="quick_close">Close</string>
+    <!-- Labs › OpenCode AI -->
+    <string name="labs_ai">OpenCode AI</string>
+    <string name="ai_title">Polish with OpenCode</string>
+    <string name="ai_status_off">Off</string>
+    <string name="ai_enable">Polish dictation with OpenCode</string>
+    <string name="ai_enable_detail">Sends the transcript text (never audio) to OpenCode after dictation to improve wording and punctuation. Falls back to the original text on failure.</string>
+    <string name="ai_go">Use OpenCode Go</string>
+    <string name="ai_go_detail">Use your OpenCode Go subscription endpoint instead of OpenCode Models.</string>
+    <string name="ai_model">Model</string>
+    <string name="ai_model_choose">Choose</string>
+    <string name="ai_model_none_selected">Not selected</string>
+    <string name="ai_model_loading">Fetching models…</string>
+    <string name="ai_model_failed">Couldn’t fetch models. Check the API key and connection.</string>
+    <string name="ai_model_none">No chat models available.</string>
+    <string name="ai_key">OpenCode API key</string>
+    <string name="ai_key_saved">Saved and encrypted on this phone</string>
+    <string name="ai_key_missing">No key saved</string>
+    <string name="ai_key_hint">Paste your API key here</string>
+    <string name="ai_key_save">Save key</string>
+    <string name="ai_key_clear">Remove key</string>
+    <string name="ai_instruction">Skill instruction (optional)</string>
+    <string name="ai_instruction_detail">Extra instructions added to the polish request, such as a writing style or a task.</string>
+    <string name="ai_instruction_hint">Example: Rewrite in a formal tone…</string>
 </resources>
