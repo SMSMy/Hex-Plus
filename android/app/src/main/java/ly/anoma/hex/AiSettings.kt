@@ -30,11 +30,13 @@ internal fun AiSettingsPage(ai: AiPreferences, revision: Int, openModels: () -> 
     val ink = colorResource(R.color.ink)
 
     Card {
-        Toggle(stringResource(R.string.ai_enable), stringResource(R.string.ai_enable_detail), enabled, noteLines = Int.MAX_VALUE) {
+        Toggle(stringResource(R.string.ai_enable), stringResource(R.string.ai_enable_detail), enabled, noteLines = Int.MAX_VALUE,
+            titleLines = 2) {
             ai.enabled = it
         }
         Rule()
-        Toggle(stringResource(R.string.ai_go), stringResource(R.string.ai_go_detail), useGo, noteLines = Int.MAX_VALUE) {
+        Toggle(stringResource(R.string.ai_go), stringResource(R.string.ai_go_detail), useGo, noteLines = Int.MAX_VALUE,
+            titleLines = 2) {
             ai.useGo = it
         }
         Rule()

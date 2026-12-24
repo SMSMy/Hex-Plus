@@ -218,6 +218,7 @@ internal class MicCapture(
      * was heard is transcribed. */
     fun finish() {
         val ticket = active ?: return
+        aiDiag("finish: place=$place")
         if (ticket.tickAt == 0L) ticket.tickAt = System.nanoTime()
         ticket.finish = true
         publish(SpeechPhase.Transcribing)
@@ -228,6 +229,7 @@ internal class MicCapture(
     fun cancelLatest() {
         val ticket = active
         if (ticket != null) {
+            aiDiag("cancel: recording discarded, place=$place")
             // Like the stop sound, only once the start sound has played.
             if (ticket.sounds && ticket.startSounded) DictationSounds.play(SoundCue.Cancel)
             ticket.cancelled = true
@@ -274,6 +276,7 @@ internal class MicCapture(
     /** A dictation ends: recording stopped with nothing to transcribe, or its text is ready. */
     private fun complete(ticket: Ticket, note: String? = null, text: String? = null, heard: String? = null,
                          written: SpeechOptions? = null, failed: Boolean = false) = main.post {
+        aiDiag("complete: place=$place text=${text?.length ?: 0} chars note=${note ?: "-"} failed=$failed")
         if (active === ticket) active = null
         if (ticket.cancelled) { publish(current()); return@post }
         ticket.done = true; ticket.note = note; ticket.text = text; ticket.heard = heard; ticket.written = written
@@ -336,18 +339,36 @@ internal class MicCapture(
             decoding = ticket
             try {
                 if (ticket.cancelled) return@execute
+                val decodeStart = SystemClock.elapsedRealtime()
                 val heard = recognizer.decode(pcm, count, ticket.options, ticket.job)
+                val decodeMs = SystemClock.elapsedRealtime() - decodeStart
                 ticket.spent = recognizer.spent(ticket.job)
                 if (ticket.cancelled) return@execute
                 // Labs › Automatic listens for the language: formatted and inserted in the language it was written in.
                 val options = heard.spoken?.let(ticket.options::writtenIn) ?: ticket.options
                 val formatted = heard.text?.let { SpokenText.format(it, options) }
                 // Labs › OpenCode AI: polish the formatted transcript; falls back to it on any failure.
-                val polished = if (formatted.isNullOrBlank()) formatted else {
-                    val ai = options.ai
+                // A numbers-only transcript has nothing to rewrite (as Hex desktop skips it), so it goes in as it is.
+                val ai = options.ai
+                val terms = (options.vocabulary + options.replacements.map { it.write }).distinct()
+                val polishable = formatted != null && formatted.isNotBlank() && formatted.any { it.isLetter() }
+                val polishStart = SystemClock.elapsedRealtime()
+                val polished = if (!polishable) formatted else {
                     if (ai == null || ticket.cancelled) formatted
-                    else OpenCodeClient.polish(formatted, ai, if (options.translate) "en" else options.spoken.code)
+                    else OpenCodeClient.polish(formatted!!, ai, if (options.translate) "en" else options.spoken.code, terms)
                 }
+                val polishMs = SystemClock.elapsedRealtime() - polishStart
+                // Diagnostics: timings, sizes and settings only — never the transcript or the recording.
+                if (ai == null) {
+                    val prefs = AiPreferences(context)
+                    aiDiag("polish skipped: enabled=${prefs.enabled} hasKey=${prefs.hasKey} " +
+                        "readable=${prefs.requestOptions() != null} model=${prefs.model} go=${prefs.useGo} place=$place")
+                } else if (formatted != null && formatted.isNotBlank() && !polishable) {
+                    aiDiag("polish skipped: numbers only, place=$place")
+                }
+                aiDiag("dictation: place=$place decode=${decodeMs}ms " +
+                    "polish=${if (ai == null || !polishable) 0 else polishMs}ms chars=${formatted?.length ?: 0}->${polished?.length ?: 0} " +
+                    "model=${ai?.model ?: "-"} terms=${terms.size} translate=${options.translate}")
                 when (val text = polished) {
                     null -> complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
                     "" -> complete(ticket, "No speech heard")
@@ -369,6 +390,7 @@ internal class MicCapture(
     @SuppressLint("MissingPermission")
     private fun record(ticket: Ticket) {
         if (ticket.cancelled) return
+        aiDiag("record start: place=$place")
         val rate = 16_000
         val block = rate / 25
         val minBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
