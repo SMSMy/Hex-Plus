@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Optional in-app GitHub Releases updater: Android validates the downloaded APK's signature and always prompts
+         the user before installing; never silent. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Hex registers no non-exported dynamic receivers through ContextCompat (below Android 13 they need this
          permission); register them directly instead. -->
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
@@ -17,7 +20,7 @@
     <queries>
         <provider android:authorities="user_dictionary" />
     </queries>
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/HexApp" android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false" android:supportsRtl="true"
         android:localeConfig="@xml/locales_config">
@@ -64,7 +67,7 @@
              lab off Android offers no Hex tile. The sheet is Hex's own (not exported), in a task of its own so it opens
              over the app in front rather than bringing Hex forward, and kept out of Recents. -->
         <service android:name=".QuickDictationTile" android:exported="true" android:enabled="false"
-            android:label="@string/quick_tile" android:icon="@drawable/hex_mark"
+            android:label="@string/quick_tile" android:icon="@drawable/ic_hex_plus_icon"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -91,6 +91,8 @@ val requirePreviewKey by tasks.registering {
 val previewBuild = providers.gradleProperty("hexPreviewBuild").orNull?.toInt() ?: 1
 val previewChannel = providers.gradleProperty("hexPreviewChannel").orNull
     ?: "https://raw.githubusercontent.com/anomalyco/hex/android-preview/latest.json"
+val hexArChannel = providers.gradleProperty("hexArChannel").orNull
+    ?: "https://raw.githubusercontent.com/SMSMy/Hex-Plus/main/latest.json"
 // Send feedback's Bellhop report key (gradle.properties, or -PhexFeedbackKey=…): publishable, it can only send feedback
 // to Hex's inbox, and kept out of the source so it can be rotated. Empty: the build has no Send feedback.
 val feedbackKey = providers.gradleProperty("hexFeedbackKey").orNull?.trim().orEmpty()
@@ -105,8 +107,8 @@ android {
         applicationId = "ly.anoma.hex"
         minSdk = 31
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.2.4"
+        versionCode = 8
+        versionName = "0.3.0"
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
         // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
@@ -135,16 +137,20 @@ android {
         }
     }
     buildTypes {
-        debug { buildConfigField("boolean", "DIAGNOSTICS", "true") }
+        debug {
+            buildConfigField("boolean", "DIAGNOSTICS", "true")
+            resValue("string", "update_channel", hexArChannel)
+        }
         release {
             isDebuggable = false
             isJniDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
-            applicationIdSuffix = ".ar"
-            versionNameSuffix = "-ar"
+            applicationIdSuffix = ".plus"
+            versionNameSuffix = "-plus"
             signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            resValue("string", "update_channel", hexArChannel)
         }
         // Hex Preview: the release build as an APK outside Google Play, beside the Play app, with its own updater
         // (src/preview). Play builds get src/play's empty one: Google Play forbids an app updating itself.
@@ -157,8 +163,8 @@ android {
             buildConfigField("boolean", "DIAGNOSTICS", "true")
         }
     }
-    sourceSets["debug"].java.srcDir("src/play/java")
-    sourceSets["release"].java.srcDir("src/play/java")
+    sourceSets["debug"].java.srcDir("src/hexar/java")
+    sourceSets["release"].java.srcDir("src/hexar/java")
     // Labs › Diagnostics' speed-test clip ships only where the page does.
     sourceSets["debug"].assets.srcDir("src/diagnostics/assets")
     sourceSets["preview"].assets.srcDir("src/diagnostics/assets")

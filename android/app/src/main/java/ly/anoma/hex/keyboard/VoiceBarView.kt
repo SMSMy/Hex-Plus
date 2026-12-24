@@ -99,7 +99,11 @@ internal class VoiceBarView(context: Context, private val tap: () -> Unit, priva
         if (!recording) scope.clear()
         check.visibility = if (phase == SpeechPhase.Transcribing) GONE else VISIBLE
         // The collapsed bar starts nothing by itself: idle, its key is the Hex key that starts a dictation.
-        check.setImageResource(if (collapsed && phase == SpeechPhase.Idle) R.drawable.hex_mark else R.drawable.ic_check)
+        if (collapsed && phase == SpeechPhase.Idle) {
+            check.setImageResource(R.drawable.ic_hex_plus_mark); check.imageTintList = null
+        } else {
+            check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
+        }
         doneKey.contentDescription = context.getString(when {
             recording -> R.string.keyboard_finish_dictation
             phase == SpeechPhase.Transcribing -> R.string.keyboard_transcribing

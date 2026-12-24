@@ -44,7 +44,12 @@ internal fun ImportedWordsRows(typing: TypingPreferences, revision: Int) {
             val result = try {
                 val bytes = app.contentResolver.openInputStream(uri)?.use(ImportedWords::bounded)
                 bytes?.let(ImportedWords::parse)?.let { ImportedWords.merge(ImportedWords.read(app), it) }
-                    ?.also { if (it.added > 0) ImportedWords.save(app, it.words) }
+                    ?.also {
+                        if (it.added > 0) {
+                            ImportedWords.save(app, it.words)
+                            main.post { typing.importedWords = true }
+                        }
+                    }
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
             val text = when {
                 result == null -> res.getString(R.string.imported_words_none)

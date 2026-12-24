@@ -77,6 +77,21 @@ internal const val SILENCED_MS = 1000
 /** Said instead of "No speech heard" when [Silenced] ends a dictation. */
 internal const val MIC_MUTED_NOTE = "The phone muted the microphone"
 
+/** Audio RMS threshold (~-48 dBFS) above which a 40 ms block counts as voiced speech. */
+internal const val VOICE_RMS_THRESHOLD = 0.004
+
+/** Whether a recording has enough voice ([rate] / 10, 100 ms) and length ([rate] / 4, 250 ms) to decode. */
+internal fun hasEnoughSpeech(voicedSamples: Int, totalSamples: Int, rate: Int = 16_000): Boolean =
+    voicedSamples >= rate / 10 && totalSamples >= rate / 4
+
+/** Numbers/punctuation-only transcripts skip OpenCode polish (as desktop Hex skips them). */
+internal fun isPolishableTranscript(text: String?): Boolean =
+    text != null && text.isNotBlank() && text.any { it.isLetter() }
+
+/** Whether a polished rewrite should replace raw text (ignores identical or blank responses). */
+internal fun shouldApplyPolished(raw: String, polished: String): Boolean =
+    polished.isNotBlank() && polished != raw
+
 /** Whether a recording has so far read only exact zeros for [SILENCED_MS], fed its samples in order (leaving out the
  * head Labs › Dictation sounds zeroes itself). Once one sample isn't 0 it never is. */
 internal class Silenced(private val rate: Int = 16_000) {
@@ -140,13 +155,23 @@ internal class MicCapture(
     private val insert: (String, String, SpeechOptions, Int) -> Unit,
     /** Speech began in a recording started with a [SpeechEnd] (Labs › Dictation › Speech recognizer for apps). */
     private val speaking: () -> Unit = {},
+    /** Whether dictation inserts the raw transcript immediately and patches with polished text asynchronously. */
+    private val rawFirst: () -> Boolean = { false },
+    /** Optional insert callback carrying the dictation's [Ticket.job] request id (keeps raw-first patch association). */
+    private val insertWithId: ((Long, String, String, SpeechOptions, Int) -> Unit)? = null,
+    /** Called on the main thread with polished text if raw-first inserted the raw text and it is still eligible. */
+    private val onPolished: ((Long, String, String, String?, SpeechOptions, Int) -> Unit)? = null,
 ) {
-    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?) {
+    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?, val streamEnabled: Boolean) {
         val job = jobs.incrementAndGet()
+        val polishCancel = CancelToken()
+        val warmCancel = CancelToken()
         @Volatile var finish = false
         @Volatile var cancelled = false
         /** The keyboard's field went away: its notes aren't shown in the next one. */
-        var left = false
+        @Volatile var left = false
+        /** Main thread only: whether this ticket's text has been handed to insert/insertWithId. */
+        var inserted = false
         var done = false
         var note: String? = null
         var text: String? = null
@@ -154,6 +179,8 @@ internal class MicCapture(
         var heard: String? = null
         /** [options] in the language Labs › Automatic listens for the language chose for it, once decoded. */
         var written: SpeechOptions? = null
+        /** Whether this dictation was decoded incrementally as streaming chunks (excluded from ModelChoiceStore). */
+        var chunked: Boolean = false
         // Labs › Diagnostics' last dictation: System.nanoTime of each step (0: not reached) and sample counts.
         @Volatile var tickAt = 0L
         var preparedAt = 0L
@@ -177,10 +204,13 @@ internal class MicCapture(
     private val main = Handler(Looper.getMainLooper())
     private val recorder = Executors.newSingleThreadExecutor { Thread(it, "Hex dictation") }
     private val transcriber = Executors.newSingleThreadExecutor { Thread(it, "Hex transcription") }
+    private val polishExecutor = Executors.newSingleThreadExecutor { Thread(it, "Hex polish").apply { isDaemon = true } }
     /** The dictation holding the microphone. */
     private var active: Ticket? = null
     /** Dictations that stopped recording, oldest first, until their text is inserted. */
     private val queue = ArrayDeque<Ticket>()
+    /** Tickets with background polish in flight (main thread only). */
+    private val pendingPolish = LinkedHashSet<Ticket>()
     /** The dictation Whisper is decoding, so discarding it stops the decode. */
     @Volatile private var decoding: Ticket? = null
     var phase = SpeechPhase.Idle
@@ -193,7 +223,7 @@ internal class MicCapture(
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
         if (active != null) return
-        val ticket = Ticket(options, field, end, audio)
+        val ticket = Ticket(options, field, end, audio, canStreamDictation(options, queueEmpty = queue.isEmpty()))
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
         publish(SpeechPhase.Opening)
@@ -202,6 +232,11 @@ internal class MicCapture(
             try {
                 if (!ticket.cancelled) { ticket.prepareLoaded = recognizer.prepare(ticket.options); ticket.preparedAt = System.nanoTime() }
             } catch (_: Throwable) {}
+        }
+        ticket.options.ai?.let { ai ->
+            polishExecutor.execute {
+                if (!ticket.cancelled) OpenCodeClient.warm(ai, ticket.warmCancel)
+            }
         }
         recorder.execute {
             try {
@@ -233,6 +268,9 @@ internal class MicCapture(
             // Like the stop sound, only once the start sound has played.
             if (ticket.sounds && ticket.startSounded) DictationSounds.play(SoundCue.Cancel)
             ticket.cancelled = true
+            ticket.polishCancel.cancel()
+            ticket.warmCancel.cancel()
+            recognizer.abort(ticket.job)
             active = null
             publish(current())
         } else cancel(sound = true)
@@ -243,6 +281,12 @@ internal class MicCapture(
     fun leave() {
         queue.forEach { it.left = true }
         active?.let { it.left = true; finish() }
+        val insertedNow = pendingPolish.filter { it.inserted }
+        for (t in insertedNow) {
+            t.polishCancel.cancel()
+            pendingPolish.remove(t)
+        }
+        pendingPolish.filter { !it.inserted }.forEach { it.left = true }
     }
 
     /** Nothing recording or transcribing goes in: Next keyboard, Home or the Quick Settings sheet closing. A decode in progress stops too, or the next dictation's load and decode would wait for it. */
@@ -253,14 +297,18 @@ internal class MicCapture(
         val discarded = active?.takeIf { it.startSounded } ?: queue.firstOrNull()
         if (sound && discarded?.sounds == true) DictationSounds.play(SoundCue.Cancel)
         active?.cancelled = true
+        active?.polishCancel?.cancel()
+        active?.warmCancel?.cancel()
         active = null
-        queue.forEach { it.cancelled = true }
+        queue.forEach { it.cancelled = true; it.polishCancel.cancel(); it.warmCancel.cancel() }
         queue.clear()
+        pendingPolish.forEach { it.cancelled = true; it.polishCancel.cancel(); it.warmCancel.cancel() }
+        pendingPolish.clear()
         decoding?.takeIf { it.cancelled }?.let { recognizer.abort(it.job) }
         publish(SpeechPhase.Idle)
     }
 
-    fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow() }
+    fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow(); polishExecutor.shutdownNow() }
 
     private fun current() = when {
         active != null -> phase.takeIf { it == SpeechPhase.Opening || it == SpeechPhase.Listening } ?: SpeechPhase.Listening
@@ -276,9 +324,14 @@ internal class MicCapture(
     /** A dictation ends: recording stopped with nothing to transcribe, or its text is ready. */
     private fun complete(ticket: Ticket, note: String? = null, text: String? = null, heard: String? = null,
                          written: SpeechOptions? = null, failed: Boolean = false) = main.post {
+        completeOnMain(ticket, note, text, heard, written, failed)
+    }
+
+    private fun completeOnMain(ticket: Ticket, note: String? = null, text: String? = null, heard: String? = null,
+                               written: SpeechOptions? = null, failed: Boolean = false) {
         aiDiag("complete: place=$place text=${text?.length ?: 0} chars note=${note ?: "-"} failed=$failed")
         if (active === ticket) active = null
-        if (ticket.cancelled) { publish(current()); return@post }
+        if (ticket.cancelled) { publish(current()); return }
         ticket.done = true; ticket.note = note; ticket.text = text; ticket.heard = heard; ticket.written = written
         ticket.failed = failed
         if (ticket !in queue) queue.addLast(ticket)
@@ -286,13 +339,19 @@ internal class MicCapture(
         while (queue.firstOrNull()?.done == true) {
             val next = queue.removeFirst()
             if (!next.left) shown = next.note ?: shown
-            next.text?.let { insert(it, next.heard ?: it, next.written ?: next.options, next.field) }
+            next.text?.let {
+                next.inserted = true
+                val h = next.heard ?: it
+                val w = next.written ?: next.options
+                if (insertWithId != null) insertWithId.invoke(next.job, it, h, w, next.field)
+                else insert(it, h, w, next.field)
+            }
             sound(next)
             next.spent?.let {
                 val times = durations(next, it, if (next.text != null) System.nanoTime() else 0L)
                 lastDictation.value = times
                 // Labs › Pick the English model for this phone: numbers only, and never at a dictation's cost.
-                try { recognizer.timed(times, next.options) } catch (_: Exception) {}
+                try { if (!next.chunked) recognizer.timed(times, next.options) } catch (_: Exception) {}
             }
         }
         publish(current(), shown)
@@ -346,33 +405,144 @@ internal class MicCapture(
                 if (ticket.cancelled) return@execute
                 // Labs › Automatic listens for the language: formatted and inserted in the language it was written in.
                 val options = heard.spoken?.let(ticket.options::writtenIn) ?: ticket.options
-                val formatted = heard.text?.let { SpokenText.format(it, options) }
-                // Labs › OpenCode AI: polish the formatted transcript; falls back to it on any failure.
-                // A numbers-only transcript has nothing to rewrite (as Hex desktop skips it), so it goes in as it is.
-                val ai = options.ai
-                val terms = (options.vocabulary + options.replacements.map { it.write }).distinct()
-                val polishable = formatted != null && formatted.isNotBlank() && formatted.any { it.isLetter() }
-                val polishStart = SystemClock.elapsedRealtime()
-                val polished = if (!polishable) formatted else {
-                    if (ai == null || ticket.cancelled) formatted
-                    else OpenCodeClient.polish(formatted!!, ai, if (options.translate) "en" else options.spoken.code, terms)
-                }
-                val polishMs = SystemClock.elapsedRealtime() - polishStart
-                // Diagnostics: timings, sizes and settings only — never the transcript or the recording.
+                deliverDecoded(ticket, heard, decodeMs, note, options)
+            } catch (_: UnsatisfiedLinkError) {
+                complete(ticket, "Speech model unavailable", failed = true)
+            } catch (_: Exception) {
+                complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
+            } finally {
+                decoding = null
+            }
+        }
+    }
+
+    /** Formats and delivers a decoded transcript (shared by full decode and streaming merge). */
+    private fun deliverDecoded(ticket: Ticket, heard: Heard, decodeMs: Long, note: String?, options: SpeechOptions) {
+        val prepared = prepareTranscript(heard.text, options)
+        val cleaned = prepared.cleaned
+        if (prepared.stripped) aiDiag("stripped=hallucination place=$place")
+        val formatted = prepared.formatted
+        // Labs › OpenCode AI: polish the formatted transcript; falls back to it on any failure.
+        // A numbers-only transcript has nothing to rewrite (as Hex desktop skips it), so it goes in as it is.
+        val ai = options.ai
+        val terms = (options.vocabulary + options.replacements.map { it.write }).distinct()
+        val polishable = isPolishableTranscript(formatted)
+        val noteText = dictationNote(note, heard.note)
+        when (formatted) {
+            null -> finishTranscribe(ticket, "Couldn’t transcribe. Try again.", null, cleaned, options, decodeMs, ai, terms, failed = true)
+            "" -> finishTranscribe(ticket, "No speech heard", null, cleaned, options, decodeMs, ai, terms, failed = false)
+            else -> if (ai != null && polishable) {
+                // Free transcriber immediately; raw-first decision & polish happen on main/polishExecutor.
+                main.post { handOffPolish(ticket, formatted, cleaned, options, noteText, decodeMs, ai, terms) }
+            } else {
                 if (ai == null) {
                     val prefs = AiPreferences(context)
                     aiDiag("polish skipped: enabled=${prefs.enabled} hasKey=${prefs.hasKey} " +
                         "readable=${prefs.requestOptions() != null} model=${prefs.model} go=${prefs.useGo} place=$place")
-                } else if (formatted != null && formatted.isNotBlank() && !polishable) {
+                } else {
                     aiDiag("polish skipped: numbers only, place=$place")
                 }
-                aiDiag("dictation: place=$place decode=${decodeMs}ms " +
-                    "polish=${if (ai == null || !polishable) 0 else polishMs}ms chars=${formatted?.length ?: 0}->${polished?.length ?: 0} " +
+                aiDiag("dictation: place=$place decode=${decodeMs}ms polish=0ms chars=${formatted.length}->${formatted.length} " +
                     "model=${ai?.model ?: "-"} terms=${terms.size} translate=${options.translate}")
-                when (val text = polished) {
-                    null -> complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
-                    "" -> complete(ticket, "No speech heard")
-                    else -> complete(ticket, dictationNote(note, heard.note), text, heard.text, options)
+                complete(ticket, noteText, formatted, cleaned, options)
+            }
+        }
+    }
+
+    /** Dispatches one streaming chunk to [transcriber] while recording continues; never blocks the recorder. */
+    private fun dispatchStreamChunk(ticket: Ticket, acc: StreamingAccumulator, slice: ChunkSlice, pcm: ShortArray, rate: Int) {
+        val index = acc.markDispatched()
+        val len = maxOf(slice.length, rate + rate / 10)
+        val chunkPcm = ShortArray(len)
+        pcm.copyInto(chunkPcm, 0, slice.from, slice.to)
+        val durMs = slice.durationMs(rate)
+        val voicedMs = slice.voicedMs(rate)
+        transcriber.execute {
+            if (ticket.cancelled) {
+                acc.onChunkCancelled(isTail = false)
+                return@execute
+            }
+            decoding = ticket
+            try {
+                val start = SystemClock.elapsedRealtime()
+                val heard = recognizer.decode(chunkPcm, len, ticket.options, ticket.job)
+                val decodeMs = SystemClock.elapsedRealtime() - start
+                val spent = recognizer.spent(ticket.job)
+                if (ticket.cancelled) {
+                    acc.onChunkCancelled(isTail = false)
+                    return@execute
+                }
+                acc.onChunkResult(index, slice.forced, isTail = false, durMs, voicedMs, heard.text, decodeMs, spent, rawNote = heard.note)
+            } catch (_: Throwable) {
+                acc.onChunkException(isTail = false)
+            } finally {
+                decoding = null
+            }
+        }
+    }
+
+    /** Recording stopped after streaming chunks: decode any tail slice, then merge or fall back to full trimmed PCM. */
+    private fun finishStreaming(
+        ticket: Ticket,
+        acc: StreamingAccumulator,
+        tailPcm: ShortArray?,
+        tailSlice: ChunkSlice?,
+        trimmed: ShortArray,
+        padded: Int,
+        note: String?,
+    ) = main.post {
+        if (active === ticket) active = null
+        if (ticket.cancelled) { publish(current()); return@post }
+        queue.addLast(ticket)
+        publish(current())
+        transcriber.execute {
+            decoding = ticket
+            try {
+                if (ticket.cancelled) return@execute
+                val decodeStart = SystemClock.elapsedRealtime()
+                if (!acc.needsFallback && tailPcm != null && tailSlice != null) {
+                    try {
+                        val tailStart = SystemClock.elapsedRealtime()
+                        val heard = recognizer.decode(tailPcm, tailPcm.size, ticket.options, ticket.job)
+                        val tailMs = SystemClock.elapsedRealtime() - tailStart
+                        if (ticket.cancelled) { acc.onChunkCancelled(isTail = true); return@execute }
+                        acc.onChunkResult(
+                            index = Int.MAX_VALUE,
+                            forcedAfter = false,
+                            isTail = true,
+                            chunkDurationMs = tailSlice.durationMs(),
+                            voicedMs = tailSlice.voicedMs(),
+                            rawText = heard.text,
+                            decodeMs = tailMs,
+                            spent = recognizer.spent(ticket.job),
+                            rawNote = heard.note,
+                        )
+                    } catch (_: Throwable) {
+                        acc.onChunkException(isTail = true)
+                    }
+                }
+                if (ticket.cancelled) return@execute
+                when (val outcome = acc.finish(ticket.job)) {
+                    is PipelineOutcome.Merged -> {
+                        ticket.chunked = true
+                        ticket.spent = outcome.spent
+                        aiDiag("stream: place=$place chunks=${outcome.chunkCount} decode=${outcome.totalDecodeMs}ms " +
+                            "chars=${outcome.text.length} stripped=${outcome.stripped}")
+                        val decodeMs = SystemClock.elapsedRealtime() - decodeStart
+                        deliverDecoded(ticket, Heard(outcome.text, outcome.note), decodeMs, note, ticket.options)
+                    }
+                    is PipelineOutcome.Fallback -> {
+                        ticket.chunked = false
+                        aiDiag("stream fallback: place=$place reason=${outcome.reason}")
+                        if (ticket.cancelled) return@execute
+                        val fbStart = SystemClock.elapsedRealtime()
+                        val heard = recognizer.decode(trimmed, padded, ticket.options, ticket.job)
+                        val fbMs = SystemClock.elapsedRealtime() - fbStart
+                        ticket.spent = recognizer.spent(ticket.job)
+                        if (ticket.cancelled) return@execute
+                        val options = heard.spoken?.let(ticket.options::writtenIn) ?: ticket.options
+                        deliverDecoded(ticket, heard, fbMs, note, options)
+                    }
                 }
             } catch (_: UnsatisfiedLinkError) {
                 complete(ticket, "Speech model unavailable", failed = true)
@@ -380,6 +550,82 @@ internal class MicCapture(
                 complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
             } finally {
                 decoding = null
+            }
+        }
+    }
+
+    private fun finishTranscribe(
+        ticket: Ticket,
+        note: String?,
+        text: String?,
+        cleaned: String?,
+        options: SpeechOptions,
+        decodeMs: Long,
+        ai: AiOptions?,
+        terms: List<String>,
+        failed: Boolean,
+    ) {
+        if (failed) {
+            aiDiag("dictation failed: place=$place decode=${decodeMs}ms note=$note")
+        } else {
+            val length = text?.length ?: 0
+            aiDiag("dictation: place=$place decode=${decodeMs}ms polish=0ms chars=$length->$length " +
+                "model=${ai?.model ?: "-"} terms=${terms.size} translate=${options.translate}")
+        }
+        complete(ticket, note, text, cleaned, options, failed = failed)
+    }
+
+    /** Runs on the main thread after Whisper finishes: either delivers raw text immediately and polishes in
+     * the background (raw-first), or polishes first off the transcriber thread (Voice-only / left field / other places). */
+    private fun handOffPolish(
+        ticket: Ticket,
+        formatted: String,
+        cleaned: String?,
+        options: SpeechOptions,
+        noteText: String?,
+        decodeMs: Long,
+        ai: AiOptions,
+        terms: List<String>,
+    ) {
+        if (ticket.cancelled) return
+        val lang = if (options.translate) "en" else options.spoken.code
+        val asyncRaw = onPolished != null && !ticket.left && rawFirst()
+        if (asyncRaw) {
+            aiDiag("dictation: place=$place decode=${decodeMs}ms polish=async chars=${formatted.length} " +
+                "model=${ai.model} terms=${terms.size} translate=${options.translate}")
+            completeOnMain(ticket, noteText, formatted, cleaned, options)
+            pendingPolish.add(ticket)
+            polishExecutor.execute {
+                val polishStart = SystemClock.elapsedRealtime()
+                val polished = if (ticket.cancelled || ticket.polishCancel.isCancelled) formatted
+                else OpenCodeClient.polish(formatted, ai, lang, terms, ticket.polishCancel)
+                val polishMs = SystemClock.elapsedRealtime() - polishStart
+                aiDiag("polish async: place=$place polish=${polishMs}ms chars=${formatted.length}->${polished.length} " +
+                    "model=${ai.model} changed=${polished != formatted}")
+                main.post {
+                    pendingPolish.remove(ticket)
+                    if (ticket.cancelled || ticket.polishCancel.isCancelled || !shouldApplyPolished(formatted, polished)) return@post
+                    if (!ticket.inserted) {
+                        ticket.text = polished
+                    } else if (!ticket.left) {
+                        onPolished?.invoke(ticket.job, formatted, polished, cleaned, options, ticket.field)
+                    }
+                }
+            }
+        } else {
+            pendingPolish.add(ticket)
+            polishExecutor.execute {
+                val polishStart = SystemClock.elapsedRealtime()
+                val polished = if (ticket.cancelled || ticket.polishCancel.isCancelled) formatted
+                else OpenCodeClient.polish(formatted, ai, lang, terms, ticket.polishCancel)
+                val polishMs = SystemClock.elapsedRealtime() - polishStart
+                aiDiag("dictation: place=$place decode=${decodeMs}ms polish=${polishMs}ms " +
+                    "chars=${formatted.length}->${polished.length} model=${ai.model} terms=${terms.size} translate=${options.translate}")
+                main.post {
+                    pendingPolish.remove(ticket)
+                    if (ticket.cancelled) return@post
+                    completeOnMain(ticket, noteText, polished, cleaned, options)
+                }
             }
         }
     }
@@ -421,6 +667,8 @@ internal class MicCapture(
         val silence = Silenced(rate)
         var silenced = false
         var spoke = false
+        val chunker = if (ticket.streamEnabled) StreamingChunker(rate) else null
+        val accumulator = if (ticket.streamEnabled) StreamingAccumulator() else null
         try {
             check(record.state == AudioRecord.STATE_INITIALIZED)
             if (!ticket.cancelled && !ticket.finish) {
@@ -475,9 +723,14 @@ internal class MicCapture(
                 var energy = 0.0
                 for (i in count until count + n) energy += pcm[i].toDouble() * pcm[i]
                 val rms = sqrt(energy / n) / 32768.0
-                if (rms > .004) voiced += n
-                edges.block(count, n, rms > .004)
+                val isVoiced = rms > VOICE_RMS_THRESHOLD
+                if (isVoiced) voiced += n
+                edges.block(count, n, isVoiced)
                 count += n
+                if (chunker != null && accumulator != null && !ticket.finish && !ticket.cancelled && !silenced) {
+                    val slice = chunker.onBlock(count - n, n, isVoiced, allowEmit = accumulator.canAcceptChunk())
+                    if (slice != null) dispatchStreamChunk(ticket, accumulator, slice, pcm, rate)
+                }
                 val end = ticket.end
                 if (end != null) {
                     if (!spoke && edges.first >= 0) {
@@ -519,7 +772,7 @@ internal class MicCapture(
             complete(ticket, MIC_MUTED_NOTE, failed = true)
             return
         }
-        if (voiced < rate / 10 || count < rate / 4) {
+        if (!hasEnoughSpeech(voiced, count, rate)) {
             complete(ticket, "No speech heard")
             return
         }
@@ -529,6 +782,18 @@ internal class MicCapture(
         val padded = maxOf(kept, rate + rate / 10)
         val trimmed = ShortArray(padded)
         pcm.copyInto(trimmed, 0, span.first, span.last + 1)
-        transcribe(ticket, trimmed, padded, if (count == pcm.size) "Stopped at 1 minute" else null)
+        val stoppedNote = if (count == pcm.size) "Stopped at 1 minute" else null
+        if (chunker != null && accumulator != null && chunker.emittedCount > 0) {
+            val tailAction = chunker.finalSlice(count, edges)
+            val tailPcm = if (tailAction is TailAction.Decode) {
+                val slice = tailAction.slice
+                val len = maxOf(slice.length, rate + rate / 10)
+                ShortArray(len).also { pcm.copyInto(it, 0, slice.from, slice.to) }
+            } else null
+            val tailSlice = (tailAction as? TailAction.Decode)?.slice
+            finishStreaming(ticket, accumulator, tailPcm, tailSlice, trimmed, padded, stoppedNote)
+        } else {
+            transcribe(ticket, trimmed, padded, stoppedNote)
+        }
     }
 }

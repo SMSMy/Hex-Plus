@@ -1,0 +1,635 @@
+package ly.anoma.hex
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.ArabicLayoutStyle
+import ly.anoma.hex.keyboard.ClipboardHistory
+import ly.anoma.hex.keyboard.ClipboardRetention
+import ly.anoma.hex.keyboard.HoldDelay
+import ly.anoma.hex.keyboard.HoldSpace
+import ly.anoma.hex.keyboard.KeyColor
+import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.SpaceSlide
+import ly.anoma.hex.speech.AiCallResult
+import ly.anoma.hex.speech.AiErrorKind
+import ly.anoma.hex.speech.AiPreferences
+import ly.anoma.hex.speech.AiSettingsAgent
+import ly.anoma.hex.speech.CancelToken
+import ly.anoma.hex.speech.DictationLanguage
+import ly.anoma.hex.speech.OpenCodeClient
+import ly.anoma.hex.speech.SettingChange
+import ly.anoma.hex.speech.SettingId
+import ly.anoma.hex.speech.SettingValue
+import ly.anoma.hex.speech.SettingsPlanResult
+import ly.anoma.hex.speech.SettingsPlanStatus
+import ly.anoma.hex.speech.Spoken
+import ly.anoma.hex.speech.SpeechPreferences
+import ly.anoma.hex.speech.Style
+import ly.anoma.hex.typing.TypingPreferences
+
+/** Applies validated, whitelisted [SettingChange]s to Hex AR preferences and provides 1-tap undo. */
+internal object HexSettingsAdapter {
+    data class AppliedReceipt(
+        val changes: List<SettingChange>,
+        val previousCustomHeight: Boolean,
+        val previousKeyColors: Boolean,
+    )
+
+    fun snapshot(
+        speech: SpeechPreferences,
+        typing: TypingPreferences,
+        ai: AiPreferences,
+    ): Map<SettingId, SettingValue> {
+        val layout = typing.layout
+        val dictation = speech.language
+        val color = if (typing.keyColors) typing.keyColor.key else KeyColor.Automatic.key
+        return mapOf(
+            SettingId.ArabicKeyHints to SettingValue.Bool(typing.arabicKeyHints),
+            SettingId.LetterSymbols to SettingValue.Bool(typing.letterSymbols),
+            SettingId.ArabicStyle to SettingValue.Choice(typing.arabicStyle.key),
+            SettingId.ArabicHarakatKey to SettingValue.Bool(typing.arabicHarakatKey),
+            SettingId.ArabicLatinDigits to SettingValue.Bool(typing.arabicLatinDigits),
+            SettingId.NumberRow to SettingValue.Bool(typing.numberRow),
+            SettingId.KeyboardLayout to SettingValue.Choice(
+                when (layout) {
+                    Spoken.Arabic -> "ar"
+                    Spoken.English -> "en"
+                    else -> "auto"
+                }
+            ),
+            SettingId.KeyboardHeight to SettingValue.Choice(typing.height.key),
+            SettingId.SpaceSlide to SettingValue.Choice(typing.spaceSlide.key),
+            SettingId.HoldSpace to SettingValue.Choice(typing.holdSpace.key),
+            SettingId.GlobeKey to SettingValue.Bool(typing.globeKey),
+            SettingId.Autocorrect to SettingValue.Bool(typing.autocorrect),
+            SettingId.AutoCapitalize to SettingValue.Bool(typing.autoCapitalize),
+            SettingId.SwipeTyping to SettingValue.Bool(typing.swipe),
+            SettingId.Popups to SettingValue.Bool(typing.popups),
+            SettingId.Haptics to SettingValue.Bool(typing.haptics),
+            SettingId.SilentKeys to SettingValue.Bool(typing.silentKeys),
+            SettingId.KeyColor to SettingValue.Choice(color),
+            SettingId.HoldDelay to SettingValue.Choice(typing.holdDelay.key),
+            SettingId.HexKeyLeft to SettingValue.Bool(typing.hexKeyLeft),
+            SettingId.LocalCurrency to SettingValue.Bool(typing.localCurrency),
+            SettingId.SmartQuotes to SettingValue.Bool(typing.smartQuotes),
+            SettingId.DeleteWords to SettingValue.Bool(typing.deleteWords),
+            SettingId.PredictiveText to SettingValue.Bool(typing.predictiveText),
+            SettingId.TestKeyboardOnHome to SettingValue.Bool(typing.testKeyboardOnHome),
+            SettingId.OfferCopied to SettingValue.Bool(typing.offerCopied),
+            SettingId.ClipboardHistory to SettingValue.Bool(typing.clipboardHistory),
+            SettingId.ClipboardRetention to SettingValue.Choice(typing.clipboardRetention.key),
+            SettingId.ClipboardImages to SettingValue.Bool(typing.clipboardImages),
+            SettingId.OtpFromClipboard to SettingValue.Bool(typing.otpFromClipboard),
+            SettingId.KeyboardTools to SettingValue.Bool(typing.keyboardTools),
+            SettingId.ClipboardKeys to SettingValue.Bool(typing.clipboardKeys),
+            SettingId.EmojiSuggestions to SettingValue.Bool(typing.emojiSuggestions),
+            SettingId.EmojiSearch to SettingValue.Bool(typing.emojiSearch),
+            SettingId.DictationLanguage to SettingValue.Choice(dictation?.code ?: "auto"),
+            SettingId.TranslateSpeech to SettingValue.Bool(speech.translation),
+            SettingId.DictationStyle to SettingValue.Choice(speech.style.name.lowercase(Locale.ROOT)),
+            SettingId.CleanSpeech to SettingValue.Bool(speech.clean),
+            SettingId.LowercaseDictation to SettingValue.Bool(speech.lowercase),
+            SettingId.EndWithPeriod to SettingValue.Bool(speech.endWithPeriod),
+            SettingId.FormatLists to SettingValue.Bool(speech.formatLists),
+            SettingId.SpokenPunctuation to SettingValue.Bool(speech.spokenPunctuation),
+            SettingId.DictationSounds to SettingValue.Bool(speech.dictationSounds),
+            SettingId.AiPolish to SettingValue.Bool(ai.enabled),
+            SettingId.AiAssistant to SettingValue.Bool(ai.assistant),
+            SettingId.AiAutoCheck to SettingValue.Bool(ai.autoCheck),
+            SettingId.AiLearn to SettingValue.Bool(ai.learn),
+        )
+    }
+
+    fun apply(
+        context: Context,
+        changes: List<SettingChange>,
+        speech: SpeechPreferences,
+        typing: TypingPreferences,
+        ai: AiPreferences,
+    ): AppliedReceipt {
+        val receipt = AppliedReceipt(changes, typing.customHeight, typing.keyColors)
+        applyValues(context, changes.map { it.id to it.to }, speech, typing, ai)
+        return receipt
+    }
+
+    fun undo(
+        context: Context,
+        receipt: AppliedReceipt,
+        speech: SpeechPreferences,
+        typing: TypingPreferences,
+        ai: AiPreferences,
+    ) {
+        applyValues(context, receipt.changes.map { it.id to it.from }, speech, typing, ai)
+        if (receipt.changes.any { it.id == SettingId.KeyboardHeight }) {
+            typing.customHeight = receipt.previousCustomHeight
+        }
+        if (receipt.changes.any { it.id == SettingId.KeyColor }) {
+            typing.keyColors = receipt.previousKeyColors
+        }
+    }
+
+    private fun applyValues(
+        context: Context,
+        pairs: List<Pair<SettingId, SettingValue>>,
+        speech: SpeechPreferences,
+        typing: TypingPreferences,
+        ai: AiPreferences,
+    ) {
+        for ((id, value) in pairs) {
+            when (id) {
+                SettingId.ArabicKeyHints -> (value as? SettingValue.Bool)?.let { typing.arabicKeyHints = it.value }
+                SettingId.LetterSymbols -> (value as? SettingValue.Bool)?.let { typing.letterSymbols = it.value }
+                SettingId.ArabicStyle -> (value as? SettingValue.Choice)?.let { typing.arabicStyle = ArabicLayoutStyle.of(it.value) }
+                SettingId.ArabicHarakatKey -> (value as? SettingValue.Bool)?.let { typing.arabicHarakatKey = it.value }
+                SettingId.ArabicLatinDigits -> (value as? SettingValue.Bool)?.let { typing.arabicLatinDigits = it.value }
+                SettingId.NumberRow -> (value as? SettingValue.Bool)?.let { typing.numberRow = it.value }
+                SettingId.KeyboardLayout -> (value as? SettingValue.Choice)?.let { v ->
+                    typing.layout = when (v.value) {
+                        "ar" -> Spoken.Arabic
+                        "en" -> Spoken.English
+                        else -> null
+                    }
+                }
+                SettingId.KeyboardHeight -> (value as? SettingValue.Choice)?.let { v ->
+                    typing.height = KeyboardHeight.entries.firstOrNull { it.key == v.value } ?: KeyboardHeight.Normal
+                    typing.customHeight = false
+                }
+                SettingId.SpaceSlide -> (value as? SettingValue.Choice)?.let { typing.spaceSlide = SpaceSlide.of(it.value) }
+                SettingId.HoldSpace -> (value as? SettingValue.Choice)?.let { typing.holdSpace = HoldSpace.of(it.value) }
+                SettingId.GlobeKey -> (value as? SettingValue.Bool)?.let { typing.globeKey = it.value }
+                SettingId.Autocorrect -> (value as? SettingValue.Bool)?.let { typing.autocorrect = it.value }
+                SettingId.AutoCapitalize -> (value as? SettingValue.Bool)?.let { typing.autoCapitalize = it.value }
+                SettingId.SwipeTyping -> (value as? SettingValue.Bool)?.let { typing.swipe = it.value }
+                SettingId.Popups -> (value as? SettingValue.Bool)?.let { typing.popups = it.value }
+                SettingId.Haptics -> (value as? SettingValue.Bool)?.let { typing.haptics = it.value }
+                SettingId.SilentKeys -> (value as? SettingValue.Bool)?.let { typing.silentKeys = it.value }
+                SettingId.KeyColor -> (value as? SettingValue.Choice)?.let { v ->
+                    val color = KeyColor.of(v.value)
+                    if (color == KeyColor.Automatic) {
+                        typing.keyColors = false
+                        typing.keyColor = KeyColor.Automatic
+                    } else {
+                        typing.keyColors = true
+                        typing.keyColor = color
+                    }
+                }
+                SettingId.HoldDelay -> (value as? SettingValue.Choice)?.let { v ->
+                    typing.holdDelay = HoldDelay.entries.firstOrNull { it.key == v.value } ?: HoldDelay.Default
+                }
+                SettingId.HexKeyLeft -> (value as? SettingValue.Bool)?.let { typing.hexKeyLeft = it.value }
+                SettingId.LocalCurrency -> (value as? SettingValue.Bool)?.let { typing.localCurrency = it.value }
+                SettingId.SmartQuotes -> (value as? SettingValue.Bool)?.let { typing.smartQuotes = it.value }
+                SettingId.DeleteWords -> (value as? SettingValue.Bool)?.let { typing.deleteWords = it.value }
+                SettingId.PredictiveText -> (value as? SettingValue.Bool)?.let { typing.predictiveText = it.value }
+                SettingId.TestKeyboardOnHome -> (value as? SettingValue.Bool)?.let { typing.testKeyboardOnHome = it.value }
+                SettingId.OfferCopied -> (value as? SettingValue.Bool)?.let { typing.offerCopied = it.value }
+                SettingId.ClipboardHistory -> (value as? SettingValue.Bool)?.let { v ->
+                    typing.clipboardHistory = v.value
+                    if (v.value) ClipboardHistory.begin(context) else ClipboardHistory.deleteAll(context)
+                }
+                SettingId.ClipboardRetention -> (value as? SettingValue.Choice)?.let {
+                    typing.clipboardRetention = ClipboardRetention.of(it.value)
+                }
+                SettingId.ClipboardImages -> (value as? SettingValue.Bool)?.let { typing.clipboardImages = it.value }
+                SettingId.OtpFromClipboard -> (value as? SettingValue.Bool)?.let { typing.otpFromClipboard = it.value }
+                SettingId.KeyboardTools -> (value as? SettingValue.Bool)?.let { typing.keyboardTools = it.value }
+                SettingId.ClipboardKeys -> (value as? SettingValue.Bool)?.let { typing.clipboardKeys = it.value }
+                SettingId.EmojiSuggestions -> (value as? SettingValue.Bool)?.let { typing.emojiSuggestions = it.value }
+                SettingId.EmojiSearch -> (value as? SettingValue.Bool)?.let { typing.emojiSearch = it.value }
+                SettingId.DictationLanguage -> (value as? SettingValue.Choice)?.let { v ->
+                    speech.language = when (v.value) {
+                        "ar" -> DictationLanguage.Arabic
+                        "en" -> DictationLanguage.English
+                        else -> null
+                    }
+                }
+                SettingId.TranslateSpeech -> (value as? SettingValue.Bool)?.let { speech.translation = it.value }
+                SettingId.DictationStyle -> (value as? SettingValue.Choice)?.let { v ->
+                    speech.style = Style.entries.firstOrNull { it.name.equals(v.value, ignoreCase = true) } ?: Style.Polished
+                }
+                SettingId.CleanSpeech -> (value as? SettingValue.Bool)?.let { speech.clean = it.value }
+                SettingId.LowercaseDictation -> (value as? SettingValue.Bool)?.let { speech.lowercase = it.value }
+                SettingId.EndWithPeriod -> (value as? SettingValue.Bool)?.let { speech.endWithPeriod = it.value }
+                SettingId.FormatLists -> (value as? SettingValue.Bool)?.let { speech.formatLists = it.value }
+                SettingId.SpokenPunctuation -> (value as? SettingValue.Bool)?.let { speech.spokenPunctuation = it.value }
+                SettingId.DictationSounds -> (value as? SettingValue.Bool)?.let { speech.dictationSounds = it.value }
+                SettingId.AiPolish -> (value as? SettingValue.Bool)?.let { ai.enabled = it.value }
+                SettingId.AiAssistant -> (value as? SettingValue.Bool)?.let { ai.assistant = it.value }
+                SettingId.AiAutoCheck -> (value as? SettingValue.Bool)?.let { ai.autoCheck = it.value }
+                SettingId.AiLearn -> (value as? SettingValue.Bool)?.let { ai.learn = it.value }
+            }
+        }
+    }
+
+    fun titleRes(id: SettingId): Int = when (id) {
+        SettingId.ArabicKeyHints -> R.string.settings_arabic_key_hints
+        SettingId.LetterSymbols -> R.string.letter_symbols
+        SettingId.ArabicStyle -> R.string.settings_arabic_layout
+        SettingId.ArabicHarakatKey -> R.string.settings_arabic_harakat_key
+        SettingId.ArabicLatinDigits -> R.string.settings_arabic_latin_digits
+        SettingId.NumberRow -> R.string.number_row
+        SettingId.KeyboardLayout -> R.string.settings_keyboard_layout
+        SettingId.KeyboardHeight -> R.string.settings_keyboard_height
+        SettingId.SpaceSlide -> R.string.settings_space_slide
+        SettingId.HoldSpace -> R.string.hold_space
+        SettingId.GlobeKey -> R.string.settings_globe_key
+        SettingId.Autocorrect -> R.string.settings_autocorrect
+        SettingId.AutoCapitalize -> R.string.settings_auto_capitalisation
+        SettingId.SwipeTyping -> R.string.settings_swipe
+        SettingId.Popups -> R.string.settings_popups
+        SettingId.Haptics -> R.string.settings_haptics
+        SettingId.SilentKeys -> R.string.silent_keys
+        SettingId.KeyColor -> R.string.key_color
+        SettingId.HoldDelay -> R.string.hold_delay
+        SettingId.HexKeyLeft -> R.string.hex_key_left
+        SettingId.LocalCurrency -> R.string.local_currency
+        SettingId.SmartQuotes -> R.string.smart_quotes
+        SettingId.DeleteWords -> R.string.delete_words
+        SettingId.PredictiveText -> R.string.predictive_text
+        SettingId.TestKeyboardOnHome -> R.string.test_keyboard_on_home
+        SettingId.OfferCopied -> R.string.offer_copied
+        SettingId.ClipboardHistory -> R.string.clipboard_history
+        SettingId.ClipboardRetention -> R.string.clipboard_retention_title
+        SettingId.ClipboardImages -> R.string.clipboard_images
+        SettingId.OtpFromClipboard -> R.string.otp_from_clipboard
+        SettingId.KeyboardTools -> R.string.keyboard_tools
+        SettingId.ClipboardKeys -> R.string.clipboard_keys
+        SettingId.EmojiSuggestions -> R.string.emoji_suggestions
+        SettingId.EmojiSearch -> R.string.emoji_search
+        SettingId.DictationLanguage -> R.string.settings_dictation_language
+        SettingId.TranslateSpeech -> R.string.settings_translate
+        SettingId.DictationStyle -> R.string.settings_style
+        SettingId.CleanSpeech -> R.string.settings_clean
+        SettingId.LowercaseDictation -> R.string.dictation_lowercase
+        SettingId.EndWithPeriod -> R.string.dictation_end_with_period
+        SettingId.FormatLists -> R.string.dictation_format_lists
+        SettingId.SpokenPunctuation -> R.string.dictation_spoken_punctuation
+        SettingId.DictationSounds -> R.string.dictation_sounds
+        SettingId.AiPolish -> R.string.ai_enable
+        SettingId.AiAssistant -> R.string.ai_assistant_enable
+        SettingId.AiAutoCheck -> R.string.ai_autocheck_enable
+        SettingId.AiLearn -> R.string.ai_learn_enable
+    }
+
+    fun formatValue(context: Context, id: SettingId, value: SettingValue): String = when (value) {
+        is SettingValue.Bool -> context.getString(
+            if (value.value) R.string.ai_settings_agent_on else R.string.ai_settings_agent_off
+        )
+        is SettingValue.Choice -> when (id) {
+            SettingId.ArabicStyle -> context.getString(ArabicLayoutStyle.of(value.value).label)
+            SettingId.KeyboardHeight -> context.getString((KeyboardHeight.entries.firstOrNull { it.key == value.value } ?: KeyboardHeight.Normal).label)
+            SettingId.SpaceSlide -> context.getString(SpaceSlide.of(value.value).label)
+            SettingId.HoldSpace -> context.getString(HoldSpace.of(value.value).label)
+            SettingId.KeyColor -> context.getString(KeyColor.of(value.value).label)
+            SettingId.HoldDelay -> context.getString((HoldDelay.entries.firstOrNull { it.key == value.value } ?: HoldDelay.Default).label)
+            SettingId.KeyboardLayout -> when (value.value) {
+                "ar" -> Spoken.Arabic.label
+                "en" -> Spoken.English.label
+                else -> context.getString(R.string.settings_automatic)
+            }
+            SettingId.DictationLanguage -> when (value.value) {
+                "ar" -> DictationLanguage.Arabic.label
+                "en" -> DictationLanguage.English.label
+                else -> context.getString(R.string.settings_automatic)
+            }
+            SettingId.DictationStyle -> context.getString(
+                when (value.value) {
+                    "casual" -> Style.Casual.label
+                    "notes" -> Style.Notes.label
+                    "verbatim" -> Style.Verbatim.label
+                    else -> Style.Polished.label
+                }
+            )
+            SettingId.ClipboardRetention -> context.getString(
+                when (ClipboardRetention.of(value.value)) {
+                    ClipboardRetention.Permanent -> R.string.clipboard_retention_permanent_short
+                    ClipboardRetention.Temporary -> R.string.clipboard_retention_temporary_short
+                    ClipboardRetention.Day -> R.string.clipboard_retention_day_short
+                    ClipboardRetention.Week -> R.string.clipboard_retention_week_short
+                }
+            )
+            else -> value.value
+        }
+    }
+}
+
+/** Settings › Natural-language AI Assistant to view and change Hex AR settings with preview-before-apply and 1-tap Undo. */
+@Composable
+internal fun AiSettingsAssistantPage(
+    speech: SpeechPreferences,
+    typing: TypingPreferences,
+    ai: AiPreferences,
+    revision: Int,
+    openAiSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val provider = remember(revision) { ai.provider }
+    val model = remember(revision) { ai.model }
+    val hasKey = remember(revision) { ai.hasKey }
+    val baseUrl = remember(revision) { ai.baseUrl }
+    val ready = hasKey && baseUrl.isNotBlank() && model.isNotBlank()
+
+    var request by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var lastPlan by remember { mutableStateOf<SettingsPlanResult?>(null) }
+    var lastErrorRes by remember { mutableStateOf<Int?>(null) }
+    var lastRequest by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf<CancelToken?>(null) }
+    var receipt by remember { mutableStateOf<HexSettingsAdapter.AppliedReceipt?>(null) }
+    var undone by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { token?.cancel() }
+    }
+
+    val ink = colorResource(R.color.ink)
+
+    fun runAnalyze(text: String) {
+        val trimmed = text.trim().take(AiSettingsAgent.MAX_REQUEST_CHARS)
+        if (trimmed.isEmpty() || !ready || sending) return
+        token?.cancel()
+        val t = CancelToken()
+        token = t
+        lastRequest = trimmed
+        sending = true
+        lastPlan = null; lastErrorRes = null; undone = false
+        scope.launch {
+            val options = withContext(Dispatchers.IO) { ai.requestOptions() }
+            if (options == null) {
+                sending = false; token = null
+                lastErrorRes = AiErrorKind.NotConfigured.messageRes
+                return@launch
+            }
+            val snapshot = HexSettingsAdapter.snapshot(speech, typing, ai)
+            val system = AiSettingsAgent.systemPrompt(snapshot)
+            val user = AiSettingsAgent.userPrompt(trimmed)
+            val result = withContext(Dispatchers.IO) {
+                OpenCodeClient.complete(
+                    ai = options,
+                    system = system,
+                    user = user,
+                    token = t,
+                    retryBusy = false,
+                )
+            }
+            if (t.isCancelled) return@launch
+            sending = false
+            token = null
+            when (result) {
+                is AiCallResult.Success -> {
+                    withContext(Dispatchers.IO) { ai.recordUsage(result.tokensIn, result.tokensOut) }
+                    val freshSnapshot = HexSettingsAdapter.snapshot(speech, typing, ai)
+                    lastPlan = AiSettingsAgent.parsePlan(result.text, freshSnapshot)
+                }
+                is AiCallResult.Failure -> {
+                    if (result.kind != AiErrorKind.Cancelled) {
+                        lastErrorRes = result.kind.messageRes
+                    }
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!ready) {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Label(stringResource(R.string.ai_settings_agent_needs_setup), size = 14, lines = Int.MAX_VALUE)
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Action(stringResource(R.string.ai_settings_agent_open_ai), openAiSettings)
+                    }
+                }
+            }
+        } else {
+            Card {
+                Entry(
+                    title = stringResource(R.string.ai_settings_agent_title),
+                    note = stringResource(
+                        R.string.ai_settings_agent_banner,
+                        stringResource(provider.labelRes),
+                        model,
+                    ),
+                    value = "",
+                    action = null,
+                    titleLines = 2,
+                    noteLines = Int.MAX_VALUE,
+                )
+            }
+        }
+
+        // Input Card
+        Card {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Label(stringResource(R.string.ai_settings_agent_input_title), weight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                BasicTextField(
+                    value = request,
+                    onValueChange = { raw ->
+                        if (raw.length <= AiSettingsAgent.MAX_REQUEST_CHARS) request = raw
+                    },
+                    maxLines = 4,
+                    enabled = ready && !sending,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { runAnalyze(request) }),
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 16.sp),
+                    cursorBrush = SolidColor(ink),
+                    decorationBox = { field ->
+                        Box {
+                            if (request.isEmpty()) Label(stringResource(R.string.ai_settings_agent_hint), muted = true, lines = 3)
+                            field()
+                        }
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (request.isNotEmpty() && !sending) {
+                        Action(stringResource(R.string.ai_cancel)) { request = "" }
+                    }
+                    if (sending) {
+                        Action(stringResource(R.string.ai_cancel)) {
+                            token?.cancel(); token = null; sending = false
+                        }
+                    }
+                    Action(
+                        stringResource(
+                            if (sending) R.string.ai_settings_agent_thinking else R.string.ai_settings_agent_send
+                        )
+                    ) {
+                        runAnalyze(request)
+                    }
+                }
+            }
+        }
+
+        // Applied confirmation + 1-tap Undo
+        receipt?.let { active ->
+            Card {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Label(
+                        stringResource(
+                            if (undone) R.string.ai_settings_agent_undone
+                            else R.string.ai_settings_agent_applied,
+                            active.changes.size.toString(),
+                        ),
+                        weight = FontWeight.Medium,
+                        lines = 2,
+                    )
+                    if (!undone) {
+                        Spacer(Modifier.height(6.dp))
+                        active.changes.forEach { change ->
+                            val title = stringResource(HexSettingsAdapter.titleRes(change.id))
+                            val fromText = HexSettingsAdapter.formatValue(context, change.id, change.from)
+                            val toText = HexSettingsAdapter.formatValue(context, change.id, change.to)
+                            Label("• $title: $fromText → $toText", size = 14, lines = 2)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (!undone) {
+                            Action(stringResource(R.string.ai_settings_agent_undo)) {
+                                HexSettingsAdapter.undo(context, active, speech, typing, ai)
+                                undone = true
+                            }
+                        } else {
+                            Action(stringResource(R.string.ai_cancel)) { receipt = null; undone = false }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Error / Parse error card
+        val errRes = lastErrorRes
+        if (errRes != null || lastPlan is SettingsPlanResult.ParseError) {
+            Card {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Label(
+                        stringResource(errRes ?: R.string.ai_settings_agent_parse_error),
+                        size = 14,
+                        lines = Int.MAX_VALUE,
+                    )
+                    if (lastRequest.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Action(stringResource(R.string.model_try_again)) { runAnalyze(lastRequest) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Plan preview / result Card
+        when (val plan = lastPlan) {
+            is SettingsPlanResult.Valid -> {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        val badge = when (plan.status) {
+                            SettingsPlanStatus.Ready -> stringResource(R.string.ai_settings_agent_preview_title)
+                            SettingsPlanStatus.AlreadySet -> stringResource(R.string.ai_settings_agent_already_set)
+                            SettingsPlanStatus.Unsupported -> stringResource(R.string.ai_settings_agent_unsupported)
+                            SettingsPlanStatus.Clarify -> stringResource(R.string.ai_settings_agent_title)
+                        }
+                        Label(badge, weight = FontWeight.SemiBold, size = 14)
+                        Spacer(Modifier.height(6.dp))
+                        val reply = plan.reply.ifEmpty {
+                            if (plan.status == SettingsPlanStatus.Unsupported)
+                                stringResource(R.string.ai_settings_agent_unsupported_fallback)
+                            else ""
+                        }
+                        if (reply.isNotEmpty()) {
+                            Label(reply, size = 15, lines = Int.MAX_VALUE)
+                        }
+                        if (plan.changes.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            plan.changes.forEach { change ->
+                                val title = stringResource(HexSettingsAdapter.titleRes(change.id))
+                                val fromText = HexSettingsAdapter.formatValue(context, change.id, change.from)
+                                val toText = HexSettingsAdapter.formatValue(context, change.id, change.to)
+                                Label("• $title: $fromText → $toText", size = 14, lines = 2)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Action(stringResource(R.string.ai_cancel)) {
+                                    lastPlan = null; request = ""
+                                }
+                                Action(stringResource(R.string.ai_settings_agent_apply)) {
+                                    val applied = HexSettingsAdapter.apply(context, plan.changes, speech, typing, ai)
+                                    receipt = applied
+                                    undone = false
+                                    lastPlan = null
+                                    request = ""
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            is SettingsPlanResult.ParseError -> Unit
+            null -> Unit
+        }
+
+        // Quick examples (shown when idle and no active preview)
+        if (ready && !sending && lastPlan == null && errRes == null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label(
+                    stringResource(R.string.ai_settings_agent_examples),
+                    muted = true,
+                    size = 14,
+                    mod = Modifier.padding(start = 16.dp),
+                )
+                Card {
+                    val examples = listOf(
+                        R.string.ai_settings_agent_ex_1,
+                        R.string.ai_settings_agent_ex_2,
+                        R.string.ai_settings_agent_ex_3,
+                        R.string.ai_settings_agent_ex_4,
+                    )
+                    examples.forEachIndexed { index, res ->
+                        if (index != 0) Rule()
+                        val text = stringResource(res)
+                        Entry(
+                            title = text,
+                            value = "›",
+                            action = {
+                                request = text
+                                runAnalyze(text)
+                            },
+                            titleLines = 2,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

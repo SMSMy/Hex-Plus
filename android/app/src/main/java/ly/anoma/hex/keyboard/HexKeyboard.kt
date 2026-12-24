@@ -3,6 +3,7 @@ package ly.anoma.hex.keyboard
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -11,7 +12,9 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -40,6 +43,9 @@ import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import kotlin.math.roundToInt
 import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.MainActivity
@@ -48,7 +54,15 @@ import ly.anoma.hex.diagnostics.Diagnostics
 import ly.anoma.hex.speech.LOW_MEMORY_NOTE
 import ly.anoma.hex.speech.MIC_MUTED_NOTE
 import ly.anoma.hex.speech.LocalSpeech
+import ly.anoma.hex.speech.AiCallResult
+import ly.anoma.hex.speech.AiErrorKind
+import ly.anoma.hex.speech.AiExamplesFile
+import ly.anoma.hex.speech.AiPreferences
+import ly.anoma.hex.speech.AiTool
+import ly.anoma.hex.speech.AiToolCatalog
+import ly.anoma.hex.speech.AiToolSource
 import ly.anoma.hex.speech.DictationFixStore
+import ly.anoma.hex.speech.DictationLanguage
 import ly.anoma.hex.speech.DictationPlace
 import ly.anoma.hex.speech.MicCapture
 import ly.anoma.hex.speech.Signature
@@ -61,6 +75,8 @@ import ly.anoma.hex.speech.keepAwake
 import ly.anoma.hex.speech.swipeUnreadableIn
 import ly.anoma.hex.speech.typingLayout
 import ly.anoma.hex.typing.AdaptiveTouchStore
+import ly.anoma.hex.typing.ArabicLearnedStore
+import ly.anoma.hex.typing.ArabicPredictor
 import ly.anoma.hex.typing.FastTaps
 import ly.anoma.hex.typing.ImportedWords
 import ly.anoma.hex.typing.PersonalDictionary
@@ -122,12 +138,41 @@ class HexKeyboard : InputMethodService() {
     /** Labs › Learn from my fixes: the word pairs, their counts and when each was last made, and the
      * tracker's reports. */
     private val fixes by lazy { DictationFixStore(this) }
+    internal val aiPrefs by lazy { AiPreferences(this) }
+    /** In-memory readiness for the writing assistant: updated ONLY on "ai" preference changes / onCreate,
+     * never calling Keystore decrypt on the IME main thread or inside StripView.update(). */
+    @Volatile internal var assistantReady = false
+        private set
+    @Volatile private var autoCheckEnabled = false
+    private var pendingAutoCheck: PendingAutoCheck? = null
+    private var autoCheckLastCore: String? = null
+    private var autoCheckDismissedCore: String? = null
+    private var autoCheckLastAt: Long? = null
+    private val autoCheckRun = Runnable { runAutoCheck() }
+    private data class PendingAutoCheck(val field: Int, val slice: LineSlice, val suggestion: String)
+    private val assistantController by lazy { AssistantController() }
+    internal val currentFieldNumber get() = field.current
     internal var nextEnglish: Boolean? = null
     /** The options the dictation in flight started with: its language decides mid-sentence case. */
     internal val feedback by lazy { TypingPreferences(this) }
     /** The layout the keys draw: the pinned one, unless it is a Labs layout (العربية, 한국어) whose switch is off
      * (it stays pinned, so turning the lab back on restores it), else the dictation language's own, else English's. */
     internal val layoutLanguage get() = feedback.pinnedLayout ?: preferences.spoken.layout ?: Spoken.English
+    /** Toggles the keyboard layout between Arabic and English (space bar slide or globe key).
+     * When dictation language is Automatic (null), leaves it Automatic so dictation follows the new
+     * layout and keeps Automatic-listens-for-the-language active; when a dictation language is pinned,
+     * updates it too. Safe in password fields (never reads field text). */
+    internal fun switchTypingLanguage(): Spoken {
+        val target = nextTypingLanguage(layoutLanguage)
+        feedback.layout = target
+        if (preferences.language != null) {
+            preferences.language = DictationLanguage.matching(target.code)
+        }
+        nextEnglish = null
+        engine.configureTyping()
+        view?.refreshSpace()
+        return target
+    }
     /** The keys' typing model, or none when the layout is only English's stand-in for a dictation language
      * without one: English keys and accents, but no English next words or autocorrections for its text. A pinned
      * العربية or 한국어 reads like Русский: no model of its own, and nothing English in its place. */
@@ -138,9 +183,36 @@ class HexKeyboard : InputMethodService() {
     private val dictionaryChanged = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             engine.personalWordsChanged()
+            reloadArabicEngine()
             // Labs › Keyboard › Learn new words: once the dictionary is read back (the reloads above run first on the
             // same thread), what it holds decides; a word removed in Android's settings can be learned again.
             words.execute { added.clear() }
+        }
+    }
+    @Volatile private var arabicEngine: ArabicPredictor? = null
+    private var arabicEngineGen = 0
+    private fun reloadArabicEngine() {
+        val gen = ++arabicEngineGen
+        val imported = if (feedback.importedWords) ImportedWords.read(this) else emptyList()
+        words.execute {
+            val loaded = runCatching {
+                val base = ArabicPredictor.parseDict(assets.open("arabic/dict_ar.txt").bufferedReader().use { it.readText() })
+                val phrases = ArabicPredictor.parsePhrases(assets.open("arabic/phrases_ar.txt").bufferedReader().use { it.readText() })
+                val dialects = listOf("dialect_common.txt", "dialect_gulf.txt", "dialect_egypt.txt", "dialect_iraq.txt", "dialect_levant.txt")
+                    .flatMap { name ->
+                        runCatching { ArabicPredictor.parseDialectWords(assets.open("arabic/$name").bufferedReader().use { it.readText() }) }
+                            .getOrDefault(emptyList())
+                    }
+                val learned = ArabicLearnedStore.read(this)
+                val personal = ArabicPredictor.readUserDictionaryArabic(contentResolver)
+                ArabicPredictor(base, phrases, dialects, imported, personal, learned.words, learned.bigrams)
+            }.getOrNull()
+            main.post {
+                if (gen == arabicEngineGen) {
+                    arabicEngine = loaded
+                    engine.predictiveTextChanged()
+                }
+            }
         }
     }
     internal val engine by lazy {
@@ -153,7 +225,9 @@ class HexKeyboard : InputMethodService() {
             adaptiveTouch = { if (feedback.adaptiveTouch) AdaptiveTouchStore.get(this) else null },
             fastTaps = { if (feedback.fastTaps) FastTaps(feedback.fastTapsGain) { feedback.fastTapsGain = it } else null },
             swipeUnavailable = ::swipeUnavailable,
-            learnWord = ::learnWord)
+            learnWord = ::learnWord,
+            arabicPredictor = { arabicEngine },
+            learnArabic = { w, prev -> ArabicLearnedStore.record(this, w, prev) })
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
@@ -164,11 +238,13 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
         if (key == TypingPreferences.HUNGARIAN_QWERTY) engine.hungarianQwertyChanged()
+        if (key == TypingPreferences.ARABIC_STYLE || key == TypingPreferences.ARABIC_KEY_HINTS ||
+            key == TypingPreferences.ARABIC_HARAKAT_KEY || key == TypingPreferences.ARABIC_LATIN_DIGITS) engine.arabicStyleChanged()
         // Labs › Keyboard › Arabic layout: turning it on or off draws العربية's keys, or the layout it falls back to.
         if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT) engine.configureTyping()
         if (key == TypingPreferences.LOCAL_CURRENCY) engine.localCurrencyChanged()
         if (key == TypingPreferences.EMOJI_SUGGESTIONS) engine.emojiSuggestionsChanged()
-        if (key == TypingPreferences.KEYBOARD_TOOLS) { engine.keyboardToolsChanged(); watchClipboard() }
+        if (key == TypingPreferences.KEYBOARD_TOOLS) { engine.keyboardToolsChanged(); watchClipboard(); refreshLiveClip() }
         if (key == TypingPreferences.TOOLS_BETWEEN_WORDS) engine.keyboardToolsChanged()
         if (key == TypingPreferences.VOICE_ONLY) modeChanged()
         if (key == TypingPreferences.VOICE_BAR_FROM_MENU || key == TypingPreferences.VOICE_BAR_FIRST) {
@@ -183,10 +259,280 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.LETTER_SPACES) engine.letterSpacesChanged()
         if (key == TypingPreferences.SHIFTED_WORDS) engine.shiftedWordsChanged()
         if (key == TypingPreferences.HEX_KEY_LEFT) view?.hexKeySideChanged()
-        if (key == TypingPreferences.USE_IMPORTED_WORDS || key == TypingPreferences.IMPORTED_WORDS) engine.personalWordsChanged()
+        if (key == TypingPreferences.USE_IMPORTED_WORDS || key == TypingPreferences.IMPORTED_WORDS) {
+            engine.personalWordsChanged()
+            reloadArabicEngine()
+        }
         if (key == TypingPreferences.CLIPBOARD_HISTORY) clipKeeper.sync()
-        if (key == TypingPreferences.OFFER_COPIED || key == TypingPreferences.CLIPBOARD_HISTORY ||
-            key == TypingPreferences.CLIPBOARD_KEYS) view?.toolsChanged()
+        if (key == TypingPreferences.CLIPBOARD_RETENTION || key == TypingPreferences.CLIPBOARD_IMAGES) {
+            expireClips()
+            refreshLiveClip()
+            view?.toolsChanged()
+        }
+        if (key == TypingPreferences.OFFER_COPIED) {
+            watchClipboard(); refreshLiveClip(); view?.toolsChanged()
+        }
+        if (key == TypingPreferences.CLIPBOARD_HISTORY || key == TypingPreferences.CLIPBOARD_KEYS ||
+            key == TypingPreferences.OTP_FROM_CLIPBOARD) view?.toolsChanged()
+        if (key == TypingPreferences.GLOBE_KEY) engine.configureTyping(keepWord = true)
+        if (key == TypingPreferences.HOLD_SPACE) view?.refreshSpace()
+        if (key == TypingPreferences.PREDICTIVE_TEXT) engine.predictiveTextChanged()
+        if (key == TypingPreferences.ARABIC_LEARN_WORDS) reloadArabicEngine()
+    }
+    private val aiChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshAssistantReady() }
+    private fun refreshAssistantReady() {
+        // Fast check on main thread never decrypts Keystore: when assistant is off, key missing, or model blank,
+        // readiness turns false immediately; otherwise verify Keystore readability on the background executor.
+        autoCheckEnabled = aiPrefs.autoCheck
+        if (!autoCheckEnabled) cancelAutoCheck(clearHistory = false)
+        if (!aiPrefs.isAssistantConfiguredFast) {
+            assistantReady = false
+            cancelAutoCheck(clearHistory = false)
+            main.post { view?.toolsChanged() }
+            return
+        }
+        val gen = ++assistantReadyGen
+        words.execute {
+            val ok = aiPrefs.assistantOptions() != null
+            main.post {
+                if (gen == assistantReadyGen) {
+                    assistantReady = ok
+                    if (!ok) cancelAutoCheck(clearHistory = false)
+                    view?.toolsChanged()
+                }
+            }
+        }
+    }
+    private var assistantReadyGen = 0
+    internal fun assistantUiChanged() {
+        view?.toolsChanged()
+        updateBackCallback()
+    }
+    internal fun cancelAssistant() {
+        assistantController.cancel()
+    }
+    internal fun clearAutoCheckOffer() {
+        if (pendingAutoCheck != null) {
+            pendingAutoCheck = null
+            view?.autoCheck(null)
+        }
+    }
+    private fun cancelAutoCheck(clearHistory: Boolean) {
+        main.removeCallbacks(autoCheckRun)
+        assistantController.cancelAutoCheck()
+        clearAutoCheckOffer()
+        if (clearHistory) {
+            autoCheckLastCore = null
+            autoCheckDismissedCore = null
+        }
+    }
+    private fun scheduleAutoCheckOnSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
+        // Zero InputConnection calls here: memory flags only to debounce and avoid IPC during typing.
+        val moved = oldSelStart != newSelStart || oldSelEnd != newSelEnd || newSelStart != newSelEnd || newSelStart < 0
+        if (pendingAutoCheck != null && moved) clearAutoCheckOffer()
+        if (pendingAutoCheck != null && !moved) return
+        main.removeCallbacks(autoCheckRun)
+        assistantController.cancelAutoCheck()
+        if (!assistantReady || !autoCheckEnabled) return
+        if (!viewing || bar != null || capture.phase != SpeechPhase.Idle || engine.secure || !engine.learnsTyping ||
+            engine.keyEventEditor || newSelStart != newSelEnd ||
+            view?.let { it.compact || it.assistantOpen || it.assistantRequestOpen } == true) return
+        main.postDelayed(autoCheckRun, AutoCheckRules.IDLE_DELAY_MS)
+    }
+    private fun autoCheckGuardsOk(): Boolean =
+        assistantReady && autoCheckEnabled && viewing && bar == null && capture.phase == SpeechPhase.Idle &&
+            !engine.secure && engine.learnsTyping && !engine.keyEventEditor &&
+            view?.let { !it.compact && !it.assistantOpen && !it.assistantRequestOpen } == true
+
+    private fun runAutoCheck() {
+        if (!autoCheckGuardsOk() || engine.hasSelection) return
+        val ic = currentInputConnection ?: return
+        if (!runCatching { ic.getSelectedText(0) }.getOrNull().isNullOrEmpty()) return
+        val before = runCatching { ic.getTextBeforeCursor(AutoCheckRules.MAX_LINE_CHARS + 1, 0)?.toString() }.getOrNull() ?: return
+        val afterFirst = runCatching { ic.getTextAfterCursor(1, 0)?.firstOrNull() }.getOrNull()
+        val slice = AutoCheckRules.extractEndLine(before, afterFirst) ?: return
+        val now = System.nanoTime() / 1_000_000L
+        if (!AutoCheckRules.shouldCheck(slice.core, autoCheckLastCore, autoCheckDismissedCore, autoCheckLastAt, now)) return
+        val tool = AiToolCatalog.byId("fix", aiPrefs.tools) ?: return
+        autoCheckLastAt = now
+        autoCheckLastCore = slice.core
+        val expectedField = field.current
+        val config = aiPrefs.tools
+        val about = aiPrefs.about
+        val learn = aiPrefs.learn
+        assistantController.runAutoCheck(
+            tool = tool,
+            input = slice.core,
+            keyboardLanguage = layoutLanguage.code,
+            optionsProvider = { aiPrefs.assistantOptions() },
+            about = about,
+            examplesProvider = { if (tool.learnStyle && learn) AiExamplesFile.forTool(applicationContext, tool) else emptyList() },
+            config = config,
+            retryBusy = false,
+            readTimeoutMs = AutoCheckRules.READ_TIMEOUT_MS,
+        ) { result ->
+            if (result !is AiCallResult.Success) return@runAutoCheck
+            recordAssistantUsage(result.tokensIn, result.tokensOut)
+            if (!autoCheckGuardsOk() || engine.hasSelection || field.current != expectedField) return@runAutoCheck
+            if (!AutoCheckRules.isMeaningfulChange(slice.core, result.text)) return@runAutoCheck
+            val curIc = currentInputConnection ?: return@runAutoCheck
+            if (!runCatching { curIc.getSelectedText(0) }.getOrNull().isNullOrEmpty()) return@runAutoCheck
+            val curBefore = runCatching { curIc.getTextBeforeCursor(slice.raw.length + 1, 0)?.toString() }.getOrNull()
+            val curAfter = runCatching { curIc.getTextAfterCursor(1, 0)?.firstOrNull() }.getOrNull()
+            if (!AutoCheckRules.matchesAtEnd(curBefore, curAfter, slice.raw)) return@runAutoCheck
+            val suggestion = result.text.trim()
+            pendingAutoCheck = PendingAutoCheck(expectedField, slice, suggestion)
+            view?.autoCheck(suggestion)
+        }
+    }
+    internal fun applyAutoCheck() {
+        val offer = pendingAutoCheck ?: return
+        clearAutoCheckOffer()
+        if (engine.secure || !engine.learnsTyping || engine.hasSelection || field.current != offer.field) return
+        val ic = currentInputConnection ?: return
+        val applied = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                if (!ic.getSelectedText(0).isNullOrEmpty()) return@runCatching false
+                val curBefore = ic.getTextBeforeCursor(offer.slice.raw.length + 1, 0)?.toString()
+                val curAfter = ic.getTextAfterCursor(1, 0)?.firstOrNull()
+                if (!AutoCheckRules.matchesAtEnd(curBefore, curAfter, offer.slice.raw)) return@runCatching false
+                val replacement = AutoCheckRules.replacement(offer.slice, offer.suggestion)
+                ic.deleteSurroundingText(offer.slice.raw.length, 0) == true && ic.commitText(replacement, 1) == true
+            } finally {
+                ic.endBatchEdit()
+            }
+        }.getOrDefault(false)
+        if (!applied) return
+        autoCheckLastCore = offer.suggestion
+        engine.pasted()
+        AiToolCatalog.byId("fix", aiPrefs.tools)?.let { recordAssistantExample(it, offer.slice.core, offer.suggestion) }
+    }
+    internal fun dismissAutoCheck() {
+        val offer = pendingAutoCheck ?: return
+        autoCheckDismissedCore = offer.slice.core
+        clearAutoCheckOffer()
+    }
+    internal fun openAssistant() {
+        if (!assistantReady || engine.secure || !engine.learnsTyping) return
+        cancelAutoCheck(clearHistory = false)
+        view?.openAssistant()
+        assistantController.warm { aiPrefs.assistantOptions() }
+    }
+    internal fun readAssistantField(): FieldSnapshot {
+        val ic = currentInputConnection
+        if (ic == null) return FieldSnapshot(FieldReadMode.Unavailable, "", "", truncated = false, canReplace = false)
+        return AssistantText.readField(
+            secure = engine.secure,
+            learnsTyping = engine.learnsTyping,
+            keyEventEditor = engine.keyEventEditor,
+            selectedText = runCatching { ic.getSelectedText(0) }.getOrNull(),
+            extractedText = { runCatching { ic.getExtractedText(ExtractedTextRequest(), 0)?.text }.getOrNull() },
+            beforeCursor = { n -> runCatching { ic.getTextBeforeCursor(n, 0) }.getOrNull() },
+            afterCursor = { n -> runCatching { ic.getTextAfterCursor(n, 0) }.getOrNull() },
+        )
+    }
+    internal fun readAssistantClipboard(): String? {
+        if (engine.secure || !engine.learnsTyping) return null
+        if (feedback.clipboardHistory) {
+            val entries = ClipboardHistory.items(this)
+            return AssistantText.latestClipboardText(entries)?.take(AssistantText.MAX_INPUT_CHARS)
+        }
+        val desc = clipboard?.primaryClipDescription ?: return null
+        val extras = desc.extras
+        val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
+        val isText = desc.hasMimeType("text/*")
+        if (!isText || sensitive) return null
+        val clip = runCatching { clipboard?.primaryClip }.getOrNull() ?: return null
+        val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        return AssistantText.safeClipText(text, isTextMime = isText, sensitive = sensitive,
+            secureField = engine.secure, noLearning = !engine.learnsTyping)
+    }
+    internal fun runAssistantTool(tool: AiTool, input: String, onResult: (AiCallResult) -> Unit) {
+        val config = aiPrefs.tools
+        val about = aiPrefs.about
+        val learn = aiPrefs.learn
+        assistantController.run(
+            tool = tool,
+            input = input,
+            keyboardLanguage = layoutLanguage.code,
+            optionsProvider = { aiPrefs.assistantOptions() },
+            about = about,
+            examplesProvider = { if (tool.learnStyle && learn) AiExamplesFile.forTool(applicationContext, tool) else emptyList() },
+            config = config,
+            onResult = onResult,
+        )
+    }
+    internal fun recordAssistantUsage(tokensIn: Long, tokensOut: Long) {
+        aiPrefs.recordUsage(tokensIn, tokensOut)
+    }
+    internal fun applyAssistantResult(
+        tool: AiTool,
+        snapshot: FieldSnapshot?,
+        sentInput: String,
+        result: String,
+        expectedField: Int,
+    ): ApplyOutcome {
+        val ic = currentInputConnection ?: return ApplyOutcome.Unavailable
+        if (engine.secure || !engine.learnsTyping || field.current != expectedField) return ApplyOutcome.Unavailable
+        if (!tool.replacesField) {
+            val committed = runCatching {
+                ic.beginBatchEdit()
+                try {
+                    ic.finishComposingText()
+                    ic.commitText(result, 1) == true
+                } finally {
+                    ic.endBatchEdit()
+                }
+            }.getOrDefault(false)
+            if (!committed) return ApplyOutcome.Unavailable
+            engine.pasted()
+            recordAssistantExample(tool, sentInput, result)
+            return ApplyOutcome.Applied
+        }
+        val snap = snapshot?.takeIf { it.canReplace } ?: return ApplyOutcome.Unavailable
+        val outcome = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                val same = AssistantText.verifyMatch(
+                    snap,
+                    selectedNow = runCatching { ic.getSelectedText(0) }.getOrNull(),
+                    extractedNow = { runCatching { ic.getExtractedText(ExtractedTextRequest(), 0)?.text }.getOrNull() },
+                    beforeNow = { n -> runCatching { ic.getTextBeforeCursor(n, 0) }.getOrNull() },
+                    afterNow = { n -> runCatching { ic.getTextAfterCursor(n, 0) }.getOrNull() },
+                )
+                if (!same) ApplyOutcome.Changed
+                else {
+                    val replaced = when (snap.mode) {
+                        FieldReadMode.Selection -> ic.commitText(result, 1) == true
+                        FieldReadMode.Extracted ->
+                            ic.setSelection(0, snap.sentInput.length) == true && ic.commitText(result, 1) == true
+                        FieldReadMode.Surrounding ->
+                            ic.deleteSurroundingText(snap.beforeLen, snap.afterLen) == true && ic.commitText(result, 1) == true
+                        FieldReadMode.Unavailable -> false
+                    }
+                    if (replaced) ApplyOutcome.Applied else ApplyOutcome.Unavailable
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        }.getOrDefault(ApplyOutcome.Unavailable)
+        if (outcome == ApplyOutcome.Applied) {
+            engine.pasted()
+            recordAssistantExample(tool, sentInput, result)
+        }
+        return outcome
+    }
+    private fun recordAssistantExample(tool: AiTool, input: String, output: String) {
+        if (!aiPrefs.learn || !tool.learnStyle || engine.secure || !engine.learnsTyping) return
+        words.execute { AiExamplesFile.add(applicationContext, tool, input, output) }
+    }
+    internal fun copyAssistantResult(text: String) {
+        if (engine.secure || !engine.learnsTyping) return
+        val clip = hexClip(getString(R.string.app_name), text)
+        clipboard?.setPrimaryClip(clip)
     }
     // The strip's Paste tool comes and goes with the clipboard (Labs › Keyboard › Keyboard tools): the
     // listener exists only while the lab is on and the input view is shown.
@@ -194,6 +540,7 @@ class HexKeyboard : InputMethodService() {
     @Volatile private var hasClip = false
     private val clipboardChanged = ClipboardManager.OnPrimaryClipChangedListener {
         hasClip = clipboard?.hasPrimaryClip() == true
+        refreshLiveClip()
         engine.clipboardChanged()
     }
     private var viewing = false
@@ -207,14 +554,149 @@ class HexKeyboard : InputMethodService() {
     // the shortcut to talk).
     private var shortcutDown = false
     private var shortcutHolds = false
+    // Direct clipboard suggestion pill above the keyboard (text or image thumbnail), independent of Clipboard history.
+    @Volatile private var liveClip: LiveClip? = null
+    @Volatile private var liveDismissedAt = 0L
+    @Volatile private var liveThumb: Bitmap? = null
+    @Volatile private var liveThumbUri: Uri? = null
+    private var liveThumbGen = 0
     private fun watchClipboard() {
-        val watch = viewing && feedback.keyboardTools && bar == null
+        val watch = viewing && (feedback.keyboardTools || feedback.offerCopied) && bar == null
         if (watch == watchingClipboard) return
         watchingClipboard = watch
         if (watch) {
             hasClip = clipboard?.hasPrimaryClip() == true
             clipboard?.addPrimaryClipChangedListener(clipboardChanged)
-        } else clipboard?.removePrimaryClipChangedListener(clipboardChanged)
+            refreshLiveClip()
+        } else {
+            clipboard?.removePrimaryClipChangedListener(clipboardChanged)
+            liveClip = null
+        }
+    }
+    internal fun refreshLiveClip() {
+        if (!feedback.offerCopied || engine.secure || !engine.learnsTyping) {
+            liveClip = null
+            liveThumb = null
+            liveThumbUri = null
+            return
+        }
+        val desc = runCatching { clipboard?.primaryClipDescription }.getOrNull()
+        if (desc == null) {
+            liveClip = null
+            return
+        }
+        val now = System.currentTimeMillis()
+        val at = desc.timestamp
+        if (!LiveClipRules.isFresh(at, now, liveDismissedAt)) {
+            liveClip = null
+            return
+        }
+        val extras = desc.extras
+        val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
+        val own = ClipboardRules.own { extras?.getBoolean(it) == true }
+        if (sensitive || own) {
+            liveClip = null
+            return
+        }
+        val mimes = List(desc.mimeTypeCount) { desc.getMimeType(it) }
+        val clip = runCatching { clipboard?.primaryClip }.getOrNull()
+        val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+        val uri = item?.uri?.takeIf { it.scheme == "content" }
+        val resolverMime = if (feedback.clipboardImages) uri?.let { runCatching { contentResolver.getType(it) }.getOrNull() } else null
+        val text = item?.text?.toString()
+        when (val kind = LiveClipRules.classifyClip(mimes, text, uri != null, sensitive, own, engine.secure, !engine.learnsTyping, resolverMime)) {
+            is ClipKind.Image -> {
+                val imgUri = uri ?: run { liveClip = null; return }
+                val img = LiveClip.Image(imgUri, kind.mimeType, at)
+                liveClip = img
+                if (liveThumbUri != imgUri) {
+                    val gen = ++liveThumbGen
+                    liveThumb = null
+                    liveThumbUri = imgUri
+                    val appContext = applicationContext
+                    val saveHistory = feedback.clipboardHistory && feedback.clipboardImages
+                    words.execute {
+                        val cached = ClipboardHistory.cacheCopiedImage(appContext, imgUri, kind.mimeType, at)
+                        val localPath = cached?.first
+                        val bmp = if (localPath != null) ClipboardHistory.decodeImageFileThumbnail(appContext, localPath)
+                        else decodeClipThumbnail(appContext, imgUri)
+                        if (localPath != null && saveHistory) {
+                            ClipboardHistory.addCachedImage(appContext, localPath, cached.second, at)
+                        }
+                        main.post {
+                            if (gen == liveThumbGen && liveThumbUri == imgUri) {
+                                liveThumb = bmp
+                                if (localPath != null && liveClip is LiveClip.Image && liveClip?.copiedAt == at) {
+                                    liveClip = LiveClip.Image(imgUri, kind.mimeType, at, localPath)
+                                }
+                                view?.toolsChanged()
+                            }
+                        }
+                    }
+                }
+            }
+            is ClipKind.Text -> {
+                liveClip = LiveClip.Text(kind.text, at)
+                liveThumb = null
+                liveThumbUri = null
+            }
+            ClipKind.None -> {
+                liveClip = null
+            }
+        }
+    }
+    internal fun freshLiveClip(): LiveClip? = liveClip?.takeIf {
+        feedback.offerCopied && !engine.secure && engine.learnsTyping &&
+            LiveClipRules.isFresh(it.copiedAt, System.currentTimeMillis(), liveDismissedAt)
+    }
+    internal fun liveClipThumbnail(uri: Uri): Bitmap? = if (liveThumbUri == uri) liveThumb else null
+    internal fun dismissLiveClip(copiedAt: Long) {
+        liveDismissedAt = maxOf(liveDismissedAt, copiedAt)
+        ClipboardHistory.offered(copiedAt)
+        ClipboardHistory.otpDismissed(copiedAt)
+        liveClip = null
+        liveThumb = null
+        liveThumbUri = null
+        view?.toolsChanged()
+    }
+    private var imageNotice: StripNotice? = null
+    private val clearImageNotice = Runnable { if (imageNotice != null) { imageNotice = null; view?.notice(null) } }
+    internal fun pasteLiveClip(clip: LiveClip) {
+        if (engine.secure || !engine.learnsTyping) return
+        dismissLiveClip(clip.copiedAt)
+        when (clip) {
+            is LiveClip.Text -> pasteCopied(LiveClipRules.pasteText(clip.text, feedback.otpFromClipboard))
+            is LiveClip.Image -> pasteImage(clip.uri, clip.localImagePath, clip.mimeType, allowSystemPasteFallback = true)
+        }
+    }
+    internal fun pasteClipboardImage(imagePath: String, mimeType: String) {
+        if (engine.secure) return
+        pasteImage(null, imagePath, mimeType, allowSystemPasteFallback = false)
+    }
+    private fun pasteImage(uri: Uri?, localImagePath: String?, mimeType: String, allowSystemPasteFallback: Boolean) {
+        if (engine.secure) return
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        val contentUri = when {
+            localImagePath != null -> runCatching { ClipboardHistory.imageContentUri(this, localImagePath) }.getOrNull() ?: uri
+            else -> uri
+        } ?: return
+        val content = InputContentInfoCompat(contentUri, ClipDescription("Copied image", arrayOf(mimeType)), null)
+        val ok = runCatching {
+            InputConnectionCompat.commitContent(
+                ic, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null,
+            )
+        }.getOrDefault(false)
+        val inserted = ok || (allowSystemPasteFallback && runCatching { ic.performContextMenuAction(android.R.id.paste) }.getOrDefault(false))
+        if (inserted) {
+            engine.pasted()
+        } else {
+            val note = StripNotice(getString(R.string.keyboard_image_not_supported), getString(R.string.keyboard_note_dismiss), tap = {}, dismiss = {})
+            imageNotice = note
+            view?.notice(note)
+            main.removeCallbacks(clearImageNotice)
+            main.postDelayed(clearImageNotice, 2_200L)
+        }
     }
     internal fun hasClipboard(): Boolean {
         if (!watchingClipboard) hasClip = clipboard?.hasPrimaryClip() == true
@@ -232,8 +714,33 @@ class HexKeyboard : InputMethodService() {
         read = ::keepClip, forget = { ClipboardHistory.deleteAll(this) })
     /** A field is open: copies made in a password field, or one that asks not to be learned from, are not kept. */
     private var inField = false
-    private fun keepClip() = ClipboardHistory.copied(this, clipboard.primaryClipDescription, { clipboard.primaryClip },
-        secureField = inField && engine.secure, noLearning = inField && !engine.learnsTyping)
+    private fun keepClip() {
+        val desc = clipboard.primaryClipDescription
+        val secureField = inField && engine.secure
+        val noLearning = inField && !engine.learnsTyping
+        if (feedback.clipboardImages && desc != null && !secureField && !noLearning) {
+            val extras = desc.extras
+            val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
+            val own = ClipboardRules.own { extras?.getBoolean(it) == true }
+            val mimes = List(desc.mimeTypeCount) { desc.getMimeType(it) }
+            val clip = runCatching { clipboard.primaryClip }.getOrNull()
+            val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            val uri = item?.uri?.takeIf { it.scheme == "content" }
+            val resolverMime = uri?.let { runCatching { contentResolver.getType(it) }.getOrNull() }
+            val imageMime = if (uri != null) LiveClipRules.resolveImageMime(mimes, resolverMime) else null
+            if (ClipboardRules.keepsImage(imageMime, uri != null, sensitive, own, secureField, noLearning) && uri != null && imageMime != null) {
+                val at = desc.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
+                val app = applicationContext
+                words.execute {
+                    ClipboardHistory.cacheCopiedImage(app, uri, imageMime, at)?.let { (fileName, savedMime) ->
+                        ClipboardHistory.addCachedImage(app, fileName, savedMime, at)
+                        main.post { refreshLiveClip(); view?.toolsChanged() }
+                    }
+                }
+            }
+        }
+        ClipboardHistory.copied(this, desc, { clipboard.primaryClip }, secureField = secureField, noLearning = noLearning)
+    }
     // Expired texts leave the file when they expire, not when someone next looks: a timer for the earliest expiry while
     // this process lives (none while nothing unpinned is kept), and a purge as the keyboard starts and each time it
     // shows. The timer counts only while the phone is awake and never sees a clock moved on, so the screen coming on and
@@ -250,8 +757,8 @@ class HexKeyboard : InputMethodService() {
         val next = if (feedback.clipboardHistory) ClipboardHistory.purge(this) else null
         if (next != null) expiry.postDelayed(expire, (next - System.currentTimeMillis()).coerceAtLeast(0))
         awaitExpiry(next != null)
-        // Labs › Keyboard › Offer what I just copied: a new copy, or one gone, shows in an open strip at once.
-        if (feedback.offerCopied) view?.toolsChanged()
+        // Labs › Keyboard › Offer what I just copied / Verification codes from clipboard: show/hide at once.
+        if (feedback.offerCopied || feedback.otpFromClipboard) view?.toolsChanged()
     }
     private fun awaitExpiry(await: Boolean) {
         if (await == awaitingExpiry) return
@@ -264,6 +771,25 @@ class HexKeyboard : InputMethodService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(wakeOrClock, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(wakeOrClock, filter)
     }
+    /** Compact strip update pill: starts in-app download (or installs directly if verified APK is ready). */
+    internal fun handleUpdateBadgeTap() {
+        val s = Updates.state.value
+        when (s) {
+            is ly.anoma.hex.updates.Updates.State.ReadyToInstall -> Updates.installIfReadyOrFallback(this)
+            is ly.anoma.hex.updates.Updates.State.Available,
+            is ly.anoma.hex.updates.Updates.State.DownloadFailed -> Updates.downloadAndInstall(this)
+            is ly.anoma.hex.updates.Updates.State.Downloading -> Updates.openHome(this)
+            else -> Unit
+        }
+    }
+    internal fun dismissUpdateBadge() {
+        val code = (Updates.state.value as? ly.anoma.hex.updates.Updates.State.Available)?.release?.code
+            ?: activeUpdateBadgeCode
+            ?: return
+        Updates.dismissKeyboardBadge(this, code)
+    }
+    private var activeUpdateBadgeCode: Long? = null
+
     /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
     internal fun pasteCopied(text: String) {
         if (engine.secure) return
@@ -274,9 +800,21 @@ class HexKeyboard : InputMethodService() {
         setTheme(R.style.HexIme)
         super.onCreate()
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
+        getSharedPreferences("ai", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(aiChanged)
+        refreshAssistantReady()
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
-        capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
-            insert = ::commitSpeech)
+        reloadArabicEngine()
+        capture = MicCapture(
+            applicationContext,
+            LocalSpeech(applicationContext),
+            DictationPlace.Keyboard,
+            update = ::showStatus,
+            meter = ::showLevel,
+            insert = ::commitSpeech,
+            rawFirst = { bar == null || bar?.collapsed == true },
+            insertWithId = ::commitSpeechWithId,
+            onPolished = ::applyPolishedSpeech,
+        )
         // The lab off is the keyboard it always was: never touch the system's subtype list for it.
         if (feedback.voiceOnly) VoiceOnly.setEnabled(this, true)
         collapsed = opensCollapsed()
@@ -378,7 +916,7 @@ class HexKeyboard : InputMethodService() {
             // collapsed bar in the same field, a word half-typed before Voice only keeps its suggestions.
             engine.configureTyping(keepWord = keepDictation)
             view?.status(capture.phase, idleHint())
-            Updates.keyboardShown(this, engine.secure) { view?.notice(it) }
+            Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
             viewing = true
             watchClipboard()
             // Only Show keyboard (or the lab going off) offers a dictation waiting from the collapsed bar; the voice
@@ -422,7 +960,11 @@ class HexKeyboard : InputMethodService() {
         // Another field never receives an old result: its dictation is kept to offer. An in-place restart on the
         // exact same editor while dictating (Compose recomposition, window resize) preserves the active dictation.
         field.started(attribute.packageName, sameField = sameEditor)
-        if (!sameEditor) capture.leave()
+        if (!sameEditor) {
+            cancelAutoCheck(clearHistory = true)
+            view?.closeAssistant(configure = false)
+            capture.leave()
+        }
         engine.startInput(attribute, keepState = sameEditor)
         inField = true
     }
@@ -430,6 +972,7 @@ class HexKeyboard : InputMethodService() {
         super.onStartInputView(info, restarting)
         matchNavigationBar()
         expireClips()
+        clipKeeper.copied()
         // A subtype or lab change may have arrived while no view existed: it shows the right one.
         if (voiceOnly()) collapsed = false
         val kind = barKind()
@@ -457,8 +1000,10 @@ class HexKeyboard : InputMethodService() {
         if (typeChanged) view?.closeMenu(configure = false)
         engine.configureTyping()
         view?.status(capture.phase, idleHint())
-        // Hex Preview's update line (Play builds have none); never in a password field.
-        Updates.keyboardShown(this, engine.secure) { view?.notice(it) }
+        refreshLiveClip()
+        view?.toolsChanged()
+        // Hex AR's compact update pill in the strip (Play/preview notice line stays for diagnostics).
+        Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
         if (BuildConfig.DIAGNOSTICS) Diagnostics.keyboardShown(this, info.packageName, engine.secure) { view?.notice(it) }
         viewing = true
         watchClipboard()
@@ -468,6 +1013,7 @@ class HexKeyboard : InputMethodService() {
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         engine.updateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
+        scheduleAutoCheckOnSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
     }
 
     // Android 11's inline autofill suggestions (Labs › Keyboard › Password manager suggestions): the
@@ -616,6 +1162,8 @@ class HexKeyboard : InputMethodService() {
             view?.status(capture.phase, idleHint())
             return false
         }
+        cancelAutoCheck(clearHistory = false)
+        view?.closeAssistant()
         engine.clearForDictation()
         capture.start(preferences.options(nextEnglish), field.current)
         nextEnglish = null
@@ -728,14 +1276,48 @@ class HexKeyboard : InputMethodService() {
         else keep(text, heard, options, field.appOf(spokenIn))
         leaveVoiceOnly()
     }
-    private fun insertSpoken(text: String, heard: String, options: SpeechOptions) {
+    private fun commitSpeechWithId(requestId: Long, text: String, heard: String, options: SpeechOptions, spokenIn: Int) {
+        if (field.takes(spokenIn, currentInputConnection != null, engine.secure)) {
+            insertSpoken(text, heard, options, spokenIn, requestId, text)
+        } else keep(text, heard, options, field.appOf(spokenIn))
+        leaveVoiceOnly()
+    }
+    private fun applyPolishedSpeech(
+        requestId: Long,
+        rawBody: String,
+        polishedBody: String,
+        heard: String?,
+        options: SpeechOptions,
+        spokenIn: Int,
+    ) {
+        if (engine.secure || !field.takes(spokenIn, currentInputConnection != null, engine.secure)) return
+        engine.replaceDictation(spokenIn, requestId, polishedBody)
+    }
+    private fun insertSpoken(
+        text: String,
+        heard: String,
+        options: SpeechOptions,
+        fieldNumber: Int = field.current,
+        requestId: Long = 0L,
+        rawBody: String = text,
+    ) {
         // Read now, so a toggle or text changed while it transcribed applies to this dictation. Hex's own
         // fields, such as Settings' practice box, never get the signature.
         val own = currentInputEditorInfo?.packageName == packageName
         val signed = if (own) null else Signature.append(text, preferences.signatureText, preferences.signature,
             preferences.signatureSameLine)
-        engine.insertDictation(signed ?: text, if (options.translate) "en" else options.spoken.code, signed != null,
-            heard, options.learnFixes && preferences.learnFixes && !options.translate)
+        engine.insertDictation(
+            text = signed ?: text,
+            language = if (options.translate) "en" else options.spoken.code,
+            signature = signed != null,
+            heard = heard,
+            learn = options.learnFixes && preferences.learnFixes && !options.translate,
+            field = fieldNumber,
+            requestId = requestId,
+            rawBody = rawBody,
+            signatureText = preferences.signatureText,
+            signatureSameLine = preferences.signatureSameLine,
+        )
     }
 
     /** A dictation whose field went away, held in memory only for [KEPT_MS], never written to disk, the clipboard or a
@@ -788,6 +1370,7 @@ class HexKeyboard : InputMethodService() {
     private fun leaveEditor(fieldGone: Boolean) {
         bar?.removeCallbacks(pendingLeave)
         viewing = false; watchClipboard()
+        cancelAutoCheck(clearHistory = fieldGone)
         taken.clear()
         // The chord's Space may lift elsewhere: a later plain Space must neither be swallowed nor finish a dictation.
         shortcutDown = false; shortcutHolds = false
@@ -795,21 +1378,39 @@ class HexKeyboard : InputMethodService() {
         if (fieldGone) capture.leave() else finishSpeech()
         if (kept?.offered == true) { dropKept(); view?.notice(null) }
     }
-    // Labs › Keyboard › Emoji search: Back while it is open leaves the search and the panel for the letters, typing into
-    // the field again, instead of hiding the keyboard. Android 13 and later deliver Back to the keyboard's window as a
-    // back callback, held only while the search is open; Android 12 sends the key.
-    private fun leaveEmojiSearch() { view?.closeEmoji(); engine.letters() }
+    // Emoji search and the writing assistant's «اكتب لي» bar: Back closes them smoothly instead of hiding
+    // the keyboard. Android 13+ delivers Back to the keyboard's window as a back callback; Android 12 sends the key.
+    private fun handleBack(): Boolean {
+        val v = view ?: return false
+        return when {
+            v.searchingEmoji -> { v.closeEmoji(); engine.letters(); true }
+            v.assistantRequestOpen -> { v.closeAssistantRequest(returnToPanel = true); true }
+            v.assistantOpen -> { v.backInPanel(); true }
+            else -> false
+        }
+    }
     private val searchBack: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-        android.window.OnBackInvokedCallback { leaveEmojiSearch() } else null
-    internal fun emojiSearchOpen(open: Boolean) {
+        android.window.OnBackInvokedCallback { handleBack() } else null
+    private var backRegistered = false
+    internal fun updateBackCallback() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val active = view?.searchingEmoji == true || view?.assistantOpen == true || view?.assistantRequestOpen == true
+        if (active == backRegistered) return
         val callback = searchBack as android.window.OnBackInvokedCallback
         val dispatcher = window?.onBackInvokedDispatcher ?: return
-        if (open) dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
-        else dispatcher.unregisterOnBackInvokedCallback(callback)
+        if (active) {
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            backRegistered = true
+        } else {
+            dispatcher.unregisterOnBackInvokedCallback(callback)
+            backRegistered = false
+        }
     }
+    internal fun emojiSearchOpen(open: Boolean) { updateBackCallback() }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.searchingEmoji == true) { event.startTracking(); return true }
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.assistantOpen || it.assistantRequestOpen } == true) {
+            event.startTracking(); return true
+        }
         // Labs › Keyboard › Hardware keyboard: Ctrl+Space (or the shortcut picked) dictates and, in a field Hex can
         // correct, letters, spaces and marks are typed through its own model; every other key stays the app's. The
         // lab off, no key is looked at.
@@ -847,8 +1448,8 @@ class HexKeyboard : InputMethodService() {
         return super.onKeyDown(keyCode, event)
     }
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.searchingEmoji == true) {
-            if (event.isTracking && !event.isCanceled) leaveEmojiSearch()
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.assistantOpen || it.assistantRequestOpen } == true) {
+            if (event.isTracking && !event.isCanceled) handleBack()
             return true
         }
         if (keyCode == KeyEvent.KEYCODE_SPACE && shortcutDown) {
@@ -867,14 +1468,18 @@ class HexKeyboard : InputMethodService() {
     /** Whether Hex types a physical key into the editor itself: a field the model reads words and corrections for, and
      * never under the voice bar, which has no text to type into. */
     private fun typesHardwareKeys() = bar == null && engine.hardwareTyping
-    override fun onFinishInputView(finishingInput: Boolean) { leaveEditor(finishingInput); super.onFinishInputView(finishingInput) }
+    override fun onFinishInputView(finishingInput: Boolean) {
+        Updates.keyboardHidden()
+        leaveEditor(finishingInput); super.onFinishInputView(finishingInput)
+    }
     override fun onFinishInput() {
+        Updates.keyboardHidden()
         field.finished(); fieldPackage = null; fieldId = 0
         leaveEditor(fieldGone = true); inField = false; super.onFinishInput()
     }
     // The keyboard dismissed: the next showing has its keys again (Labs › Keyboard › Voice bar from the Hex menu), or
     // the bar with Labs › Keyboard › Open as the voice bar on.
-    override fun onWindowHidden() { leaveEditor(fieldGone = false); collapsed = opensCollapsed(); super.onWindowHidden() }
+    override fun onWindowHidden() { Updates.keyboardHidden(); leaveEditor(fieldGone = false); collapsed = opensCollapsed(); super.onWindowHidden() }
     // The speech model is a few hundred MB while loaded; give it back on memory pressure or background/hidden trim
     // (Android 14+ delivers TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND rather than RUNNING_*).
     override fun onTrimMemory(level: Int) {
@@ -882,8 +1487,19 @@ class HexKeyboard : InputMethodService() {
         if (level >= TRIM_MEMORY_RUNNING_LOW) SpeechModel.releaseSoon()
     }
     override fun onDestroy() {
+        Updates.keyboardHidden()
         dropKept()
+        main.removeCallbacks(clearImageNotice)
+        cancelAutoCheck(clearHistory = true)
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
+        getSharedPreferences("ai", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(aiChanged)
+        assistantController.close()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (searchBack as? android.window.OnBackInvokedCallback)?.let { cb ->
+                window?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(cb)
+            }
+            backRegistered = false
+        }
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
         viewing = false; watchClipboard()
         clipKeeper.stop()

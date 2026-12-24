@@ -3,23 +3,54 @@ package ly.anoma.hex.keyboard
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.PersistableBundle
 import android.util.AtomicFile
+import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A text Labs › Keyboard › Clipboard history keeps: what was copied, when Android says it was, and whether it is pinned. */
-internal data class CopiedText(val text: String, val copiedAt: Long, val pinned: Boolean = false)
+/** How long unpinned Clipboard history items stay before expiring automatically:
+ * - [Permanent]: kept until deleted/cleared (Samsung Keyboard style; default in Hex AR)
+ * - [Temporary]: 1 hour (SwiftKey / Gboard style)
+ * - [Day]: 24 hours
+ * - [Week]: 7 days */
+internal enum class ClipboardRetention(val key: String, val lifetimeMs: Long?) {
+    Permanent("permanent", null),
+    Temporary("temporary", 60 * 60 * 1000L),
+    Day("day", 24 * 60 * 60 * 1000L),
+    Week("week", 7 * 24 * 60 * 60 * 1000L);
+
+    companion object {
+        fun of(key: String?): ClipboardRetention = entries.firstOrNull { it.key == key } ?: Permanent
+    }
+}
+
+/** A text or image kept by Clipboard history: what was copied, when Android says it was, whether pinned, and
+ * for images the local cached file name + MIME type. */
+internal data class CopiedText(
+    val text: String,
+    val copiedAt: Long,
+    val pinned: Boolean = false,
+    val imagePath: String? = null,
+    val mimeType: String? = null,
+) {
+    val isImage: Boolean get() = imagePath != null
+}
 
 /** Clipboard history's rules, without Android: what is kept, in which order and for how long. */
 internal object ClipboardRules {
-    /** Unpinned texts kept, newest first; pinned ones have their own limit. */
+    /** Unpinned items kept, newest first; pinned ones have their own limit. */
     const val RECENT = 20
     const val PINNED = 20
-    /** An unpinned text goes an hour after it was copied, as Android 13's own clipboard and Gboard's history. */
+    /** Default temporary lifetime (1 hour), matching SwiftKey / Gboard while ClipboardRetention.Temporary is chosen. */
     const val LIFETIME_MS = 60 * 60 * 1000L
     const val MAX_LENGTH = 10_000
     /** ClipDescription.EXTRA_IS_SENSITIVE from Android 13; password managers set the same key below it. */
@@ -27,11 +58,16 @@ internal object ClipboardRules {
     /** On Hex's own copies (Home's Copy, the Quick Settings tile, Diagnostics), so a dictation never joins the history. */
     const val OWN = "ly.anoma.hex.extra.OWN_COPY"
 
-    /** Whether a copy is kept: text only, never one marked sensitive or Hex's own, none copied while a password field
+    /** Whether a copied text is kept: text only, never one marked sensitive or Hex's own, none copied while a password field
      * or a field that asks not to be learned from is open, and nothing blank or very long. */
     fun keeps(text: String?, isText: Boolean, sensitive: Boolean, own: Boolean, secureField: Boolean, noLearning: Boolean) =
         isText && !sensitive && !own && !secureField && !noLearning &&
             text != null && text.isNotBlank() && text.length <= MAX_LENGTH
+
+    /** Whether a copied image is kept in Clipboard history: must be an image with a content URI and pass all privacy guards. */
+    fun keepsImage(mimeType: String?, hasUri: Boolean, sensitive: Boolean, own: Boolean, secureField: Boolean, noLearning: Boolean): Boolean =
+        hasUri && mimeType?.startsWith("image/", ignoreCase = true) == true &&
+            !sensitive && !own && !secureField && !noLearning
 
     /** A clip's description marks it sensitive: the Android 13 constant and the literal key password managers set below
      * it are the same key. [extra] reads one boolean of the description's extras. */
@@ -41,19 +77,41 @@ internal object ClipboardRules {
 
     /** [text] copied at [at]: a text kept already moves to the top and keeps its pin. */
     fun add(items: List<CopiedText>, text: String, at: Long): List<CopiedText> {
-        val pinned = items.any { it.text == text && it.pinned }
-        return ordered(listOf(CopiedText(text, at, pinned)) + items.filter { it.text != text })
+        val pinned = items.any { !it.isImage && it.text == text && it.pinned }
+        val previous = items.firstOrNull { !it.isImage && it.text == text }
+        return ordered(listOf(CopiedText(text, at, pinned, previous?.imagePath, previous?.mimeType)) +
+            items.filter { it.isImage || it.text != text })
     }
 
-    /** What is still kept at [now]: pinned first, then the newest. An unpinned text an hour old goes, and so does one
-     * dated after [now] by a clock set back, rather than staying for longer than an hour. */
-    fun current(items: List<CopiedText>, now: Long): List<CopiedText> =
-        ordered(items.filter { it.pinned || now - it.copiedAt in 0 until LIFETIME_MS })
+    /** [imagePath] copied at [at]: an image entry keyed by [imagePath], keeping its pin if re-added. */
+    fun addImage(items: List<CopiedText>, imagePath: String, mimeType: String, at: Long): List<CopiedText> {
+        val pinned = items.any { it.imagePath == imagePath && it.pinned }
+        return ordered(listOf(CopiedText(imagePath, at, pinned, imagePath, mimeType)) +
+            items.filter { it.imagePath != imagePath })
+    }
 
-    /** When the next unpinned text kept at [now] expires, or null when none will (nothing kept, or every text pinned):
-     * the keyboard sets its timer for that moment, and none at all when this is null. */
-    fun nextExpiry(items: List<CopiedText>, now: Long): Long? =
-        current(items, now).filter { !it.pinned }.minOfOrNull { it.copiedAt + LIFETIME_MS }
+    /** What is still kept at [now] under [lifetimeMs] (null = Permanent, never expires by age; otherwise 1h/24h/7d).
+     * Pinned items always stay. An unpinned item with a negative age (clock set back) expires under timed retention. */
+    fun current(items: List<CopiedText>, now: Long, lifetimeMs: Long? = LIFETIME_MS): List<CopiedText> {
+        val kept = if (lifetimeMs == null) {
+            items.filter { it.pinned || now - it.copiedAt >= 0 }
+        } else {
+            items.filter { it.pinned || now - it.copiedAt in 0 until lifetimeMs }
+        }
+        return ordered(kept)
+    }
+
+    /** When the next unpinned item kept at [now] expires, or null when none will (permanent mode, nothing kept, or all pinned). */
+    fun nextExpiry(items: List<CopiedText>, now: Long, lifetimeMs: Long? = LIFETIME_MS): Long? {
+        if (lifetimeMs == null) return null
+        return current(items, now, lifetimeMs).filter { !it.pinned }.minOfOrNull { it.copiedAt + lifetimeMs }
+    }
+
+    /** Image file names present in [before] but absent from [after] (to delete from disk). */
+    fun orphanedImages(before: List<CopiedText>, after: List<CopiedText>): List<String> {
+        val kept = after.mapNotNullTo(HashSet()) { it.imagePath }
+        return before.mapNotNull { it.imagePath }.filter { it !in kept }.distinct()
+    }
 
     private fun ordered(items: List<CopiedText>): List<CopiedText> {
         val (pinned, recent) = items.partition { it.pinned }
@@ -61,22 +119,25 @@ internal object ClipboardRules {
     }
 
     fun pin(items: List<CopiedText>, text: String, on: Boolean) =
-        ordered(items.map { if (it.text == text) it.copy(pinned = on) else it })
-    fun delete(items: List<CopiedText>, text: String) = items.filter { it.text != text }
-    /** Clear: every unpinned text goes, pinned ones stay. */
+        ordered(items.map { if (!it.isImage && it.text == text) it.copy(pinned = on) else it })
+    fun delete(items: List<CopiedText>, text: String) = items.filter { it.isImage || it.text != text }
+    fun deleteImage(items: List<CopiedText>, imagePath: String) = items.filter { it.imagePath != imagePath }
+    fun pinImage(items: List<CopiedText>, imagePath: String, on: Boolean) =
+        ordered(items.map { if (it.imagePath == imagePath) it.copy(pinned = on) else it })
+    /** Clear: every unpinned item goes, pinned ones stay. */
     fun clear(items: List<CopiedText>) = items.filter { it.pinned }
 
     /** How a kept text reads in the panel: its own lines, each trimmed, without the blank ones. */
     fun preview(text: String) = text.lines().map(String::trim).filter(String::isNotEmpty).joinToString("\n")
 }
 
-/** Whether Hex listens for copies at all: only while the lab is on. Off, the listener is never added and the
- * clipboard is never read, as before the lab existed; turning it off removes the listener and deletes every text. */
+/** Whether Hex listens for copies at all: only while Clipboard history is on. Off, the listener is never added and
+ * the clipboard is never read; turning it off removes the listener and deletes every kept item. */
 internal class ClipboardKeeper(private val enabled: () -> Boolean, private val listen: (Boolean) -> Unit,
                                private val read: () -> Unit, private val forget: () -> Unit) {
     var listening = false
         private set
-    /** The lab's setting, as Hex starts or as it changes. */
+    /** The setting, as Hex starts or as it changes. */
     fun sync() {
         val on = enabled()
         if (on == listening) return
@@ -104,24 +165,33 @@ internal class ClipboardPersistence<T>(
     private val remove: (File) -> Unit = { AtomicFile(it).delete() },
 ) {
     private sealed interface Action<out T> {
-        val file: File
-        data class Write<T>(override val file: File, val snapshot: T) : Action<T>
-        data class Delete(override val file: File) : Action<Nothing>
+        data class Write<T>(val file: File, val snapshot: T) : Action<T>
+        data class Delete(val file: File) : Action<Nothing>
+        data class Task(val block: () -> Unit) : Action<Nothing>
     }
 
     private val lock = Any()
     private var pending: Action<T>? = null
+    private val tasks = ArrayDeque<Action<T>>()
     private var running = false
 
     fun save(file: File, snapshot: T) = enqueue(Action.Write(file, snapshot))
     fun delete(file: File) = enqueue(Action.Delete(file))
+    /** Runs [block] on the persistence thread after any queued write/delete. */
+    fun run(block: () -> Unit) = enqueue(Action.Task(block))
 
     private fun enqueue(action: Action<T>) {
         val start: Boolean
         synchronized(lock) {
-            pending = action
-            start = !running
-            if (start) running = true
+            if (action is Action.Write || action is Action.Delete) {
+                pending = action
+                start = !running
+                if (start) running = true
+            } else {
+                tasks.addLast(action)
+                start = !running
+                if (start) running = true
+            }
         }
         if (start) executor.execute(::drain)
     }
@@ -129,15 +199,17 @@ internal class ClipboardPersistence<T>(
     private fun drain() {
         try {
             while (true) {
-                val next = synchronized(lock) {
-                    val a = pending ?: run { running = false; return }
-                    pending = null
-                    a
+                val next: Action<T> = synchronized(lock) {
+                    val task = tasks.removeFirstOrNull()
+                    val chosen = task ?: pending?.also { pending = null }
+                    if (chosen == null) { running = false; return }
+                    chosen
                 }
                 runCatching {
                     when (next) {
                         is Action.Write -> write(next.file, next.snapshot)
                         is Action.Delete -> remove(next.file)
+                        is Action.Task -> next.block()
                     }
                 }
             }
@@ -148,14 +220,18 @@ internal class ClipboardPersistence<T>(
     }
 }
 
-/** The kept texts on this phone: one small file in noBackupFilesDir, which no backup and no transfer to a new phone
- * copies, read once per process and written asynchronously on each change. Nothing leaves the phone. */
+/** Local clipboard history (texts + cached images) stored in noBackupFilesDir and filesDir (excluded from cloud/D2D
+ * backup via allowBackup=false and data_extraction_rules.xml). Never sends anything off the phone. */
 internal object ClipboardHistory {
     private const val FILE = "clipboard-history.json"
+    private const val IMAGES_DIR = "clipboard-images"
+    private const val MAX_STORED_IMAGE_DIM = 1600
+    private const val THUMB_CACHE_LIMIT = 24
+
     private data class Snapshot(val seen: Long, val items: List<CopiedText>)
 
     private var loaded: List<CopiedText>? = null
-    /** The newest copy already looked at: reopening the keyboard never brings back a deleted text, and turning the lab
+    /** The newest copy already looked at: reopening the keyboard never brings back a deleted text, and turning it
      * on keeps only what is copied after. */
     private var seen = 0L
 
@@ -164,26 +240,64 @@ internal object ClipboardHistory {
         write = ::writeSnapshot,
     )
 
+    private val thumbLock = Any()
+    private val thumbCache = object : LinkedHashMap<String, Bitmap>(THUMB_CACHE_LIMIT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > THUMB_CACHE_LIMIT
+    }
+
     /** Told after each change, so the keyboard sets its timer for the next expiry again. */
     @Volatile var changed: (() -> Unit)? = null
 
     private fun targetFile(context: Context) = File(context.applicationContext.noBackupFilesDir, FILE)
     private fun file(context: Context) = AtomicFile(targetFile(context))
 
-    /** Expired texts leave the file now, not when someone next looks; returns when the next one expires, if any. */
-    @Synchronized fun purge(context: Context, now: Long = System.currentTimeMillis()): Long? =
-        ClipboardRules.nextExpiry(items(context, now), now)
+    fun imagesDir(context: Context) = File(context.applicationContext.filesDir, IMAGES_DIR)
 
-    @Synchronized fun items(context: Context, now: Long = System.currentTimeMillis()): List<CopiedText> {
+    fun imageFile(context: Context, imagePath: String) = File(imagesDir(context), imagePath)
+
+    /** A grantable content:// URI for inserting a locally cached clipboard image via commitContent. */
+    fun imageContentUri(context: Context, imagePath: String): Uri {
+        val app = context.applicationContext
+        val target = File(imagesDir(app), imagePath)
+        val root = imagesDir(app).canonicalFile
+        val canonical = target.canonicalFile
+        require(canonical.parentFile == root) { "Invalid clipboard image path" }
+        return FileProvider.getUriForFile(app, "${app.packageName}.words", canonical)
+    }
+
+    private fun retentionMs(context: Context): Long? =
+        ly.anoma.hex.typing.TypingPreferences(context).clipboardRetention.lifetimeMs
+
+    /** Expired items leave memory/disk now, not when someone next looks; returns when the next one expires, if any. */
+    @Synchronized fun purge(context: Context, now: Long = System.currentTimeMillis()): Long? {
+        val ms = retentionMs(context)
         val all = loaded ?: read(context)
-        val current = ClipboardRules.current(all, now)
+        val current = ClipboardRules.current(all, now, ms)
+        val orphaned = ClipboardRules.orphanedImages(all, current)
         val changed = loaded == null && current != all || loaded != null && current != loaded
         loaded = current
-        if (changed) write(context)
+        if (changed) {
+            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
+            write(context)
+        }
+        return ClipboardRules.nextExpiry(current, now, ms)
+    }
+
+    @Synchronized fun items(context: Context, now: Long = System.currentTimeMillis()): List<CopiedText> {
+        val ms = retentionMs(context)
+        val all = loaded ?: read(context)
+        val current = ClipboardRules.current(all, now, ms)
+        val orphaned = ClipboardRules.orphanedImages(all, current)
+        val changed = loaded == null && current != all || loaded != null && current != loaded
+        loaded = current
+        if (changed) {
+            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
+            write(context)
+        }
         return current
     }
 
-    /** The lab turned on: only copies made from now on are kept. */
+    /** Turning Clipboard history on: only copies made from now on are kept. */
     @Synchronized fun begin(context: Context) {
         items(context)
         seen = maxOf(seen, System.currentTimeMillis())
@@ -191,8 +305,8 @@ internal object ClipboardHistory {
         changed?.invoke()
     }
 
-    /** The primary clip changed, or the keyboard opened on one it may have missed. The clip itself is asked for only
-     * once its description allows keeping it. */
+    /** The primary clip changed, or the keyboard opened on text it may have missed. Text copies only; images are cached on
+     * the background executor and registered via [addCachedImage]. */
     @Synchronized fun copied(context: Context, description: ClipDescription?, clip: () -> ClipData?,
                              secureField: Boolean, noLearning: Boolean) {
         description ?: return
@@ -211,46 +325,166 @@ internal object ClipboardHistory {
         update(context, ClipboardRules.add(items, text!!, at))
     }
 
-    /** Labs › Keyboard › Offer what I just copied: the newest copy already tapped, dismissed or typed past, in memory
-     * only (a copy is offered for 2 minutes, so a restarted process at most offers it once more). */
+    /** Caches a newly copied image into app-private storage (call on a background thread) and returns
+     * `(fileName, savedMimeType)` or null when decoding/saving fails. */
+    fun cacheCopiedImage(context: Context, uri: Uri, mimeType: String, copiedAt: Long): Pair<String, String>? = runCatching {
+        val app = context.applicationContext
+        val resolver = app.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return@runCatching null
+        var sample = 1
+        while (maxOf(w, h) / sample > MAX_STORED_IMAGE_DIM) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
+        try {
+            val dir = imagesDir(app)
+            if (!dir.isDirectory && !dir.mkdirs()) return@runCatching null
+            val lower = mimeType.lowercase()
+            val (ext, outMime, compressFmt) = when {
+                lower.contains("png") -> Triple("png", "image/png", Bitmap.CompressFormat.PNG)
+                lower.contains("webp") && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R ->
+                    Triple("webp", "image/webp", Bitmap.CompressFormat.WEBP_LOSSY)
+                else -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
+            }
+            val hash = sha256Hex("$uri:$copiedAt").take(16)
+            val fileName = "clip_${copiedAt}_$hash.$ext"
+            val target = File(dir, fileName)
+            if (target.isFile && target.length() > 0L) return@runCatching fileName to outMime
+            FileOutputStream(target).use { out ->
+                if (!bitmap.compress(compressFmt, 92, out)) return@runCatching null
+            }
+            fileName to outMime
+        } finally {
+            bitmap.recycle()
+        }
+    }.getOrNull()
+
+    /** Adds an already-cached image file to Clipboard history (cleans orphaned image files & notifies keyboard). */
+    @Synchronized fun addCachedImage(context: Context, fileName: String, mimeType: String, copiedAt: Long) {
+        val items = items(context)
+        update(context, ClipboardRules.addImage(items, fileName, mimeType, copiedAt))
+    }
+
+    /** Decodes a small rounded preview bitmap from a cached clipboard image file, with a 24-item LRU cache. */
+    fun decodeImageFileThumbnail(context: Context, imagePath: String, maxDimPx: Int = 220): Bitmap? {
+        synchronized(thumbLock) { thumbCache[imagePath]?.let { return it } }
+        val file = imageFile(context, imagePath)
+        if (!file.isFile) return null
+        val decoded = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0) return@runCatching null
+            var sample = 1
+            while (maxOf(w, h) / sample > maxDimPx.coerceAtLeast(64)) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.path, opts)
+        }.getOrNull()
+        if (decoded != null) {
+            synchronized(thumbLock) { thumbCache[imagePath] = decoded }
+        }
+        return decoded
+    }
+
+    /** Offer what I just copied: newest copy already tapped/dismissed/typed past, in memory only (2-minute TTL). */
     private var offered = 0L
-    /** The copy the strip may offer now ([JustCopied.fresh]). */
+    /** Verification codes from clipboard: newest copy whose OTP chip was dismissed or inserted. */
+    private var otpOffered = 0L
+
     @Synchronized fun fresh(context: Context, now: Long = System.currentTimeMillis()): CopiedText? =
         JustCopied.fresh(items(context, now), now, offered)
-    /** The copy made at [copiedAt] was tapped, dismissed or typed past: it is never offered again. */
+
     @Synchronized fun offered(copiedAt: Long) { offered = maxOf(offered, copiedAt) }
+
+    @Synchronized fun freshOtp(context: Context, now: Long = System.currentTimeMillis()): FreshOtp? =
+        OtpCode.fresh(items(context, now), now, otpOffered)
+
+    @Synchronized fun otpDismissed(copiedAt: Long) { otpOffered = maxOf(otpOffered, copiedAt) }
 
     @Synchronized fun pin(context: Context, text: String, on: Boolean) =
         update(context, ClipboardRules.pin(items(context), text, on))
+
+    @Synchronized fun pinImage(context: Context, imagePath: String, on: Boolean) =
+        update(context, ClipboardRules.pinImage(items(context), imagePath, on))
+
     @Synchronized fun delete(context: Context, text: String) = update(context, ClipboardRules.delete(items(context), text))
+
+    @Synchronized fun deleteImage(context: Context, imagePath: String) = update(context, ClipboardRules.deleteImage(items(context), imagePath))
+
     @Synchronized fun clearUnpinned(context: Context) = update(context, ClipboardRules.clear(items(context)))
-    /** The lab turned off: every text goes, from memory and from the phone. */
+
+    /** Clipboard history turned off: every kept item and cached image goes from memory and from the phone. */
     @Synchronized fun deleteAll(context: Context) {
-        loaded = emptyList(); seen = 0L; offered = 0L
-        persistence.delete(targetFile(context))
+        loaded = emptyList(); seen = 0L; offered = 0L; otpOffered = 0L
+        synchronized(thumbLock) { thumbCache.clear() }
+        val app = context.applicationContext
+        persistence.delete(targetFile(app))
+        persistence.run { imagesDir(app).deleteRecursively() }
         changed?.invoke()
     }
 
     private fun update(context: Context, items: List<CopiedText>) {
-        loaded = ClipboardRules.current(items, System.currentTimeMillis())
-        write(context)
+        val app = context.applicationContext
+        val ms = retentionMs(app)
+        val before = loaded.orEmpty()
+        val next = ClipboardRules.current(items, System.currentTimeMillis(), ms)
+        val orphaned = ClipboardRules.orphanedImages(before, next)
+        loaded = next
+        if (orphaned.isNotEmpty()) deleteImageFiles(app, orphaned)
+        write(app)
         changed?.invoke()
+    }
+
+    private fun deleteImageFiles(context: Context, names: Collection<String>) {
+        val dir = imagesDir(context)
+        synchronized(thumbLock) { names.forEach { thumbCache.remove(it) } }
+        persistence.run { names.forEach { File(dir, it).delete() } }
     }
 
     private fun read(context: Context): List<CopiedText> = runCatching {
         val json = JSONObject(String(file(context).readFully()))
         seen = json.optLong("seen")
         val list = json.getJSONArray("items")
-        List(list.length()) { i -> list.getJSONObject(i).let { CopiedText(it.getString("text"), it.getLong("at"), it.optBoolean("pinned")) } }
+        List(list.length()) { i ->
+            list.getJSONObject(i).let { o ->
+                CopiedText(
+                    text = o.getString("text"),
+                    copiedAt = o.getLong("at"),
+                    pinned = o.optBoolean("pinned"),
+                    imagePath = if (o.has("imagePath")) o.getString("imagePath") else null,
+                    mimeType = if (o.has("mimeType")) o.getString("mimeType") else null,
+                )
+            }
+        }
     }.getOrDefault(emptyList())
 
     private fun write(context: Context) {
-        persistence.save(targetFile(context), Snapshot(seen, loaded.orEmpty().toList()))
+        val app = context.applicationContext
+        // Flush owned images before writing metadata so a persisted image entry always has its file on disk.
+        persistence.save(targetFile(app), Snapshot(seen, loaded.orEmpty().toList()))
     }
 
     private fun writeSnapshot(target: File, snapshot: Snapshot) {
         val json = JSONObject().put("seen", snapshot.seen).put("items", JSONArray().apply {
-            snapshot.items.forEach { put(JSONObject().put("text", it.text).put("at", it.copiedAt).put("pinned", it.pinned)) }
+            snapshot.items.forEach {
+                val obj = JSONObject()
+                    .put("text", it.text)
+                    .put("at", it.copiedAt)
+                    .put("pinned", it.pinned)
+                if (it.imagePath != null) obj.put("imagePath", it.imagePath)
+                if (it.mimeType != null) obj.put("mimeType", it.mimeType)
+                put(obj)
+            }
         })
         val bytes = json.toString().toByteArray()
         val f = AtomicFile(target)
@@ -265,4 +499,7 @@ internal object ClipboardHistory {
             }
         }
     }
+
+    private fun sha256Hex(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 }

@@ -63,6 +63,7 @@
     <string name="keyboard_letters_label_arabic" translatable="false">أبج</string>
     <string name="keyboard_letters">الأحرف</string>
     <string name="keyboard_emoji">الرموز التعبيرية</string>
+    <string name="keyboard_switch_language">تبديل اللغة</string>
     <string name="emoji_search_hint">البحث عن رمز تعبيري</string>
     <string name="emoji_search_none">لا توجد رموز تعبيرية</string>
     <string name="emoji_search_close">إغلاق البحث</string>
@@ -89,8 +90,10 @@
     <string name="keyboard_tab_label" translatable="false">Tab</string>
     <string name="keyboard_tab">مفتاح الجدولة (Tab)</string>
     <string name="keyboard_pad_symbols" translatable="false">!?#</string>
+    <string name="keyboard_pad_symbols_arabic" translatable="false">!؟#</string>
     <string name="keyboard_pad">لوحة الأرقام</string>
     <string name="keyboard_pad_label" translatable="false">12\n34</string>
+    <string name="keyboard_pad_label_arabic" translatable="false">١٢\n٣٤</string>
     <string name="keyboard_phone_symbols">رموز الهاتف</string>
     <string name="keyboard_phone_keypad">لوحة مفاتيح الهاتف</string>
     <string name="keyboard_symbols">الرموز</string>
@@ -133,10 +136,15 @@
     <string name="keyboard_paste_english">لصق بالإنجليزية</string>
     <string name="keyboard_paste_spoken">لصق كما نُطق</string>
     <string name="keyboard_menu_clean">تنقيح ما أقوله</string>
+    <string name="keyboard_menu_clean_hint">يحذف كلمات الحشو والتصحيح الذاتي</string>
     <string name="keyboard_menu_clean_unavailable">غير متاح لهذه اللغة</string>
     <string name="keyboard_menu_translate">ترجمة ما أقوله</string>
+    <string name="keyboard_menu_translate_hint">تحدّث بالعربية ليُكتب بالإنجليزية</string>
+    <string name="keyboard_menu_translate_active">نشط · العربية ← الإنجليزية</string>
     <string name="keyboard_menu_popups">انبثاق المفاتيح</string>
+    <string name="keyboard_menu_popups_hint">إظهار معاينة مكبّرة للحرف عند الضغط</string>
     <string name="keyboard_menu_haptics">الاهتزاز اللمسي للمفاتيح</string>
+    <string name="keyboard_menu_haptics_hint">اهتزاز خفيف عند الضغط على المفاتيح</string>
     <string name="keyboard_on">مفعّل</string>
     <string name="keyboard_off">متوقف</string>
     <string name="keyboard_menu_chosen" translatable="false">✓</string>
@@ -145,4 +153,42 @@
     <!-- Hex's settings › Keyboard. -->
     <string name="settings_auto_capitalisation">الكتابة بحرف كبير تلقائيًا</string>
     <string name="settings_auto_capitalisation_detail">يكتب بداية الجمل بحرف كبير</string>
+    <!-- Labs › OpenCode AI: مساعد الكتابة داخل لوحة المفاتيح. -->
+    <string name="ai_assistant_title">مساعد الكتابة</string>
+    <string name="ai_assistant_menu_row">مساعد الكتابة ✨</string>
+    <string name="ai_assistant_section_field">أدوات الحقل</string>
+    <string name="ai_assistant_section_clipboard">أدوات المنسوخ</string>
+    <string name="ai_assistant_source_selected">المحدد: %1$s</string>
+    <string name="ai_assistant_source_field">الحقل: %1$s</string>
+    <string name="ai_assistant_source_empty">اكتب أو حدّد نصًا أولًا</string>
+    <string name="ai_assistant_source_unavailable">لا يمكن قراءة هذا الحقل</string>
+    <string name="ai_assistant_truncated_note">يتجاوز النص 4000 حرف: انسخ النتيجة أو حدّد جزءًا للاستبدال</string>
+    <string name="ai_assistant_no_clipboard">لا يوجد نص منسوخ صالح</string>
+    <string name="ai_assistant_loading">جارٍ الكتابة…</string>
+    <string name="ai_assistant_cancel">إلغاء</string>
+    <string name="ai_assistant_replace">استبدال</string>
+    <string name="ai_assistant_insert">إدراج</string>
+    <string name="ai_assistant_retry">إعادة المحاولة</string>
+    <string name="ai_assistant_copy">نسخ</string>
+    <string name="ai_assistant_copied">تم النسخ</string>
+    <string name="ai_assistant_back">رجوع</string>
+    <string name="ai_assistant_text_changed">تغيّر النص؛ أعد المحاولة</string>
+    <string name="ai_write_hint">ماذا أكتب لك؟</string>
+    <string name="ai_write_action">اكتب</string>
+    <string name="ai_write_close">إغلاق شريط الطلب</string>
+    <string name="ai_autocheck_chip">تصحيح: %1$s</string>
+    <string name="ai_autocheck_apply">تطبيق التصحيح المقترح: %1$s</string>
+    <string name="ai_autocheck_dismiss">تجاهل التصحيح المقترح</string>
+    <string name="keyboard_otp_chip">إدراج الرمز %1$s</string>
+    <string name="keyboard_arabic_harakat">التشكيل والحركات</string>
+    <string name="keyboard_copied_image">صورة منسوخة</string>
+    <string name="keyboard_image_not_supported">هذا الحقل لا يدعم لصق الصور</string>
+    <string name="keyboard_update_chip">تحديث</string>
+    <string name="keyboard_update_install">تثبيت</string>
+    <string name="keyboard_update_desc">تحديث Hex+ (ضغط مطوّل للإخفاء)</string>
+    <string name="keyboard_try_fab">جرّب الكيبورد</string>
+    <string name="keyboard_try_hint">اكتب هنا لتجربة الكيبورد مباشرة…</string>
+    <string name="keyboard_try_close">إخفاء شريط التجربة</string>
+    <string name="arabic_layout_selected">مُختار</string>
+    <string name="arabic_layout_picker_hint">انقر على أي تخطيط لتطبيقه فورًا، أو اضغط «جرّب الكيبورد» بالأسفل لتجربته مباشرة.</string>
 </resources>

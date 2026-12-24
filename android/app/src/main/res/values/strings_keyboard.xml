@@ -68,6 +68,7 @@
     <string name="keyboard_letters_label_arabic" translatable="false">أبج</string>
     <string name="keyboard_letters">Letters</string>
     <string name="keyboard_emoji">Emoji</string>
+    <string name="keyboard_switch_language">Switch language</string>
     <string name="emoji_search_hint">Search emoji</string>
     <string name="emoji_search_none">No emoji</string>
     <string name="emoji_search_close">Close search</string>
@@ -94,8 +95,10 @@
     <string name="keyboard_tab_label" translatable="false">Tab</string>
     <string name="keyboard_tab">Tab</string>
     <string name="keyboard_pad_symbols" translatable="false">!?#</string>
+    <string name="keyboard_pad_symbols_arabic" translatable="false">!؟#</string>
     <string name="keyboard_pad">Number pad</string>
     <string name="keyboard_pad_label" translatable="false">12\n34</string>
+    <string name="keyboard_pad_label_arabic" translatable="false">١٢\n٣٤</string>
     <string name="keyboard_phone_symbols">Phone symbols</string>
     <string name="keyboard_phone_keypad">Phone keypad</string>
     <string name="keyboard_symbols">Symbols</string>
@@ -134,10 +137,15 @@
     <string name="keyboard_paste_english">Paste in English</string>
     <string name="keyboard_paste_spoken">Paste as spoken</string>
     <string name="keyboard_menu_clean">Clean up what I say</string>
+    <string name="keyboard_menu_clean_hint">Removes filler words and self-corrections</string>
     <string name="keyboard_menu_clean_unavailable">Not for this language</string>
     <string name="keyboard_menu_translate">Translate what I say</string>
+    <string name="keyboard_menu_translate_hint">Speak Arabic, type in English</string>
+    <string name="keyboard_menu_translate_active">Active · Arabic → English</string>
     <string name="keyboard_menu_popups">Key pop-ups</string>
+    <string name="keyboard_menu_popups_hint">Shows a magnified key preview when pressed</string>
     <string name="keyboard_menu_haptics">Key haptics</string>
+    <string name="keyboard_menu_haptics_hint">Short vibration feedback on key presses</string>
     <string name="keyboard_on">On</string>
     <string name="keyboard_off">Off</string>
     <string name="keyboard_menu_chosen" translatable="false">✓</string>
@@ -146,4 +154,42 @@
     <!-- Hex's settings › Keyboard. -->
     <string name="settings_auto_capitalisation">Auto-capitalisation</string>
     <string name="settings_auto_capitalisation_detail">Capitalises the start of sentences</string>
+    <!-- Labs › OpenCode AI: writing assistant inside the keyboard. -->
+    <string name="ai_assistant_title">Writing assistant</string>
+    <string name="ai_assistant_menu_row">Writing assistant ✨</string>
+    <string name="ai_assistant_section_field">Text in field</string>
+    <string name="ai_assistant_section_clipboard">Copied text</string>
+    <string name="ai_assistant_source_selected">Selected: %1$s</string>
+    <string name="ai_assistant_source_field">Field: %1$s</string>
+    <string name="ai_assistant_source_empty">Type or select text first</string>
+    <string name="ai_assistant_source_unavailable">This field can’t be read</string>
+    <string name="ai_assistant_truncated_note">Over 4,000 characters: copy result or select a smaller part to replace</string>
+    <string name="ai_assistant_no_clipboard">No valid copied text</string>
+    <string name="ai_assistant_loading">Writing…</string>
+    <string name="ai_assistant_cancel">Cancel</string>
+    <string name="ai_assistant_replace">Replace</string>
+    <string name="ai_assistant_insert">Insert</string>
+    <string name="ai_assistant_retry">Try again</string>
+    <string name="ai_assistant_copy">Copy</string>
+    <string name="ai_assistant_copied">Copied</string>
+    <string name="ai_assistant_back">Back</string>
+    <string name="ai_assistant_text_changed">Text changed; try again</string>
+    <string name="ai_write_hint">What should I write?</string>
+    <string name="ai_write_action">Write</string>
+    <string name="ai_write_close">Close write bar</string>
+    <string name="ai_autocheck_chip">Fix: %1$s</string>
+    <string name="ai_autocheck_apply">Apply suggested fix: %1$s</string>
+    <string name="ai_autocheck_dismiss">Dismiss suggested fix</string>
+    <string name="keyboard_otp_chip">Insert code %1$s</string>
+    <string name="keyboard_arabic_harakat">Arabic diacritics</string>
+    <string name="keyboard_copied_image">Copied image</string>
+    <string name="keyboard_image_not_supported">This field doesn’t support pasting images</string>
+    <string name="keyboard_update_chip">Update</string>
+    <string name="keyboard_update_install">Install</string>
+    <string name="keyboard_update_desc">Update Hex+ (long-press to hide)</string>
+    <string name="keyboard_try_fab">Try keyboard</string>
+    <string name="keyboard_try_hint">Type here to test live…</string>
+    <string name="keyboard_try_close">Hide test keyboard</string>
+    <string name="arabic_layout_selected">Selected</string>
+    <string name="arabic_layout_picker_hint">Tap any layout to apply it immediately, or tap Try keyboard below to test live.</string>
 </resources>

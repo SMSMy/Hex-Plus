@@ -25,6 +25,8 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     private val strip = StripView(context, ime, this, compact)
     private val keys = KeyPlaneView(context, ime, this, feedback, size)
     private val menu: SpeechMenu
+    private val assistant: AssistantPanel
+    private val assistantBar: AssistantRequestBar
     private var phase = SpeechPhase.Idle
     /** Where the key held for More characters was, so TalkBack's focus can go back to it. */
     private var heldAt: IntArray? = null
@@ -48,10 +50,18 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         }
         setBackgroundColor(context.getColor(R.color.keyboard))
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
+        assistantBar = AssistantRequestBar(context, paints,
+            submit = { prompt -> closeAssistantRequest(returnToPanel = true); assistant.runWriteRequest(prompt) },
+            close = { closeAssistantRequest(returnToPanel = true) }).apply { visibility = GONE }
+        addView(assistantBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (compact) keys.visibility = GONE
         menu = SpeechMenu(context, ime, strip::title, ::closeMenu).apply { visibility = GONE }
         addView(menu, LayoutParams(-1, keys.menuHeight))
+        assistant = AssistantPanel(context, ime, paints,
+            openRequestBar = { openAssistantRequest() },
+            close = { closeAssistant() }).apply { visibility = GONE }
+        addView(assistant, LayoutParams(-1, keys.menuHeight))
         status(SpeechPhase.Idle, if (compact) ime.feedback.hardwareShortcut.hint(context)
             else context.getString(R.string.keyboard_hint_hold))
     }
@@ -67,9 +77,12 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         val title = context.getString(R.string.keyboard_pane, page.language.label)
         if (accessibilityPaneTitle != title) accessibilityPaneTitle = title
     }
+    fun refreshSpace() = keys.refreshSpace()
     override fun shown(slots: List<Suggestion?>) = strip.suggestions(slots)
     override fun undoDictation(shown: Boolean) = strip.undo(shown)
     override fun toolsChanged() = strip.update()
+    fun autoCheck(suggestion: String?) = strip.autoCheck(suggestion)
+    fun updateBadge(badge: ly.anoma.hex.updates.Updates.KeyboardBadge?) = strip.updateBadge(badge)
     fun notice(notice: StripNotice?) = strip.notice(notice)
     /** The strip's notice showing now, if any. */
     val shownNotice get() = strip.shownNotice
@@ -81,7 +94,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
      * replaces its toolbar too); ABC brings both back. Never in the strip without keys, which has no page for it. */
     fun openEmoji() {
         if (compact || strip.recording) return
-        closeMenu(); ime.engine.clearForDictation()
+        closeMenu(); closeAssistant(configure = false); ime.engine.clearForDictation()
         strip.visibility = GONE; keys.openEmoji(strip.stripHeight)
     }
     /** Labs › Keyboard › Emoji search is open: Back leaves it. */
@@ -92,14 +105,79 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     }
     /** The menu takes the keys' height for the page, the number row included: opening it never resizes. */
     private fun resizeMenu() {
-        val params = menu.layoutParams ?: return
-        if (params.height == keys.menuHeight) return
-        params.height = keys.menuHeight
-        menu.layoutParams = params
+        val height = keys.menuHeight
+        menu.layoutParams?.let { if (it.height != height) { it.height = height; menu.layoutParams = it } }
+        assistant.layoutParams?.let { if (it.height != height) { it.height = height; assistant.layoutParams = it } }
+    }
+    val assistantOpen get() = assistant.visibility == VISIBLE
+    val assistantRequestOpen get() = assistantBar.visibility == VISIBLE
+    fun openAssistant() {
+        if (compact || strip.recording || !ime.assistantReady || ime.engine.secure || !ime.engine.learnsTyping) return
+        closeMenu(configure = false); closeEmoji()
+        if (assistantBar.visibility == VISIBLE || ime.engine.assistantQuery != null) {
+            ime.engine.askAssistant(null); assistantBar.visibility = GONE; strip.visibility = VISIBLE
+        }
+        ime.engine.clearForDictation()
+        resizeMenu()
+        keys.visibility = GONE; menu.visibility = GONE; assistant.visibility = VISIBLE
+        strip.choosing = true; strip.menuOpened(); strip.title(context.getString(R.string.ai_assistant_title)); strip.update()
+        assistant.open()
+        ime.assistantUiChanged()
+    }
+    fun closeAssistant(configure: Boolean = true) {
+        ime.cancelAssistant()
+        if (!assistantOpen && !assistantRequestOpen && ime.engine.assistantQuery == null) return
+        if (assistantBar.visibility == VISIBLE || ime.engine.assistantQuery != null) {
+            ime.engine.askAssistant(null); assistantBar.visibility = GONE; strip.visibility = VISIBLE
+        }
+        assistant.reset()
+        if (assistant.visibility == VISIBLE) {
+            assistant.visibility = GONE; keys.visibility = VISIBLE; strip.visibility = VISIBLE
+            strip.choosing = false; strip.menuClosed()
+        } else if (strip.visibility == GONE && !keys.emojiOpen) {
+            strip.visibility = VISIBLE
+        }
+        keys.refreshSpace()
+        if (configure) ime.engine.configureTyping(keepWord = true)
+        strip.update()
+        ime.assistantUiChanged()
+    }
+    fun openAssistantRequest() {
+        if (compact || strip.recording) return
+        closeMenu(configure = false); closeEmoji()
+        ime.engine.clearForDictation()
+        assistant.visibility = GONE; keys.visibility = VISIBLE; strip.visibility = GONE
+        assistantBar.visibility = VISIBLE
+        strip.choosing = false; strip.menuClosed(); strip.update()
+        ime.engine.askAssistant(AssistantQuery(
+            changed = { assistantBar.show(it) },
+            submit = { prompt -> closeAssistantRequest(returnToPanel = true); assistant.runWriteRequest(prompt) },
+        ))
+        assistantBar.show("")
+        ime.assistantUiChanged()
+    }
+    fun closeAssistantRequest(returnToPanel: Boolean = true) {
+        if (assistantBar.visibility != VISIBLE && ime.engine.assistantQuery == null) return
+        ime.engine.askAssistant(null)
+        assistantBar.visibility = GONE; strip.visibility = VISIBLE
+        if (returnToPanel) {
+            keys.visibility = GONE; assistant.visibility = VISIBLE
+            strip.choosing = true; strip.menuOpened(); strip.title(context.getString(R.string.ai_assistant_title)); strip.update()
+        } else {
+            keys.visibility = VISIBLE
+            strip.choosing = false; strip.menuClosed(); strip.update()
+        }
+        ime.assistantUiChanged()
+    }
+    fun backInPanel() {
+        if (menu.visibility == VISIBLE) menu.back() else if (assistant.visibility == VISIBLE) assistant.handleBack()
+    }
+    fun closePanel() {
+        if (menu.visibility == VISIBLE) closeMenu() else if (assistantOpen || assistantRequestOpen) closeAssistant()
     }
     fun openMenu() {
         if (compact || strip.recording) return
-        closeEmoji()
+        closeEmoji(); closeAssistant(configure = false)
         resizeMenu()
         keys.visibility = GONE; menu.visibility = VISIBLE
         strip.choosing = true; strip.menuOpened(); menu.home(); strip.update()
@@ -110,7 +188,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun openAccents(accents: List<String>, from: View) {
         openMenu(); if (menu.visibility != VISIBLE) return
         heldAt = IntArray(2).also(from::getLocationInWindow).let { intArrayOf(it[0] + from.width / 2, it[1] + from.height / 2) }
-        menu.accents(accents) { accent -> closeMenu(); ime.engine.type(accent) }
+        menu.accents(accents) { accent -> closeMenu(); ime.engine.type(LetterFeedback.stripDottedCircle(accent)) }
     }
     fun backInMenu() { if (menu.visibility == VISIBLE) menu.back() }
     /** [configure] false: the caller sets typing up next (a new field), so the keys are drawn once. */
@@ -135,8 +213,8 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         cue(this.phase, phase); this.phase = phase
         val idle = phase == SpeechPhase.Idle
         strip.prepare(phase, hint)
-        if (!idle) { heldAt = null; closeMenu() }
-        strip.status(phase, hint, menu.visibility == VISIBLE, note)
+        if (!idle) { heldAt = null; closeMenu(); closeAssistant(configure = false) }
+        strip.status(phase, hint, menu.visibility == VISIBLE || assistantOpen, note)
         // Keep the snapshotted paste language visible until this dictation has finished.
         if (idle) keys.refreshSpace()
         strip.update()
@@ -159,5 +237,5 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun flushRollover() = keys.flushRollover()
     fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }
     /** The editor went away: the next one starts on the letters. */
-    fun reset() { heldAt = null; closeMenu(); closeEmoji() }
+    fun reset() { heldAt = null; closeMenu(); closeEmoji(); closeAssistant(configure = false); strip.autoCheck(null) }
 }

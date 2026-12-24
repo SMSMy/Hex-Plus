@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.TextPaint
@@ -82,6 +83,13 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     // Labs › Keyboard › Keyboard tools between words: a key at the line's start that swaps the suggestions for the
     // tools and back. The tools stay until the suggestions change (typing, a pick, another field).
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
+    private val assistantKey = toolButton(R.drawable.ic_sparkles, R.string.ai_assistant_title) { host.openAssistant() }
+    private val clipboardKey = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
+    // Compact emerald update pill shown directly in the keyboard strip when a verified update exists.
+    private val updateKey = LinearLayout(context)
+    private val updateIcon = ImageView(context)
+    private val updateText = TextView(context)
+    private var activeUpdateBadge: ly.anoma.hex.updates.Updates.KeyboardBadge? = null
     private var toolsPinned = false
     // Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard right beside the Hex key while the strip is idle.
     private val clipKeysRow = LinearLayout(context)
@@ -99,12 +107,27 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val noticeText = TextView(context)
     private val noticeClose = FrameLayout(context)
     private var notice: StripNotice? = null
-    // Labs › Keyboard › Offer what I just copied: the text copied in the last 2 minutes, once, in the tools' place.
+    // Labs › Keyboard › Offer what I just copied: the text or image copied in the last 2 minutes, once, centered pill above the keyboard.
     private val copyRow = LinearLayout(context)
-    private val copyChip = TextView(context)
+    private val copyPill = LinearLayout(context)
+    private val copyThumb = ImageView(context)
+    private val copyLabel = TextView(context)
+    private val copyIcon = ImageView(context)
     private val copyClose = FrameLayout(context)
     private var copy: CopiedText? = null
+    private var activeLiveCopy: LiveClip? = null
     private val copyExpired = Runnable { update() }
+    // Labs › Keyboard › Verification codes from clipboard: fresh 4–8 digit OTP shown in the strip for 5 minutes.
+    private val otpRow = LinearLayout(context)
+    private val otpChip = TextView(context)
+    private val otpClose = FrameLayout(context)
+    private var otp: FreshOtp? = null
+    private val otpExpired = Runnable { update() }
+    // Writing assistant auto-check suggestion chip in the strip (✨ + replacement preview + dismiss ×).
+    private val assistantRow = LinearLayout(context)
+    private val assistantChip = TextView(context)
+    private val assistantClose = FrameLayout(context)
+    private var autoCheckText: String? = null
 
     private val well = FrameLayout(context)
     private val scope = DotScopeView(context)
@@ -145,7 +168,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             useInter(500); setTextColor(quiet); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            setOnClickListener { if (choosing) host.backInMenu() }
+            setOnClickListener { if (choosing) host.backInPanel() }
         }
         toolsKey.visibility = GONE
         idleRow.addView(toolsKey, LinearLayout.LayoutParams(dp(40), -1))
@@ -215,32 +238,154 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             visibility = GONE
         }
         idleRow.addView(undoBox, LinearLayout.LayoutParams(0, -1, 1f))
-        copyChip.apply {
+        copyRow.gravity = Gravity.CENTER
+        copyPill.orientation = LinearLayout.HORIZONTAL
+        copyPill.gravity = Gravity.CENTER_VERTICAL
+        copyPill.background = shape(key, dp(16).toFloat()).apply { setStroke(dp(1), color(R.color.rule)) }
+        copyPill.setPadding(dp(10), 0, dp(10), 0)
+        copyThumb.apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(5).toFloat())
+                }
+            }
+            clipToOutline = true
+            visibility = GONE
+        }
+        copyLabel.apply {
             useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
-            background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
-            compoundDrawablePadding = dp(6)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_clipboard)?.mutate()?.apply {
-                setTint(ink); setBounds(0, 0, dp(16), dp(16))
-            }, null, null, null)
-            setOnClickListener { host.flushRollover(); copy?.let { ClipboardHistory.offered(it.copiedAt); copy = null; ime.pasteCopied(it.text); update() } }
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
+            maxWidth = dp(190)
+        }
+        copyIcon.setImageResource(R.drawable.ic_clipboard)
+        copyIcon.imageTintList = ColorStateList.valueOf(ink)
+        copyPill.addView(copyThumb, LinearLayout.LayoutParams(dp(38), dp(24)))
+        copyPill.addView(copyLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        copyPill.addView(copyIcon, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(7) })
+        copyPill.isFocusable = true
+        copyPill.setOnClickListener {
+            host.flushRollover()
+            activeLiveCopy?.let { ime.pasteLiveClip(it) } ?: copy?.let {
+                ClipboardHistory.offered(it.copiedAt); copy = null; ime.pasteCopied(it.text); update()
+            }
         }
         copyClose.apply {
             isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
-            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
-            setOnClickListener { copy?.let { ClipboardHistory.offered(it.copiedAt); copy = null; update() } }
+            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(14), dp(14), Gravity.CENTER))
+            setOnClickListener {
+                activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt) } ?: copy?.let {
+                    ClipboardHistory.offered(it.copiedAt); copy = null; update()
+                }
+            }
         }
-        copyRow.gravity = Gravity.CENTER_VERTICAL
-        copyRow.addView(copyChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-            marginStart = dp(4)
-        })
-        copyRow.addView(copyClose, LinearLayout.LayoutParams(dp(40), -1))
+        copyRow.addView(copyPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)))
+        copyRow.addView(copyClose, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) })
         copyRow.visibility = GONE
         idleRow.addView(copyRow, LinearLayout.LayoutParams(0, -1, 1f))
+        otpChip.apply {
+            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
+            compoundDrawablePadding = dp(6)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_lock)?.mutate()?.apply {
+                setTint(ink); setBounds(0, 0, dp(16), dp(16))
+            }, null, null, null)
+            setOnClickListener {
+                host.flushRollover()
+                otp?.let {
+                    ClipboardHistory.otpDismissed(it.copiedAt)
+                    otp = null
+                    ime.pasteCopied(it.code)
+                    update()
+                }
+            }
+        }
+        otpClose.apply {
+            isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
+            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            setOnClickListener {
+                otp?.let { ClipboardHistory.otpDismissed(it.copiedAt) }
+                otp = null; update()
+            }
+        }
+        otpRow.gravity = Gravity.CENTER_VERTICAL
+        otpRow.addView(otpChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+            marginStart = dp(4)
+        })
+        otpRow.addView(otpClose, LinearLayout.LayoutParams(dp(40), -1))
+        otpRow.visibility = GONE
+        idleRow.addView(otpRow, LinearLayout.LayoutParams(0, -1, 1f))
+        assistantChip.apply {
+            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
+            compoundDrawablePadding = dp(6)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_sparkles)?.mutate()?.apply {
+                setTint(ink); setBounds(0, 0, dp(16), dp(16))
+            }, null, null, null)
+            setOnClickListener { host.flushRollover(); ime.applyAutoCheck() }
+        }
+        assistantClose.apply {
+            isFocusable = true; contentDescription = context.getString(R.string.ai_autocheck_dismiss)
+            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            setOnClickListener { ime.dismissAutoCheck() }
+        }
+        assistantRow.gravity = Gravity.CENTER_VERTICAL
+        assistantRow.addView(assistantChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+            marginStart = dp(4)
+        })
+        assistantRow.addView(assistantClose, LinearLayout.LayoutParams(dp(40), -1))
+        assistantRow.visibility = GONE
+        idleRow.addView(assistantRow, LinearLayout.LayoutParams(0, -1, 1f))
+        assistantKey.visibility = GONE
+        idleRow.addView(assistantKey, LinearLayout.LayoutParams(dp(36), -1))
+        clipboardKey.visibility = GONE
+        idleRow.addView(clipboardKey, LinearLayout.LayoutParams(dp(36), -1))
+        updateKey.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(13).toFloat()
+                setColor(context.getColor(R.color.toggle_on))
+            }
+            setPadding(dp(8), 0, dp(10), 0)
+            minimumHeight = dp(26)
+            isFocusable = true
+            setOnClickListener {
+                host.flushRollover()
+                ime.handleUpdateBadgeTap()
+            }
+            setOnLongClickListener {
+                host.flushRollover()
+                ime.dismissUpdateBadge()
+                true
+            }
+            updateIcon.apply {
+                setImageResource(R.drawable.ic_update)
+                imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            addView(updateIcon, LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(4) })
+            updateText.apply {
+                useInter(600)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+                setTextColor(0xFFFFFFFF.toInt())
+                maxLines = 1
+                includeFontPadding = false
+            }
+            addView(updateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            visibility = GONE
+        }
+        idleRow.addView(updateKey, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, -1).apply { marginEnd = dp(4) })
         menuKey.apply {
             useInter(550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
-            setOnClickListener { host.flushRollover(); if (choosing) host.closeMenu() else host.openMenu() }
+            setOnClickListener { host.flushRollover(); if (choosing) host.closePanel() else host.openMenu() }
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
         }
         idleRow.addView(menuKey, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, -1))
@@ -273,7 +418,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             isFocusable = true
             hexFace.isDuplicateParentStateEnabled = true
             addView(hexFace, LayoutParams(pill, pill, Gravity.CENTER))
-            mark.setImageResource(R.drawable.hex_mark); mark.imageTintList = ColorStateList.valueOf(ink)
+            mark.setImageResource(R.drawable.ic_hex_plus_mark); mark.imageTintList = null
             addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
             check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
             addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
@@ -350,7 +495,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     fun suggestions(slots: List<Suggestion?>) {
         // Typing or swiping started: the suggestions (a swipe's word so far) matter more than the notice, which comes
         // back in the next field.
-        if (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping) notice = null
+        if (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping) {
+            notice = null
+            if (autoCheckText != null) ime.clearAutoCheckOffer()
+        }
         val shown = List(Suggestion.SLOTS) { slots.getOrNull(it) }
         val next = Array(Suggestion.SLOTS) { shown[it]?.text }
         // New suggestions (a letter typed, a word picked, another field) bring them back from the tools key's swap.
@@ -401,7 +549,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         measurePaint.textSize = dpToPx(StripText.SIZE, resources.displayMetrics)
         return measurePaint.measureText(word.text, 0, word.text.length)
     }
-    /** Undo dictation shows in the slots' place, or goes. */
+    /** Compact update pill alongside the clip button; null removes it. */
+    fun updateBadge(badge: ly.anoma.hex.updates.Updates.KeyboardBadge?) {
+        if (activeUpdateBadge == badge) return
+        activeUpdateBadge = badge
+        update()
+    }
+
+    /** The strip's Undo tool's shown or hidden. */
     fun undo(shown: Boolean) { undoing = shown; update() }
     /** The notice showing now, if any. */
     val shownNotice get() = notice
@@ -432,6 +587,19 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             row.addView(view, params)
         }
     }
+    /** Shows [suggestion] in the auto-check chip, or hides it when null. */
+    fun autoCheck(suggestion: String?) {
+        autoCheckText = suggestion
+        if (suggestion != null) {
+            val preview = AssistantText.preview(suggestion, 44)
+            assistantChip.text = context.getString(R.string.ai_autocheck_chip, preview)
+            assistantChip.contentDescription = context.getString(R.string.ai_autocheck_apply, suggestion)
+        } else {
+            assistantChip.text = ""
+            assistantChip.contentDescription = null
+        }
+        update()
+    }
     fun update() {
         // A dictation's note wins over the notice (Hex Preview's update line), which returns with the idle hint:
         // after typing, a tap or the next dictation.
@@ -442,17 +610,31 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         // else beside them.
         val chips = idle && !choosing && !spoken && !noted && !undo &&
             (inlineChips.childCount > 0 || inlinePinned.childCount > 0)
-        val line = idle && !choosing && !chips && !undo && !noted && offered.any { it != null }
+        val autoCheck = idle && !choosing && !spoken && !noted && !undo && !chips && autoCheckText != null
+        val line = idle && !choosing && !chips && !undo && !noted && !autoCheck && offered.any { it != null }
         val swap = line && ime.feedback.toolsBetweenWords && ime.feedback.keyboardTools && !ime.engine.secure && !compact
         val pinned = swap && toolsPinned
         val show = line && !pinned
-        val busy = !idle || choosing || show || chips || undo || noted || hint != holdHint
-        // Suggestions taking the line (typing started) use up the copy it offered, as a tap or its ✕ does.
+        // Suggestions taking the line (typing started) use up any live copy it offered.
+        if (show) activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt) }
+        val liveBusy = !idle || choosing || spoken || show || chips || undo || noted || autoCheck
+        val live = if (!liveBusy && ime.feedback.offerCopied) ime.freshLiveClip() else null
+        val otpBusy = !idle || choosing || spoken || noted || undo || chips || autoCheck || show || pinned || live != null
+        val freshOtp = if (live != null) null else OtpCode.offer(
+            enabled = ime.feedback.otpFromClipboard,
+            history = ime.feedback.clipboardHistory,
+            busy = otpBusy,
+            secure = { ime.engine.secure },
+            fresh = { ClipboardHistory.freshOtp(context) },
+        )
+        showOtp(freshOtp)
+        val busy = !idle || choosing || show || chips || undo || noted || autoCheck || freshOtp != null || hint != holdHint
         if (show) copy?.let { ClipboardHistory.offered(it.copiedAt) }
-        val fresh = JustCopied.offer(enabled = ime.feedback.offerCopied, history = ime.feedback.clipboardHistory,
-            tools = ime.feedback.keyboardTools, busy = busy, secure = { ime.engine.secure }, fresh = { ClipboardHistory.fresh(context) })
-        showCopy(fresh)
-        val tools = if (fresh != null) emptyList() else KeyboardTools.tools(enabled = ime.feedback.keyboardTools,
+        val fresh = if (live != null) null else JustCopied.offer(enabled = ime.feedback.offerCopied,
+            history = ime.feedback.clipboardHistory, tools = ime.feedback.keyboardTools, busy = busy,
+            secure = { ime.engine.secure }, fresh = { ClipboardHistory.fresh(context) })
+        showCopy(live, fresh)
+        val tools = if (live != null || fresh != null || freshOtp != null) emptyList() else KeyboardTools.tools(enabled = ime.feedback.keyboardTools,
             busy = busy, secure = { ime.engine.secure },
             emoji = { !compact && ime.engine.emojiAvailable }, canUndo = { ime.engine.canUndoAutocorrection },
             clipboard = { ime.hasClipboard() }, history = { ime.feedback.clipboardHistory })
@@ -462,7 +644,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         // tools or the copy chip, nor squeezing a note, a notice or the password manager's chips; the strip without keys
         // has none.
         val clipKeys = ClipboardKeys.keys(enabled = ime.feedback.clipboardKeys && !compact,
-            free = idle && !choosing && !spoken && !noted && !chips && tools.isEmpty() && fresh == null,
+            free = idle && !choosing && !spoken && !noted && !chips && !autoCheck && freshOtp == null && tools.isEmpty() && fresh == null && live == null,
             secure = { ime.engine.secure }, history = { ime.feedback.clipboardHistory })
         clipKeysRow.visibility = if (clipKeys.isNotEmpty()) VISIBLE else GONE
         clipCopy.visibility = if (ClipKey.Copy in clipKeys) VISIBLE else GONE
@@ -496,6 +678,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 statusText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             } else statusText.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
+        assistantRow.visibility = if (autoCheck) VISIBLE else GONE
         inlineArea.visibility = if (chips) VISIBLE else GONE
         toolsKey.visibility = if (swap) VISIBLE else GONE
         toolsKey.isActivated = pinned
@@ -506,27 +689,120 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolPaste.visibility = if (StripTool.Paste in tools) VISIBLE else GONE
         toolClipboard.visibility = if (StripTool.Clipboard in tools) VISIBLE else GONE
         toolUndo.visibility = if (StripTool.Undo in tools) VISIBLE else GONE
-        statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && tools.isEmpty() && fresh == null) VISIBLE else GONE
+        statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null) VISIBLE else GONE
+        val showAssistant = idle && !autoCheck && freshOtp == null && live == null && AssistantText.canShowStripButton(ime.assistantReady, ime.engine.secure,
+            ime.engine.learnsTyping, compact, idle, choosing, recording, clipKeys.isEmpty())
+        assistantKey.visibility = if (showAssistant) VISIBLE else GONE
+        val showClipboardKey = idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
+            !show && !chips && !undo && !noted && !autoCheck && live == null && fresh == null && freshOtp == null &&
+            tools.isEmpty() && clipKeys.isEmpty()
+        clipboardKey.visibility = if (showClipboardKey) VISIBLE else GONE
+        val badge = activeUpdateBadge
+        val showUpdate = badge != null && idle && !choosing && !compact && !ime.engine.secure &&
+            !show && !chips && !undo && !noted && !autoCheck && live == null && fresh == null && freshOtp == null
+        updateKey.visibility = if (showUpdate && badge != null) VISIBLE else GONE
+        if (showUpdate) {
+            updateText.text = badge.label
+            updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
+        }
+        styleMenuHeader(choosing)
         menuKey.text = context.getString(when {
             choosing -> R.string.keyboard_menu_done
-            show || shared || chips || clipKeys.isNotEmpty() -> R.string.keyboard_menu_more
+            show || shared || chips || autoCheck || freshOtp != null || live != null || fresh != null || clipKeys.isNotEmpty() || showAssistant || showClipboardKey || showUpdate -> R.string.keyboard_menu_more
             else -> R.string.keyboard_menu_open
         })
         menuKey.contentDescription = context.getString(if (choosing) R.string.keyboard_menu_done else R.string.keyboard_menu)
     }
-    /** The copy chip shows [fresh] (or goes), and goes by itself once the copy is 2 minutes old. */
-    private fun showCopy(fresh: CopiedText?) {
-        if (fresh != copy) {
-            removeCallbacks(copyExpired)
-            copy = fresh
-            if (fresh != null) {
-                val label = JustCopied.label(fresh.text)
-                copyChip.text = label
-                copyChip.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
-                postDelayed(copyExpired, (fresh.copiedAt + JustCopied.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+
+    /** While the Hex menu is open, anchor its title on the left of the LTR strip and style «تم» as a pill so they never
+     * collide across the strip. */
+    private fun styleMenuHeader(open: Boolean) {
+        if (open) {
+            statusText.gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            statusText.setTextColor(ink)
+            statusText.setPadding(dp(12), 0, dp(12), 0)
+            menuKey.background = shape(key, dp(14).toFloat())
+            menuKey.setPadding(dp(12), 0, dp(12), 0)
+            if ((menuKey.layoutParams as? LinearLayout.LayoutParams)?.height != dp(30)) {
+                menuKey.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
+                    gravity = Gravity.CENTER_VERTICAL; marginStart = dp(4); marginEnd = dp(4)
+                }
+            }
+        } else {
+            statusText.gravity = Gravity.CENTER_VERTICAL
+            statusText.setTextColor(quiet)
+            statusText.setPadding(dp(10), 0, dp(4), 0)
+            if (menuKey.background != null) {
+                menuKey.background = null
+                menuKey.setPadding(dp(8), 0, dp(8), 0)
+                menuKey.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
             }
         }
-        copyRow.visibility = if (fresh != null) VISIBLE else GONE
+    }
+    /** The copy pill shows [live] or [fresh] (centered text pill or image thumbnail), and goes by itself once 2 minutes old. */
+    private fun showCopy(live: LiveClip?, fresh: CopiedText?) {
+        if (live != activeLiveCopy || fresh != copy) {
+            removeCallbacks(copyExpired)
+            activeLiveCopy = live
+            copy = if (live == null) fresh else null
+            when {
+                live is LiveClip.Text -> {
+                    val label = LiveClipRules.chipLabel(live.text, ime.feedback.otpFromClipboard)
+                    copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
+                    copyLabel.text = label
+                    copyLabel.visibility = VISIBLE
+                    copyPill.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
+                    postDelayed(copyExpired, (live.copiedAt + LiveClipRules.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+                }
+                live is LiveClip.Image -> {
+                    val bmp = ime.liveClipThumbnail(live.uri)
+                    if (bmp != null) {
+                        copyThumb.setImageBitmap(bmp); copyThumb.tag = live.uri
+                        copyThumb.visibility = VISIBLE
+                        copyLabel.visibility = GONE
+                    } else {
+                        copyThumb.setImageBitmap(null); copyThumb.tag = null
+                        copyThumb.visibility = GONE
+                        copyLabel.text = context.getString(R.string.keyboard_copied_image)
+                        copyLabel.visibility = VISIBLE
+                    }
+                    copyPill.contentDescription = context.getString(R.string.keyboard_copied_image)
+                    postDelayed(copyExpired, (live.copiedAt + LiveClipRules.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+                }
+                fresh != null -> {
+                    val label = JustCopied.label(fresh.text)
+                    copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
+                    copyLabel.text = label
+                    copyLabel.visibility = VISIBLE
+                    copyPill.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
+                    postDelayed(copyExpired, (fresh.copiedAt + JustCopied.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+                }
+                else -> {
+                    copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
+                }
+            }
+        } else if (live is LiveClip.Image) {
+            // Thumbnail may finish decoding after the image chip is already shown.
+            val bmp = ime.liveClipThumbnail(live.uri)
+            if (bmp != null && copyThumb.tag != live.uri) {
+                copyThumb.setImageBitmap(bmp); copyThumb.tag = live.uri
+                copyThumb.visibility = VISIBLE
+                copyLabel.visibility = GONE
+            }
+        }
+        copyRow.visibility = if (live != null || fresh != null) VISIBLE else GONE
+    }
+    /** The OTP chip shows [fresh] (or goes), and goes by itself once the copy is 5 minutes old. */
+    private fun showOtp(fresh: FreshOtp?) {
+        if (fresh != otp) {
+            removeCallbacks(otpExpired)
+            otp = fresh
+            if (fresh != null) {
+                otpChip.text = context.getString(R.string.keyboard_otp_chip, fresh.code)
+                postDelayed(otpExpired, (fresh.copiedAt + OtpCode.TTL_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
+            }
+        }
+        otpRow.visibility = if (fresh != null) VISIBLE else GONE
     }
     /** The menu opened: the hint line shows its page's title and goes back a page when tapped. */
     fun menuOpened() { statusText.isClickable = true }
@@ -597,6 +873,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     override fun onDetachedFromWindow() {
         removeCallbacks(copyExpired)
+        removeCallbacks(otpExpired)
         cancelGestures()
         reveal?.cancel(); reveal = null; well.clipBounds = null
         super.onDetachedFromWindow()

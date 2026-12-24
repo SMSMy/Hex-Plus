@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
+import ly.anoma.hex.keyboard.ArabicLayoutStyle
 import ly.anoma.hex.keyboard.CustomHeight
 import ly.anoma.hex.keyboard.HardwareShortcut
 import ly.anoma.hex.keyboard.HeldDeleteWords
@@ -14,6 +15,7 @@ import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.HoldSpace
+import ly.anoma.hex.keyboard.SpaceSlide
 import ly.anoma.hex.speech.Spoken
 
 internal class TypingPreferences(private val prefs: SharedPreferences) {
@@ -119,6 +121,25 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var arabicLayout: Boolean
         get() = prefs.getBoolean(ARABIC_LAYOUT, false)
         set(value) { prefs.edit().putBoolean(ARABIC_LAYOUT, value).apply() }
+    /** Settings › Keyboard › Arabic keyboard layout: selects the Arabic key rows (5 ready-made Keyboard Pro layouts).
+     * Kept while the lab is off. */
+    var arabicStyle: ArabicLayoutStyle
+        get() = ArabicLayoutStyle.of(prefs.getString(ARABIC_STYLE, null))
+        set(value) { prefs.edit().putString(ARABIC_STYLE, value.key).apply() }
+    /** Settings › Keyboard › Arabic diacritics key: shows the visible ◌َ / ◌ُ key at the end of row 3. On by default. */
+    var arabicHarakatKey: Boolean
+        get() = prefs.getBoolean(ARABIC_HARAKAT_KEY, true)
+        set(value) { prefs.edit().putBoolean(ARABIC_HARAKAT_KEY, value).apply() }
+    /** Settings › Keyboard › Arabic key hints: shows digits, hamzas, symbols and punctuation hints on Arabic keys
+     * (and enables hold-and-lift variants on those keys). On by default. */
+    var arabicKeyHints: Boolean
+        get() = prefs.getBoolean(ARABIC_KEY_HINTS, true)
+        set(value) { prefs.edit().putBoolean(ARABIC_KEY_HINTS, value).apply() }
+    /** Settings › Keyboard › Latin digits on Arabic keyboard: 1234567890 instead of ١٢٣٤٥٦٧٨٩٠ (digits and percent only).
+     * Off by default (Eastern Arabic digits). */
+    var arabicLatinDigits: Boolean
+        get() = prefs.getBoolean(ARABIC_LATIN_DIGITS, false)
+        set(value) { prefs.edit().putBoolean(ARABIC_LATIN_DIGITS, value).apply() }
     /** Labs › Keyboard › Korean layout: 한국어's 두벌식 keys join Keyboard › Keyboard layout, their jamo composed into
      * syllables as typed, with no typing model. Off by default; the chosen layout is kept while it is off. */
     var koreanLayout: Boolean
@@ -207,16 +228,37 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var shiftedWords: Boolean
         get() = prefs.getBoolean(SHIFTED_WORDS, false)
         set(value) { prefs.edit().putBoolean(SHIFTED_WORDS, value).apply() }
-    /** Labs › Keyboard › Clipboard history: the last texts copied, kept on this phone and offered in the Hex menu
-     * ([ly.anoma.hex.keyboard.ClipboardHistory]). Off by default; off, the clipboard is never read for it. */
+    /** Labs › Keyboard › Clipboard history: the last texts/images copied, kept on this phone and offered in the
+     * Clipboard manager. On by default in Hex AR. */
     var clipboardHistory: Boolean
-        get() = prefs.getBoolean(CLIPBOARD_HISTORY, false)
+        get() = prefs.getBoolean(CLIPBOARD_HISTORY, true)
         set(value) { prefs.edit().putBoolean(CLIPBOARD_HISTORY, value).apply() }
-    /** Labs › Keyboard › Offer what I just copied: with Clipboard history and Keyboard tools on, the text copied in the
-     * last 2 minutes shows once as a chip in the tools' place ([ly.anoma.hex.keyboard.JustCopied], #3188). Off by default. */
+    /** Clipboard retention policy: Permanent (until deleted, Samsung-style) or Temporary (1h SwiftKey/Gboard, 24h, 7d). */
+    var clipboardRetention: ly.anoma.hex.keyboard.ClipboardRetention
+        get() = ly.anoma.hex.keyboard.ClipboardRetention.of(prefs.getString(CLIPBOARD_RETENTION, null))
+        set(value) { prefs.edit().putString(CLIPBOARD_RETENTION, value.key).apply() }
+    /** Keep copied images locally in Clipboard history and offer them above the keyboard. On by default. */
+    var clipboardImages: Boolean
+        get() = prefs.getBoolean(CLIPBOARD_IMAGES, true)
+        set(value) { prefs.edit().putBoolean(CLIPBOARD_IMAGES, value).apply() }
+    /** Predictive text / word suggestions strip for Arabic and English. On by default. */
+    var predictiveText: Boolean
+        get() = prefs.getBoolean(PREDICTIVE_TEXT, true)
+        set(value) { prefs.edit().putBoolean(PREDICTIVE_TEXT, value).apply() }
+    /** Learn Arabic words and word pairs locally on this phone (excluded from backups). On by default. */
+    var arabicLearnWords: Boolean
+        get() = prefs.getBoolean(ARABIC_LEARN_WORDS, true)
+        set(value) { prefs.edit().putBoolean(ARABIC_LEARN_WORDS, value).apply() }
+    /** Labs › Keyboard › Offer what I just copied: the text or image copied in the last 2 minutes shows once as a
+     * pill directly above the keyboard (without needing Clipboard history or Keyboard tools). On by default. */
     var offerCopied: Boolean
-        get() = prefs.getBoolean(OFFER_COPIED, false)
+        get() = prefs.getBoolean(OFFER_COPIED, true)
         set(value) { prefs.edit().putBoolean(OFFER_COPIED, value).apply() }
+    /** Labs › Keyboard › Verification codes from clipboard: offers a fresh 4–8 digit OTP copied in the last 5 minutes
+     * as a chip in the strip when Clipboard history is on. On by default. */
+    var otpFromClipboard: Boolean
+        get() = prefs.getBoolean(OTP_FROM_CLIPBOARD, true)
+        set(value) { prefs.edit().putBoolean(OTP_FROM_CLIPBOARD, value).apply() }
     /** Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard icons beside the Hex key while the strip is idle
      * ([ly.anoma.hex.keyboard.ClipboardKeys], #4353). Off by default. */
     var clipboardKeys: Boolean
@@ -236,8 +278,16 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
      * cursor, and a press that types its space, are unchanged. Change language until another is chosen, which is the
      * lab off; the older Hold space to move the cursor switch (on: Move the cursor) stands while none was. */
     var holdSpace: HoldSpace
-        get() = HoldSpace.of(prefs.getString(HOLD_SPACE, null), legacyHoldSpaceCursor)
+        get() = HoldSpace.of(prefs.getString(HOLD_SPACE, null), legacyHoldSpaceCursor, defaultCursor = true)
         set(value) { prefs.edit().putString(HOLD_SPACE, value.key).apply() }
+    /** Settings › Keyboard › Space bar slide: switches language by default in Hex AR; cursor slide is optional. */
+    var spaceSlide: SpaceSlide
+        get() = SpaceSlide.of(prefs.getString(SPACE_SLIDE, null))
+        set(value) { prefs.edit().putString(SPACE_SLIDE, value.key).apply() }
+    /** Settings › Keyboard › Globe key in place of emoji: tap switches language, hold opens emoji. On by default. */
+    var globeKey: Boolean
+        get() = prefs.getBoolean(GLOBE_KEY, true)
+        set(value) { prefs.edit().putBoolean(GLOBE_KEY, value).apply() }
     /** Labs › Keyboard › Volume in the Hex menu: a Volume row that opens Android's own volume panel (#2868).
      * Off by default. */
     var volumeInMenu: Boolean
@@ -395,6 +445,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val COMPACT_GERMAN = "compactGerman"
         const val HUNGARIAN_QWERTY = "hungarianQwerty"
         const val ARABIC_LAYOUT = "arabicLayout"
+        const val ARABIC_STYLE = "arabicStyle"
+        const val ARABIC_HARAKAT_KEY = "arabicHarakatKey"
+        const val ARABIC_KEY_HINTS = "arabicKeyHints"
+        const val ARABIC_LATIN_DIGITS = "arabicLatinDigits"
         const val KOREAN_LAYOUT = "koreanLayout"
         const val LEARN_WORDS = "learnWords"
         const val ADAPTIVE_TOUCH = "adaptiveTouch"
@@ -409,7 +463,12 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val IMPORTED_WORDS_COUNT = "importedWordsCount"
         const val PASSWORD_MANAGER_SUGGESTIONS = "passwordManagerSuggestions"
         const val CLIPBOARD_HISTORY = "clipboardHistory"
+        const val CLIPBOARD_RETENTION = "clipboardRetention"
+        const val CLIPBOARD_IMAGES = "clipboardImages"
+        const val PREDICTIVE_TEXT = "predictiveText"
+        const val ARABIC_LEARN_WORDS = "arabicLearnWords"
         const val OFFER_COPIED = "offerCopied"
+        const val OTP_FROM_CLIPBOARD = "otpFromClipboard"
         const val CLIPBOARD_KEYS = "clipboardKeys"
         const val VOICE_ONLY = "voiceOnly"
         const val VOICE_BAR_FROM_MENU = "voiceBarFromMenu"
@@ -421,6 +480,8 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val HOLD_DELAY_CUSTOM = "holdDelayCustom"
         const val HEX_KEY_LEFT = "hexKeyLeft"
         const val HOLD_SPACE = "holdSpace"
+        const val SPACE_SLIDE = "spaceSlide"
+        const val GLOBE_KEY = "globeKey"
         const val VOLUME_IN_MENU = "volumeInMenu"
         const val RECENT_LANGUAGES_FIRST = "recentLanguagesFirst"
         const val KEY_CLICK_VOLUME = "keyClickVolume"

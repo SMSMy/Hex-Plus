@@ -1,264 +1,123 @@
-# Hex
+<div align="center">
 
-<a href="https://opencode.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://opencode.ai/brand/badges/opencode-built-with-g-dark-20.svg"><img alt="Built with OpenCode" src="https://opencode.ai/brand/badges/opencode-built-with-g-light-20.svg" height="20" /></picture></a>
+# Hex+
 
-Hex is local voice dictation for Mac, Windows and Linux. Hold a key, speak, and
-it pastes.
+**لوحة مفاتيح عربية/إنجليزية وإملاء صوتي محلي لأندرويد — بلا سحابة، بلا تتبّع، وبتحديث مباشر داخل التطبيق.**
 
-## How it works
+[![Android](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Release](https://img.shields.io/github/v/release/SMSMy/Hex-Plus?display_name=tag&color=10b981)](https://github.com/SMSMy/Hex-Plus/releases/latest)
+[![License](https://img.shields.io/badge/License-Upstream%20anomalyco%2Fhex-blue)](https://github.com/anomalyco/hex)
+[![Languages](https://img.shields.io/badge/Languages-العربية%20%7C%20English-0a8f63)]()
 
-- hold the shortcut, speak, then let go
-- Hex transcribes on your device and pastes into whatever app you're in
-- the first run downloads a speech model; after that nothing leaves your machine
-- experimental features live in Labs, at the bottom of the sidebar
+[⬇️ تحميل أحدث إصدار (APK)](https://github.com/SMSMy/Hex-Plus/releases/latest) · [النسخة الإنجليزية ↓](#english)
 
-## What it does
+</div>
 
-- hold the shortcut to dictate, or set Shortcut mode to Tap to start and stop
-  with a press
-- the text lands at the cursor in whatever app you're in
-- Option-Shift-V pastes the last dictation again (Ctrl-Alt-V on Windows and Linux)
-- History keeps your dictations, searchable, for 7 days by default
-- Output runs every dictation through steps you choose (word replacements,
-  built-in cleanups, your own scripts, an optional OpenCode rewrite), with
-  different steps per app or website
-- Vocabulary is one list of names Hex should know; Whisper and Qwen3-ASR read
-  it while transcribing, Parakeet models read it with Labs › Vocabulary help
-  on, and the OpenCode rewrite uses it
-- Annotate records the screen while you draw and talk, on macOS, Linux and
-  Windows (GNOME Wayland needs Labs › Annotate on GNOME)
-- Turn on Labs › Screenshots on macOS to save and copy a still image.
-  In stable builds, press ⌘⇧4 and drag to select an area, or press Space
-  and click a window. If macOS uses that shortcut, choose another in the Lab.
-  In macOS dev builds, **Open capture toolbar** defaults to ⌃⌥⌘1.
-  To skip the toolbar, press ⌃⌥⌘2 and drag to **Capture area**, ⌃⌥⌘4
-  and click to **Capture window**, or ⌃⌥⌘5 to **Capture full screen**
-  on the display under the pointer. **Copy text** (⌃⌥⌘3) also skips the
-  toolbar and shows only **OCR** beside the pointer. Press Escape to cancel
-  a selection. Hex keeps your saved shortcuts.
+---
 
-  To use Apple's keys instead, go to **Capture → Screenshots → Shortcuts**
-  and choose **Set up…** beside **Use macOS screenshot shortcuts**.
-  Confirm to use ⇧⌘3 for full screen, ⇧⌘4 for area and ⇧⌘5 for the toolbar.
-  The matching macOS shortcuts stay off when Hex quits. Choose **Restore…**
-  in the same row to bring back your previous macOS and Hex bindings.
-  Hex keeps any shortcuts you changed after setup.
+## ✨ ماذا يقدّم Hex+؟
 
-  Click the thumbnail to edit. To hide
-  details, select **Redact** and drag over them, then use **Copy**,
-  **Send to…**, or **Save as…** (⌘S or the canvas context menu; stills no
-  longer show a **Save** button in the toolbar). Still tools also have
-  single-key shortcuts: **P** Pen, **A** Arrow, **B** Box, **T** Text,
-  **R** Redact, and **C** Crop. **Annotate** on a card or history entry
-  opens markup and never starts recording; choose **Narrate** in the editor
-  when you want a live narrated Annotate capture of the canvas. The
-  original file and the initial clipboard copy still contain the details
-  you redact.
-  In macOS dev builds, the Lab brings screenshots and Annotate together
-  under **Capture** in the sidebar. **History** lists both. Use the
-  **Screenshots** and **Annotate** tabs to configure each separately.
-  Under **Screenshots → After capture**, choose **Save file**, **Copy
-  file**, **Show quick access**, and **Open automatically** (**None**,
-  **Markup**, or **Pin**); at least one action must stay on. Saving,
-  copying and showing quick access are on by default, and **Open
-  automatically** is off. **Copy file** puts the image (and its saved file)
-  on the clipboard; with **Save file** off, Hex keeps a private temporary
-  file alive while the clipboard references it. **Copy only** skips the
-  saved file, quick-access card and history, copying just the image bytes.
-  Choose lossless PNG or set the quality for JPEG. Both default to native
-  pixels. **Scale Retina to 1x** under Image saves one pixel per point
-  without changing recording resolution. For window shots, choose a
-  wallpaper or transparent background, padding and shadow. Use PNG to keep
-  transparency.
-  Area and full-display shots freeze the screens before the picker opens,
-  so you can select a tooltip or an open menu. Window shots capture just
-  the selected window when you click. In dev builds, turn off **Freeze
-  screen** to capture the live display at selection time instead.
-  Shots are instant unless you click the timer in the picker. It counts
-  down after selection, then captures the live screen. Press Escape to
-  cancel. Under **Capture → Screenshots**, set **Timer delay** to 2s
-  (default), 3s, 5s, or 10s. **Off** hides the timer button.
-  In dev builds, **Toolbar position** puts the capture toolbar at **Top**
-  (default), **Bottom**, **Center**, or **None** (**None** hides it while
-  dragging an area or picking a window still works). **Show cursor
-  coordinates and selection size** adds display-local coordinates in
-  points and drag dimensions to the picker, and **Hide desktop icons**
-  leaves Finder desktop icons out of still area and display captures
-  (window captures and recordings are unchanged; your live desktop is
-  untouched). Both are off by default. On stable, Unified capture and
-  Auto-close screenshot cards remain separate Labs.
-- In macOS dev builds, quick-access cards stack from **Quick access
-  corner** (**Bottom left** by default, or another corner) and show
-  **Copy**, **Delete…**, **Dismiss**, **Annotate** (or **Open video
-  editor** for movies), and **Pin to screen** for stills when hovered or
-  focused. **Dismiss** hides the card and preserves saved exports and history.
-  A temporary file can expire once the clipboard and other views release it.
-  **Delete…** asks before moving the card's file to the Trash, keeping any
-  private history copy; **Pin to screen** opens a movable, resizable,
-  always-on-top still (movies cannot be pinned).
-- In macOS dev builds, **Keep screenshot history** is off by default. When
-  on, Hex keeps private local copies and previews of still screenshots, for
-  **7 days** by default (**Keep for** 1, 3, 7, or 30 days). Hex removes
-  the oldest items first when history exceeds 500 screenshots or 512 MiB. Saved exports
-  are separate and are never deleted when history expires or is cleared.
-  History covers stills only, not text recognition, recordings, or narrated
-  Annotate captures. **Show screenshot history** (⌃⌥⌘6 by default)
-  opens a floating panel with the newest screenshot selected:
-  arrow keys navigate, Return opens markup, Esc or ⌘W closes, and **Copy**,
-  **Annotate**, and the **More** menu offer **Pin to screen**, **Save
-  as…**, and **Remove from history…**. Shortening retention asks before
-  removing older items; turning history off stops collecting and offers to
-  clear private history without touching saved files.
-- On macOS, Labs › Screen recording (off by default) records the screen with
-  its own **Record screen** shortcut (⌃⌥⌘7 in dev builds, ⇧⌘5 in stable)
-  and settings, independent of
-  Screenshots and Annotate. Upgrades where recording was already available
-  under Screenshots keep it on with the saved shortcut and preferences;
-  otherwise it starts off. In dev builds, **After recording** offers **Save
-  file** and **Show quick access** by default, plus **Copy file** (copies the
-  movie file) and **Open video editor**; at least one must stay on.
-  Choose a microphone and whether to record computer audio in the Lab,
-  even with the toolbar hidden. Recording settings also cover **Scale Retina
-  to 1x**, **Max resolution**, **Frame rate** (30 or 60 fps), **Codec**,
-  and **Quality**. In dev builds the **Quick access corner** is shared
-  with screenshots. **Send to…** reuses a matching saved movie or exports
-  one to the configured folder so the link works after the editor closes.
-  If saving or combining audio and video fails, Hex keeps the private
-  recording bundle for recovery. It checks for bundles older than 24 hours
-  at startup and hourly while any remain.
-- On Windows and Linux, turn on Labs › Screen recording (off by default) to
-  record independently of Annotate and Screenshots. Use **Start recording**
-  and **Stop recording** on the Lab card, or assign a shortcut in the Lab;
-  the shortcut starts unbound. On Windows, and on Linux under X11, Hex
-  records the display under the pointer; on Wayland it goes through the
-  desktop's ScreenCast portal to choose a screen. Hex saves the recording as
-  an MP4 in **Saves to** (default `<Pictures>/Hex`). **Microphone** offers
-  **None** or **Same as dictation**; with a microphone, Hex adds the audio
-  to the MP4 as AAC when it can and otherwise saves a matching `.wav`
-  file beside the MP4. In dev builds, **Copy file** copies the saved MP4 to
-  the clipboard after saving; saving is required. Windows and Linux have no
-  quick-access cards, video editor, encoding settings, or computer audio.
-  If saving or adding audio fails, Hex keeps the private recording bundle
-  for recovery; bundles older than 24 hours are removed at startup and
-  hourly while any remain.
-- To copy text in a macOS dev build, press ⌃⌥⌘3 or choose **Text** in
-  the picker, then drag across the text. Apple Vision recognizes it on
-  your Mac without a separate installation. Hex copies the text without
-  saving an image or adding it to History. An empty or failed recognition
-  leaves the clipboard unchanged; if you copy something else while Hex is
-  reading, it preserves the newer clipboard and keeps the recognized text
-  for 30 seconds. Press the Copy Text shortcut again during that time to
-  copy the recognized text.
-- an authenticated local API and the [TypeScript SDK](sdk/typescript/README.md)
-  transcribe with the same model, for your own tools
-- Meetings records a call and writes the transcript on macOS, Windows and Linux (off by default)
+Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/hex](https://github.com/anomalyco/hex)، تركّز على **العربية والإنجليزية فقط** وتعمل محليًا بالكامل في الإملاء والنص التنبؤي، مع دعم اختياري لـ 9 مزوّدين للذكاء الاصطناعي عندما تختار أنت تفعيلها بمفتاحك الخاص.
 
-Output and History:
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.png" width="240" alt="الرئيسية Hex+"/><br/><sub><b>الرئيسية</b></sub></td>
+    <td align="center"><img src="docs/screenshots/arabic-layouts.png" width="240" alt="تخطيطات الكيبورد العربي"/><br/><sub><b>5 تخطيطات عربية بمعاينة حيّة</b></sub></td>
+    <td align="center"><img src="docs/screenshots/arabic-keyboard.png" width="240" alt="الكيبورد العربي والنص التنبؤي"/><br/><sub><b>الكيبورد العربي + النص التنبؤي</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/keyboard-settings.png" width="240" alt="إعدادات لوحة المفاتيح"/><br/><sub><b>إعدادات الكيبورد</b></sub></td>
+    <td align="center"><img src="docs/screenshots/clipboard-settings.png" width="240" alt="إعدادات الحافظة"/><br/><sub><b>الحافظة وأوضاع الاحتفاظ</b></sub></td>
+    <td align="center"><img src="docs/screenshots/labs-hub.png" width="240" alt="قائمة المختبرات المنظمة"/><br/><sub><b>المختبرات المنظّمة</b></sub></td>
+  </tr>
+</table>
 
-<img src="docs/images/output.png" width="600" alt="Hex output: the steps every dictation runs, a Try box, and different steps per app">
+---
 
-<img src="docs/images/history.png" width="600" alt="Hex history: past dictations, a search field, and one entry's raw transcript, app, processing and model">
+## الميزات الرئيسية
 
-## Speech models
+### ⌨️ لوحة مفاتيح عربية وإنجليزية متكاملة
+- **5 تخطيطات عربية جاهزة** بمعاينات مصغّرة حيّة داخل الإعدادات وتطبيق فوري: `العربي (الافتراضي)` 11/11/10، `آيفون` 11/11/9، `مايكروسوفت` 12/11/9، `الكمبيوتر` 12/11/9، و`العربية 2 (PC)` 10/10/9 — وكلّها ** بدون زر Shift** غير المستخدم في العربية.
+- **مفتاح تشكيل ظاهر** (`◌َ` بتلميح `◌ُ`، والضغط المطوّل يفتح جميع الحركات) قابل للإظهار والإخفاء.
+- **تلميحات ذكية مدفوعة بالحرف** للهمزات (`أ إ آ ؤ ئ لا`) والأرقام والرموز وعلامات الترقيم، مع خيار **أرقام لاتينية (123)** في العربية و**ترقيم ذكي** (`؟ ، ؛` و`٪`/`%`).
+- **إيماءات مدروسة:** سحب المسافة أفقيًا لتبديل العربية/الإنجليزية، الضغط المطوّل + السحب لتحريك المؤشر، وزر **🌐** بنقرة للتبديل وضغط مطوّل للإيموجي.
+- **زر «جرّب الكيبورد» العائم** داخل صفحات إعدادات الكيبورد لتجربة أي تعديل فورًا دون مغادرة التطبيق.
 
-Hex downloads one model the first time it runs and transcribes with it on your
-machine from then on. On an English system that's Parakeet Unified English: it
-writes while you talk, so the text is ready when you let go. Other languages
-start with the model recommended for them. That model also serves meetings and
-`hex transcribe`.
+### 🔮 النص التنبؤي العربي (محلي بالكامل) + استيراد الكلمات
+- **قاموس عربي مدمج (43,987 كلمة)** بترددات + **200 عبارة شائعة** (بتعزيز توالي كلمتين وكلمة، مثل: `إن شاء` ← `الله`، `السلام` ← `عليكم`) + **5 ملفات لهجات** (خليجية، مصرية، عراقية، شامية، ومشتركة).
+- **تعلّم محلي** للكلمات وأزواج الكلمات (`noBackupFilesDir/ar-learned.json`) مع خيار مسح ما تعلّمه.
+- **استيراد الكلمات** من **Gboard** (`dictionary.txt` / ZIP)، **SwiftKey** (`sync_words.json` / ZIP)، وملفات النصوص العادية — بالعربية والإنجليزية.
+- **مفتاح تفعيل/إيقاف «النص التنبؤي»** في الإعدادات ← لوحة المفاتيح للتحكم بالنص التنبؤي للعربية والإنجليزية معًا.
 
-Settings' picker offers more, among others:
+### 📋 الحافظة الكاملة (نصوص وصور)
+- **شريحة المنسوخ الفورية** أعلى الكيبورد: تعرض أحدث نص منسوخ (`[ 5344 📋 ]`) أو **صورة مصغّرة** للصور المنسوخة خلال دقيقتين دون حاجة لفتح لوحة الحافظة.
+- **زر حافظة 📋 بنقرة واحدة** في شريط الكيبورد فضلًا عن قائمة Hex.
+- **إدراج الصور** عبر `InputConnectionCompat.commitContent` باستخدام تخزين محلي آمن عبر `FileProvider` (مع تنبيه واضح في الحقول النصية فقط).
+- **أوضاع احتفاظ مرنة** (الإعدادات ← لوحة المفاتيح ← الحافظة):
+  - **دائم (مثل سامسونج):** يبقي العناصر حتى تحذفها يدويًا.
+  - **مؤقت · ساعة واحدة (مثل SwiftKey / Gboard)**، أو **يوم واحد**، أو **أسبوع واحد**.
+- **رموز التحقق (OTP)** من الحافظة لمدة 5 دقائق (بدون صلاحيات `READ_SMS`)، مع احترام كامل لـ `EXTRA_IS_SENSITIVE` وحقول كلمات المرور.
 
-- Parakeet v3: 25 European languages, and it hears which one you speak
-- Cohere Transcribe 2: the fewest wrong words, in 14 languages, with auto-detect and word timing
-- Whisper large-v3-turbo: almost any language, and it reads your vocabulary
-- Qwen3-ASR 0.6B: Chinese and 29 more, and it reads your vocabulary
-- Nemotron 3.5 ASR: writes while you talk, in 27 languages
-- Granite Speech 5.0: IBM's model, seven languages, with punctuation
-- one-language models: ivrit.ai Whisper for Hebrew, GigaAM v3 for Russian,
-  NB-Whisper for Norwegian, KB-Whisper for Swedish, QwenCleo-ASR for Egyptian
-  Arabic
-- more English models: Parakeet v2 and Underdog Bark 3.0
+### 🎙️ إملاء صوتي محلي (Whisper) + ترجمة
+- إملاء محلي بالكامل عبر **Whisper** من **العربية** و**الإنجليزية** (بدون إرسال صوت للخارج).
+- **ترجمة ما أقوله** (عربي ← إنجليزي) مع اختيار «لصق بالإنجليزية / لصق كما نُطق».
+- **تفريغ تدريجي أثناء التسجيل** وإظهار النص فورًا ثم تحسينه خلفيًا، وفلتر هلوسات مخصّص للعربية والإنجليزية.
 
-Add a GGUF model of your own with "Add model file…" in the picker.
+### 🤖 9 مزوّدين للذكاء الاصطناعي + مساعد الكتابة + مساعد الإعدادات
+- **المزوّدون المدعومون:** `OpenCode Models`، `OpenCode Go`، `Google Gemini` (واجهة أصلية بمفتاح في الترويسة `x-goog-api-key`)، `OpenAI`، `Anthropic Claude` (واجهة أصلية `x-api-key`)، `OpenRouter`، `DeepSeek`، `Groq`، و`مزوّد مخصّص HTTPS فقط`.
+- لكل مزوّد **مفتاح مشفّر مستقل عبر Android Keystore** ونموذج مستقل مع جلب تلقائي للنماذج **وإدخال يدوي لمعرّف النموذج**.
+- **مساعد الكتابة (✨) داخل الكيبورد:** 16 أداة مدمجة (تصحيح، إعادة صياغة، رسمي، ودّي، اختصر، وسّع، ترجم، شكّل، فصحى، عامية، إيموجي، كابشن، رد ذكي، تلخيص، شرح، و«اكتب لي») + تخصيص البرومبتات وحتى 20 أداة مخصّصة + تدقيق تلقائي بعد السكون.
+- **مساعد الإعدادات الذكي داخل الإعدادات:** عدّل **47 إعدادًا آمنًا** بقائمة بيضاء بأمر طبيعي («أظهر علامات الترقيم المخفية تحت الأزرار»، «غيّر التخطيط إلى آيفون»…) مع **معاينة كل التغييرات قبل التطبيق**، وزر **تراجع بنقرة واحدة**، ورفض صريح لأي ميزة غير متوفرة في Hex+.
 
-## Downloads
+### 🔄 تحديث مباشر داخل التطبيق + زر صغير في الكيبورد
+- يتحقق Hex+ من `latest.json` على GitHub عبر HTTPS عند الفتح ومرة يوميًا من الكيبورد (قابل للإيقاف، ولا يعمل في حقول كلمات المرور).
+- **زر «تحديث» صغير في شريط الكيبورد** يظهر عند توفّر إصدار أحدث — النقر عليه ينزّل APK عبر HTTPS، يتحقق من **الحجم وSHA-256**، ويفتح **مثبّت حزم Android الرسمي مباشرة دون مغادرة التطبيق أو فتح المتصفح** (والضغط المطوّل يخفي الزر).
 
-Stable is the current release. Dev is the newest build of `dev` and updates
-itself from the dev channel. The [changelog](https://anoma.ly/hex/changelog)
-says what each release changed.
+---
 
-| Platform | Stable | Dev |
-| --- | --- | --- |
-| macOS (Apple silicon) | [DMG](https://anoma.ly/hex/download/macos-arm64-dmg) | [DMG](https://anoma.ly/hex/download/dev/macos-arm64-dmg) |
-| Windows x64 | [Installer](https://anoma.ly/hex/download/windows-x64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-x64-setup) |
-| Windows ARM64 | [Installer](https://anoma.ly/hex/download/windows-arm64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-arm64-setup) |
-| Linux x86_64 | [Executable](https://anoma.ly/hex/download/linux-x64) | [Executable](https://anoma.ly/hex/download/dev/linux-x64) |
-| Linux x86_64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-x64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-x64-deb) |
-| Linux x86_64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-x64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-x64-rpm) |
-| Linux ARM64 | [Executable](https://anoma.ly/hex/download/linux-arm64) | [Executable](https://anoma.ly/hex/download/dev/linux-arm64) |
-| Linux ARM64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-arm64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-arm64-deb) |
-| Linux ARM64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-arm64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-arm64-rpm) |
+## الخصوصية والأذونات
 
-Or install with:
+- **العربية والإنجليزية فقط** في الواجهة والكيبورد والإملاء.
+- **لا تُرسل أي بيانات للذكاء الاصطناعي** إلا إذا أضفت مفتاحك الخاص وفعّلت الميزة واخترت النموذج، ولا يُرسل الصوت أبدًا.
+- **حقول كلمات المرور** والحقول الممنوعة من التعلّم (`noLearning`) والمقتطفات الموسومة بـ `EXTRA_IS_SENSITIVE` محمية بالكامل.
+- **الأذونات في `AndroidManifest.xml`:**
+  - `RECORD_AUDIO` (الإملاء عند الضغط على Hex)، `INTERNET` + `ACCESS_NETWORK_STATE` (نموذج الكلام + المزوّدين المختارين + فحص التحديث)، `VIBRATE` + `MODIFY_AUDIO_SETTINGS`، و`REQUEST_INSTALL_PACKAGES` (لتثبيت التحديثات بنقرة من داخل التطبيق عبر مثبّت Android الرسمي بعد تحقق التوقيع).
+- `allowBackup="false"` و`usesCleartextTraffic="false"` و`data_extraction_rules.xml` يستبعد كل الملفات من النسخ السحابي والنقل.
 
-- Homebrew: `brew install --cask anomalyco/tap/hex`
-- AUR: `yay -S hex-bin`
-- install script (Linux): `curl -fsSL https://anoma.ly/hex/install-linux.sh | sh`
-- Nix (Linux): `nix profile add github:anomalyco/hex`
+---
 
-## Command line
+## التثبيت والبناء
 
-`hex transcribe meeting.m4a` prints a recording's transcript, whether or not
-the app is running. It reads WAV, AIFF, CAF, FLAC, MP3, AAC, Ogg, WebM, MKV, and
-MP4/M4A/MOV, including a video's soundtrack. The same `hex` controls the
-running app (`hex status`, `hex dictation`, `hex settings`); see
-[`docs/cli.md`](docs/cli.md).
+1. حمّل أحدث ملف `Hex-Plus-<version>-plus.apk` من [صفحة الإصدارات](https://github.com/SMSMy/Hex-Plus/releases/latest).
+2. ثبّته على أندرويد 12+ (API 31+) وفعّله من **الإعدادات ← لوحة المفاتيح ← Hex+**.
 
-On macOS the CLI is inside the app. Homebrew links it for you; otherwise link
-it somewhere on your `PATH` that you own:
-
-```sh
-ln -s /Applications/Hex.app/Contents/MacOS/hex ~/.local/bin/hex
+### البناء من المصدر (Windows)
+```powershell
+.\build-hex-ar.ps1
+```
+يتطلب JDK 21، Android SDK (API 36 + NDK 27.2)، وGNU `patch` من Git for Windows. لنشر إصدار جديد وتحديث `latest.json`:
+```powershell
+.\publish-hex-ar-release.ps1
 ```
 
-Linux and Windows installs put `hex` on your `PATH`.
+---
 
-## MCP server
+<a id="english"></a>
 
-Hex includes a built-in local Model Context Protocol (MCP) server. `hex mcp`
-speaks MCP over stdio and serves the meetings Hex recorded on this machine,
-read-only. It runs against Hex's local data without launching the app, needs no
-API key, and sends no audio or text anywhere. Its tools are:
+## English Summary
 
-- `list_meetings`: recorded meetings, newest first
-- `search_transcripts`: stemmed, fuzzy, BM25-ranked search over transcripts and notes
-- `get_transcript`: a meeting as You/Them turns, optionally one time range or speaker
-- `get_meeting_notes`: the stored title and summary, when there is one
-- `get_chapters`: the topics a meeting moved through, when it has chapters
+**Hex+** is an Arabic & English-only Android fork of [anomalyco/hex](https://github.com/anomalyco/hex) featuring:
 
-Each meeting is also a `hex-meeting://<meeting_id>` resource holding its
-metadata, notes, and transcript as Markdown. Point an MCP client at it:
+- **Arabic & English Keyboard:** 5 ready-made Arabic layouts with live mini previews, no unused Shift key, visible Harakat key, character-driven Arabic hints, smart punctuation, Latin-digit option, and a floating live *Try keyboard* bar.
+- **Offline Arabic Predictive Text:** 43,987-word frequency dictionary, 200 common phrases (1- and 2-word continuations), 5 dialect lists, local bigram learning, Gboard / SwiftKey / plain-text import, and a global *Predictive text* toggle.
+- **Full Clipboard Manager (Text + Images):** Instant top-strip copied pill with image thumbnail, 1-tap `📋` strip button, local `FileProvider` `commitContent` image pasting, OTP chips, and Samsung-style permanent vs SwiftKey/Gboard 1h / 24h / 7d retention modes.
+- **On-Device Dictation & Translation:** Local Whisper Arabic/English dictation + Arabic→English translation + hallucination filtering.
+- **9 AI Providers + Writing & Settings Assistants:** OpenCode Models, OpenCode Go, Google Gemini, OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, and HTTPS Custom — each with its own encrypted Keystore API key and model, plus the natural-language **AI Settings Assistant** (47 whitelisted settings, preview-before-apply, 1-tap Undo).
+- **Direct In-App Updater & Keyboard Update Pill:** Downloads SHA-256-verified releases over HTTPS from GitHub Releases and launches Android's native package installer directly, with a compact update pill in the keyboard strip and a distinct embedded Hex+ icon.
+- **Privacy-first:** No cloud backup, no cleartext traffic, no telemetry, strict AR/EN-only exposure.
 
-```json
-{
-  "mcpServers": {
-    "hex": { "command": "hex", "args": ["mcp"] }
-  }
-}
-```
+---
 
-The tools share their queries with `hex meetings`; see
-[`docs/transcript-cli.md`](docs/transcript-cli.md) and
-[anoma.ly/hex/mcp](https://anoma.ly/hex/mcp).
+## Attribution
 
-More docs are in [`docs/`](docs/README.md).
-
-## Contributing
-
-We don't take pull requests. [Open an issue](https://github.com/anomalyco/hex/issues/new/choose)
-describing the bug or idea, and our agents usually turn it around fast.
-Diagnoses, redacted logs, or diff snippets are welcome in the issue; if your
-analysis shapes the fix, we credit you in the pull request that lands it.
-
-MIT licensed.
+Forked from [anomalyco/hex](https://github.com/anomalyco/hex) (base commit `3eb05cf`). All upstream licences and credits remain under `android/app/src/main/assets/licenses/`.

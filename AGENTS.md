@@ -1,13 +1,13 @@
 <!-- tallow -->
 # Hex Agent Guide
 
-> **Hex AR local fork — Arabic + English only.**
-> This working copy (`C:\Code-backup\Hex-AR`, branch `hex-ar`) is a local fork of `anomalyco/hex` for Android.
+> **Hex+ local fork — Arabic + English only.**
+> This repository (`SMSMy/Hex-Plus`, branch `main`) is a local fork of `anomalyco/hex` for Android.
 > Before editing, building, or merging upstream, read [`HEX_AR_README.md`](HEX_AR_README.md).
 > Invariants: keep **only Arabic and English** exposed (dictation, keyboard layouts, UI); never restore other
-> languages; keep `applicationIdSuffix = ".ar"`, `versionNameSuffix = "-ar"`, the Arabic dictation/translation
+> languages; keep `applicationIdSuffix = ".plus"`, `versionNameSuffix = "-plus"`, the Arabic dictation/translation
 > wiring, `values-ar/` translations, and the Windows build fixes (`patch` in PATH, `llvm-nm.exe`). Build with
-> `.\build-hex-ar.ps1`; translation check: `.\check-hex-ar-translations.ps1`.
+> `.\build-hex-ar.ps1`; translation check: `.\check-hex-ar-translations.ps1`; release publish: `.\publish-hex-ar-release.ps1`.
 
 ## Workflow
 

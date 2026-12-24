@@ -26,10 +26,10 @@ class ArabicLayoutTest {
             kind = kind, numberRow = numberRow)
 
     @Test fun arabicIsALabLayoutThatTypesAsTapped() {
-        // Off the lab the layout is not offered at all; on, it sits after the others.
-        assertFalse(Spoken.Arabic in Spoken.available())
-        assertEquals(Spoken.entries - Spoken.Korean, Spoken.available(arabicLayout = true))
-        assertEquals(Spoken.Arabic, Spoken.available(arabicLayout = true).last())
+        // Hex AR exposes only English and Arabic layouts directly without a Labs switch.
+        assertEquals(listOf(Spoken.English, Spoken.Arabic), Spoken.available())
+        assertEquals(listOf(Spoken.English, Spoken.Arabic), Spoken.available(arabicLayout = true))
+        assertEquals(Spoken.Arabic, Spoken.available().last())
         assertEquals(Spoken.Arabic, Spoken.matching("ar"))
         // No typing model: the keys are only the keys, as Русский's are, so no English word reaches the strip.
         assertFalse(Spoken.Arabic.hasModel)

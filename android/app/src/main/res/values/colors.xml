@@ -11,4 +11,5 @@
     <color name="emoji_pressed">#33191C20</color>
     <color name="pressed">#B7BDC6</color>
     <color name="launcher_background">#191C20</color>
+    <color name="toggle_on">#1F8B4D</color>
 </resources>

@@ -2,6 +2,7 @@ package ly.anoma.hex.keyboard
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import ly.anoma.hex.R
 import ly.anoma.hex.speech.Spoken
 
 /** The enter key: the editor's own label, else one of the standard actions, else plain return. */
@@ -55,29 +56,54 @@ internal data class KeyboardPage(
     val compactGerman: Boolean = false,
     /** Labs › Keyboard › Hungarian QWERTY layout: Hungarian's letters on QWERTY instead of QWERTZ, the same holds. */
     val hungarianQwerty: Boolean = false,
+    /** Settings › Keyboard › Arabic keyboard layout: 5 ready-made Arabic layouts (Keyboard Pro inspired). */
+    val arabicStyle: ArabicLayoutStyle = ArabicLayoutStyle.Iphone,
+    /** Settings › Keyboard › Arabic diacritics key: appends the visible ◌َ / ◌ُ key at the end of row 3. */
+    val arabicHarakatKey: Boolean = false,
+    /** Settings › Keyboard › Latin digits on Arabic keyboard: 1234567890 instead of ١٢٣٤٥٦٧٨٩٠ (digits and percent only). */
+    val arabicLatinDigits: Boolean = false,
 ) {
     /** Which letters the keys draw and hold: [KeyboardLetters.COMPACT_GERMAN] for German with Compact German layout
      * on, [KeyboardLetters.HUNGARIAN_QWERTY] for Hungarian with Hungarian QWERTY layout on, else the layout's own code. */
     val letterLayout: String get() = when {
         compactGerman && language.layoutCode == "de" -> KeyboardLetters.COMPACT_GERMAN
         hungarianQwerty && language.layoutCode == "hu" -> KeyboardLetters.HUNGARIAN_QWERTY
+        language.layoutCode == "ar" -> when (arabicStyle) {
+            ArabicLayoutStyle.Default -> KeyboardLetters.ARABIC_DEFAULT
+            ArabicLayoutStyle.Iphone -> "ar"
+            ArabicLayoutStyle.Microsoft -> KeyboardLetters.ARABIC_MICROSOFT
+            ArabicLayoutStyle.Pc -> KeyboardLetters.ARABIC_PC
+            ArabicLayoutStyle.Arabic2 -> KeyboardLetters.ARABIC_2
+        }
         else -> language.layoutCode
     }
 
     val lines: List<String> get() = when {
-        !symbols -> KeyboardLetters.rows(letterLayout)
+        !symbols -> {
+            val base = KeyboardLetters.rows(letterLayout)
+            if (arabic && arabicHarakatKey) listOf(base[0], base[1], base[2] + KeyboardLetters.ARABIC_HARAKAT)
+            else base
+        }
         swiftKey && more -> KeyboardLetters.swiftKeySymbols(currency)
-        swiftKey -> KeyboardLetters.swiftKeyNumbers(currency)
-        more -> KeyboardLetters.symbols(currency)
+        swiftKey -> KeyboardLetters.swiftKeyNumbers(currency, digitSet, arabic, percentChar)
+        more -> KeyboardLetters.symbols(currency, percentChar)
         else -> KeyboardLetters.numbers(currency, digitSet, arabic)
     }
 
-    /** Whether the layout is Arabic's (Labs › Keyboard › Arabic layout): its Eastern Arabic digits, ، ؛ ؟ and
-     * its comma key's own mark. */
-    val arabic: Boolean get() = letterLayout == "ar"
+    /** Whether the layout is Arabic's: its ، ؛ ؟ and its comma key's own mark. */
+    val arabic: Boolean get() = KeyboardLetters.isArabic(letterLayout)
 
-    /** The digits the keys type: the layout's own set, Arabic's ١ to ٠ for العربية. */
-    val digitSet: String get() = KeyboardLetters.digits(letterLayout)
+    /** Whether Arabic digits are Eastern Arabic (١ to ٠). False when Latin digits (1 to 0) are picked for Arabic. */
+    val easternArabicDigits: Boolean get() = arabic && !arabicLatinDigits
+
+    /** Whether row 3 has the dedicated Arabic diacritics (harakat) key (◌َ / ◌ُ). */
+    val hasHarakatKey: Boolean get() = !symbols && arabic && lines.getOrNull(2)?.contains(KeyboardLetters.ARABIC_HARAKAT) == true
+
+    /** The digits the keys type: ١ to ٠ for Eastern Arabic Arabic, else 1 to 0. */
+    val digitSet: String get() = if (easternArabicDigits) KeyboardLetters.ARABIC_DIGITS else KeyboardLetters.DIGITS
+
+    /** The percent sign matching [digitSet]: ٪ with Eastern Arabic digits, % with Latin digits. */
+    val percentChar: Char get() = if (easternArabicDigits) KeyboardLetters.ARABIC_PERCENT else '%'
 
     /** SwiftKey's {&= page has no comma, period or emoji key in its bottom row: these four marks sit between space
      * and enter instead. Every other page has none, and keeps its comma and period keys. */
@@ -88,7 +114,7 @@ internal data class KeyboardPage(
      * العربية types its own ، where English types a comma. */
     val commaText: String get() = when {
         !symbols -> if (arabic && kind == FieldKind.Text) "،" else kind.mark
-        swiftKey -> ","
+        swiftKey -> if (arabic && !more) "،" else ","
         more -> "<"
         arabic -> "،"
         else -> ","
@@ -141,6 +167,8 @@ internal object KeyboardMetrics {
      * (Gboard: about 45 px and 33 px on a 2.625 density Pixel 8). */
     const val CURSOR_START = 17f
     const val CURSOR_STEP = 12.6f
+    /** A horizontal slide on space switches the keyboard language after this much travel (dp). */
+    const val LANGUAGE_START = 32f
     /** A slide left from delete selects a word after this much travel, one more each step; a press
      * that went further than the cancel distance deletes nothing on its own (Gboard: about 140 px,
      * 95 px, and under 107 px on the Pixel 8). Held still, delete repeats every 50 ms after 400 ms. */
@@ -179,4 +207,26 @@ internal object KeyboardMetrics {
     /** Shift and delete (or the symbol pages' switch) beside row 3's keys, in that row's cells. */
     fun sideWidth(page: KeyboardPage, lines: List<String>): Float =
         if (page.symbols) 1.5f else (columns(lines) - lines[2].length) / 2f
+
+    /** Left modifier width beside row 3: 0 on Arabic letter pages (no Shift key on Arabic). */
+    fun leftSideWidth(page: KeyboardPage, lines: List<String>): Float =
+        if (!page.symbols && page.arabic) 0f else sideWidth(page, lines)
+
+    /** Right delete width beside row 3: wider on Arabic letter pages since no left modifier is drawn. */
+    fun rightSideWidth(page: KeyboardPage, lines: List<String>): Float =
+        if (!page.symbols && page.arabic) {
+            if (lines[2].length >= columns(lines)) 1.35f else 1.5f
+        } else sideWidth(page, lines)
+}
+
+/** Settings › Keyboard › Arabic keyboard layout: 5 ready-made Arabic layouts (all without the unused Shift key). */
+internal enum class ArabicLayoutStyle(val key: String, val label: Int, val detail: Int) {
+    Default("default", R.string.arabic_layout_default, R.string.arabic_layout_default_detail),
+    Iphone("iphone", R.string.arabic_layout_iphone, R.string.arabic_layout_iphone_detail),
+    Microsoft("microsoft", R.string.arabic_layout_microsoft, R.string.arabic_layout_microsoft_detail),
+    Pc("pc", R.string.arabic_layout_pc, R.string.arabic_layout_pc_detail),
+    Arabic2("arabic2", R.string.arabic_layout_arabic2, R.string.arabic_layout_arabic2_detail);
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Default
+    }
 }

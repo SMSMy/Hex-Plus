@@ -4,19 +4,48 @@ import android.view.KeyEvent
 import java.text.BreakIterator
 import kotlin.math.abs
 import kotlin.math.sign
+import ly.anoma.hex.speech.Spoken
 
-/** The space bar's touch, as Gboard's (black box, Pixel 8 emulator, API 36): a slide moves the cursor
- * along the line at once, one character after [start] of travel and one more each [step]; a press
- * that lifts within [QUICK_MS] types a space however far it drifted (Gboard: 150 ms always, 200 ms
- * for short drifts), and so does any press that never
- * moved the cursor. Only Hex's long press differs: held still, it opens the dictation-language menu, or with
- * Labs › Keyboard › Hold space to move the cursor it becomes a trackpad ([hold]), as iPhone Hex's space bar. */
-internal class SpaceGesture(private val start: Float, private val step: Float, private val stillSlop: Float) {
+/** Settings › Keyboard › Space bar slide: what a quick horizontal slide on the space bar does.
+ * Holding space still still activates [HoldSpace] (Trackpad cursor by default in Hex AR). */
+internal enum class SpaceSlide(val key: String) {
+    Language("language"),
+    Cursor("cursor");
+
+    companion object {
+        fun of(key: String?): SpaceSlide = entries.firstOrNull { it.key == key } ?: Language
+    }
+}
+
+/** Result of one touch move on the space bar. */
+internal sealed class SpaceMove {
+    data class Cursor(val characters: Int) : SpaceMove()
+    data object SwitchLanguage : SpaceMove()
+}
+
+/** Toggles between Arabic and English keyboard layouts (Hex AR supports English and Arabic only). */
+internal fun nextTypingLanguage(current: Spoken): Spoken =
+    if (current == Spoken.Arabic) Spoken.English else Spoken.Arabic
+
+/** The space bar's touch, as Gboard's (black box, Pixel 8 emulator, API 36): in cursor mode a slide moves the cursor
+ * along the line at once, one character after [start] of travel and one more each [step]; a press that lifts within
+ * [QUICK_MS] types a space however far it drifted (Gboard: 150 ms always, 200 ms for short drifts), and so does any
+ * press that never moved the cursor. In language mode (default in Hex AR), a clear horizontal slide of at least
+ * [languageStart] switches keyboard language once per touch; holding still past the hold delay activates [HoldSpace]. */
+internal class SpaceGesture(
+    private val start: Float,
+    private val step: Float,
+    private val stillSlop: Float,
+    private val languageStart: Float = start,
+) {
     companion object { const val QUICK_MS = 180L }
     var sliding = false
         private set
     /** Held still past the hold delay with Labs › Keyboard › Hold space to move the cursor on ([hold]). */
     var held = false
+        private set
+    /** A horizontal slide switched the keyboard language during this touch. */
+    var switched = false
         private set
     private var originX = 0f
     private var lastX = 0f
@@ -24,16 +53,33 @@ internal class SpaceGesture(private val start: Float, private val step: Float, p
     private var downAt = 0L
     private var moved = 0f
 
-    fun down(x: Float, y: Float, time: Long) { sliding = false; held = false; originX = x; lastX = x; originY = y; downAt = time; moved = 0f }
+    fun down(x: Float, y: Float, time: Long) {
+        sliding = false; held = false; switched = false
+        originX = x; lastX = x; originY = y; downAt = time; moved = 0f
+    }
 
-    /** The finger moved: how many characters the cursor should be from where it was, or null until it slides. */
-    fun move(x: Float, y: Float, time: Long): Int? {
+    /** Cursor-mode move (legacy signature used by existing cursor tests). */
+    fun move(x: Float, y: Float, time: Long): Int? =
+        (move(x, y, time, SpaceSlide.Cursor) as? SpaceMove.Cursor)?.characters
+
+    /** The finger moved in [mode]: moves cursor when held (trackpad) or in [SpaceSlide.Cursor],
+     * or switches language once per touch on a clear horizontal slide in [SpaceSlide.Language]. */
+    fun move(x: Float, y: Float, time: Long, mode: SpaceSlide): SpaceMove? {
         val dx = x - originX
+        val dy = y - originY
         lastX = x
-        if (held) return dx.sign.toInt() * (abs(dx) / step).toInt()
-        moved = maxOf(moved, abs(dx), abs(y - originY))
+        if (held) return SpaceMove.Cursor(dx.sign.toInt() * (abs(dx) / step).toInt())
+        moved = maxOf(moved, abs(dx), abs(dy))
+        if (mode == SpaceSlide.Language) {
+            if (!switched && abs(dx) >= languageStart && abs(dx) > abs(dy) * 1.5f) {
+                switched = true
+                sliding = true
+                return SpaceMove.SwitchLanguage
+            }
+            return null
+        }
         if (!sliding && abs(dx) >= start && time - downAt >= QUICK_MS) sliding = true
-        return if (sliding) dx.sign.toInt() * characters(abs(dx)) else null
+        return if (sliding) SpaceMove.Cursor(dx.sign.toInt() * characters(abs(dx))) else null
     }
 
     fun characters(distance: Float) = if (distance < start) 0 else ((distance - start) / step).toInt() + 1
@@ -46,7 +92,7 @@ internal class SpaceGesture(private val start: Float, private val step: Float, p
     val still get() = moved < stillSlop
 
     /** The finger lifted: true when the press types its space. */
-    fun up() = !sliding
+    fun up() = !sliding && !switched
 }
 
 /** Moves the cursor whole characters (grapheme clusters, so 👍🏽 is one) from where a slide began: left

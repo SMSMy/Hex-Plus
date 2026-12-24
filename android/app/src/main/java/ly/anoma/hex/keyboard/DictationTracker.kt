@@ -96,6 +96,12 @@ internal class DictationTracker(
         flush(removed?.first)
     }
 
+    /** Drops [tracked] silently without calling [settle] or emitting any [DictationEdit].
+     * Used before programmatic raw-first polish replacement so OpenCode's rewrite is never logged as a user fix. */
+    fun discard() {
+        tracked = null
+    }
+
     /** Undo dictation took it back. */
     fun undone() {
         val current = tracked ?: return

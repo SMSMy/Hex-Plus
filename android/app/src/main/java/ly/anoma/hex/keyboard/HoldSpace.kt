@@ -16,9 +16,9 @@ internal enum class HoldSpace(val key: String, val hold: Hold) {
 
     companion object {
         /** The choice [key] names; none, or one this version doesn't know, is [Languages] — or [Cursor] for someone who
-         * had turned on the older Hold space to move the cursor switch ([legacyCursor]), so their hold stays a
-         * trackpad. A choice of theirs always wins over that switch. */
-        fun of(key: String?, legacyCursor: Boolean = false): HoldSpace =
-            entries.firstOrNull { it.key == key } ?: if (legacyCursor) Cursor else Languages
+         * had turned on the older Hold space to move the cursor switch ([legacyCursor]), or when [defaultCursor] is set
+         * (Hex AR's default trajectory: hold space + slide moves the cursor). A choice of theirs always wins over both. */
+        fun of(key: String?, legacyCursor: Boolean = false, defaultCursor: Boolean = false): HoldSpace =
+            entries.firstOrNull { it.key == key } ?: if (legacyCursor || defaultCursor) Cursor else Languages
     }
 }

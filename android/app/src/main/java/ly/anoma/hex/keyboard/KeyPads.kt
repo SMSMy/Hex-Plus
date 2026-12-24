@@ -57,7 +57,7 @@ internal object KeyPads {
     val operators = listOf("+", "-", "*", "/", "(", ")")
 
     /** Rows top to bottom. The symbol pad's first three rows leave its operator column's cells empty. */
-    fun rows(pad: Pad): List<List<PadKey>> {
+    fun rows(pad: Pad, arabic: Boolean = false, easternArabicDigits: Boolean = false): List<List<PadKey>> {
         fun digits(row: String, start: Float = 0f, width: Float = 1f, letters: List<String?> = listOf(null, null, null)) =
             row.mapIndexed { i, c -> PadKey.text(c.toString(), start + i * width, width, letters = letters[i]) }
         val right = listOf(PadKey.text("-", 3f, modifier = true), PadKey("", PadAction.Space, 3f, modifier = true),
@@ -89,11 +89,25 @@ internal object KeyPads {
                     PadKey("", PadAction.Enter, 3f, modifier = true)))
             Pad.Symbols -> {
                 val w = 7f / 3
-                listOf(digits("123", 1.5f, w) + PadKey.text("%", 8.5f, 1.5f, modifier = true),
-                    digits("456", 1.5f, w) + PadKey("", PadAction.Space, 8.5f, 1.5f, modifier = true),
-                    digits("789", 1.5f, w) + PadKey("", PadAction.Delete, 8.5f, 1.5f, modifier = true),
-                    listOf(PadKey("", PadAction.Letters, 0f, 1.5f, modifier = true, word = R.string.keyboard_letters_label), PadKey.text(",", 1.5f, modifier = true),
-                        PadKey("", PadAction.SymbolsPage, 2.5f, 4f / 3, word = R.string.keyboard_pad_symbols), PadKey.text("0", 2.5f + 4f / 3, w),
+                val d123 = if (easternArabicDigits) "١٢٣" else "123"
+                val d456 = if (easternArabicDigits) "٤٥٦" else "456"
+                val d789 = if (easternArabicDigits) "٧٨٩" else "789"
+                val d0 = if (easternArabicDigits) "٠" else "0"
+                val percent = when {
+                    easternArabicDigits -> PadKey.text("٪", 8.5f, 1.5f, modifier = true, hold = "%")
+                    arabic -> PadKey.text("%", 8.5f, 1.5f, modifier = true, hold = "٪")
+                    else -> PadKey.text("%", 8.5f, 1.5f, modifier = true)
+                }
+                val comma = if (arabic) PadKey.text("،", 1.5f, modifier = true, hold = ",")
+                    else PadKey.text(",", 1.5f, modifier = true)
+                listOf(digits(d123, 1.5f, w) + percent,
+                    digits(d456, 1.5f, w) + PadKey("", PadAction.Space, 8.5f, 1.5f, modifier = true),
+                    digits(d789, 1.5f, w) + PadKey("", PadAction.Delete, 8.5f, 1.5f, modifier = true),
+                    listOf(PadKey("", PadAction.Letters, 0f, 1.5f, modifier = true,
+                            word = if (arabic) R.string.keyboard_letters_label_arabic else R.string.keyboard_letters_label), comma,
+                        PadKey("", PadAction.SymbolsPage, 2.5f, 4f / 3,
+                            word = if (arabic) R.string.keyboard_pad_symbols_arabic else R.string.keyboard_pad_symbols),
+                        PadKey.text(d0, 2.5f + 4f / 3, w),
                         PadKey.text("=", 2.5f + 4f / 3 + w, 4f / 3), PadKey.text(".", 7.5f, 1f, modifier = true),
                         PadKey("", PadAction.Enter, 8.5f, 1.5f, modifier = true)))
             }

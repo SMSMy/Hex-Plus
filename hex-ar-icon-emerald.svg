@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#363636" />
+      <stop offset="18%" stop-color="#2c2c2c" />
+      <stop offset="42%" stop-color="#1d1d1d" />
+      <stop offset="72%" stop-color="#0d0d0d" />
+      <stop offset="100%" stop-color="#030303" />
+    </linearGradient>
+    <radialGradient id="bg-glow" cx="50%" cy="14%" r="72%" fx="50%" fy="8%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.09" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.02" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="bg-rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30" />
+      <stop offset="14%" stop-color="#ffffff" stop-opacity="0.10" />
+      <stop offset="55%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="92%" stop-color="#ffffff" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.14" />
+    </linearGradient>
+    <linearGradient id="emboss-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fbfcfd" />
+      <stop offset="48%" stop-color="#e9ecef" />
+      <stop offset="100%" stop-color="#cfd4da" />
+    </linearGradient>
+    <linearGradient id="emerald-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#095843" />
+      <stop offset="52%" stop-color="#0a8f63" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <filter id="core-inner-depth" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#000000" flood-opacity="0.35" />
+    </filter>
+    <filter id="squircle-shadow" x="-12%" y="-10%" width="124%" height="126%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.30" />
+    </filter>
+    <filter id="emboss-3d" x="-15%" y="-15%" width="130%" height="135%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="7" result="dropBlur" />
+      <feOffset in="dropBlur" dx="0" dy="9" result="dropOffset" />
+      <feFlood flood-color="#000000" flood-opacity="0.72" result="dropColor" />
+      <feComposite in="dropColor" in2="dropOffset" operator="in" result="dropShadow" />
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5.5" result="bevelBlur" />
+      <feSpecularLighting in="bevelBlur" surfaceScale="6.5" specularConstant="0.85" specularExponent="16" lighting-color="#ffffff" result="specLight">
+        <feDistantLight azimuth="270" elevation="56" />
+      </feSpecularLighting>
+      <feComposite in="specLight" in2="SourceAlpha" operator="in" result="specClipped" />
+      <feOffset in="bevelBlur" dx="0" dy="-5" result="innerBotOff" />
+      <feComposite in="SourceAlpha" in2="innerBotOff" operator="out" result="innerBotMask" />
+      <feFlood flood-color="#525866" flood-opacity="0.52" result="innerBotColor" />
+      <feComposite in="innerBotColor" in2="innerBotMask" operator="in" result="innerBotShadow" />
+      <feOffset in="bevelBlur" dx="0" dy="2.5" result="innerTopOff" />
+      <feComposite in="SourceAlpha" in2="innerTopOff" operator="out" result="innerTopMask" />
+      <feFlood flood-color="#ffffff" flood-opacity="0.55" result="innerTopColor" />
+      <feComposite in="innerTopColor" in2="innerTopMask" operator="in" result="innerTopHighlight" />
+      <feMerge>
+        <feMergeNode in="dropShadow" />
+        <feMergeNode in="SourceGraphic" />
+        <feMergeNode in="innerBotShadow" />
+        <feMergeNode in="innerTopHighlight" />
+        <feMergeNode in="specClipped" />
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#squircle-shadow)">
+    <rect x="69" y="69" width="886" height="886" rx="200" ry="200" fill="url(#bg-grad)" />
+    <rect x="69" y="69" width="886" height="886" rx="200" ry="200" fill="url(#bg-glow)" />
+    <rect x="73" y="73" width="878" height="878" rx="196" ry="196" fill="none" stroke="url(#bg-rim)" stroke-width="6" />
+  </g>
+  <g filter="url(#emboss-3d)">
+    <path d="M 489.48 177.00 Q 512.00 164.00 534.52 177.00 L 790.86 325.00 Q 813.38 338.00 813.38 364.00 L 813.38 660.00 Q 813.38 686.00 790.86 699.00 L 534.52 847.00 Q 512.00 860.00 489.48 847.00 L 233.14 699.00 Q 210.62 686.00 210.62 660.00 L 210.62 364.00 Q 210.62 338.00 233.14 325.00 Z" fill="none" stroke="url(#emboss-fill)" stroke-width="38" stroke-linejoin="round" />
+  </g>
+  <g filter="url(#emboss-3d)">
+    <path d="M 492.95 300.50 Q 512.00 289.50 531.05 300.50 L 685.64 389.75 Q 704.69 400.75 704.69 422.75 L 704.69 601.25 Q 704.69 623.25 685.64 634.25 L 531.05 723.50 Q 512.00 734.50 492.95 723.50 L 338.36 634.25 Q 319.31 623.25 319.31 601.25 L 319.31 422.75 Q 319.31 400.75 338.36 389.75 Z" fill="none" stroke="url(#emboss-fill)" stroke-width="38" stroke-linejoin="round" />
+  </g>
+  <g filter="url(#core-inner-depth)">
+    <path d="M 498.10 495.75 Q 502.00 493.50 505.90 495.75 L 526.25 507.50 Q 530.15 509.75 530.15 514.25 L 530.15 537.75 Q 530.15 542.25 526.25 544.50 L 505.90 556.25 Q 502.00 558.50 498.10 556.25 L 477.75 544.50 Q 473.85 542.25 473.85 537.75 L 473.85 514.25 Q 473.85 509.75 477.75 507.50 Z" fill="url(#emerald-grad)" />
+  </g>
+  <g filter="url(#emboss-3d)">
+    <path d="M 398.00 555.50 Q 394.00 555.50 394.00 559.50 L 394.00 585.00 Q 394.00 590.00 399.00 590.00 L 623.00 590.00 Q 628.00 590.00 628.00 585.00 L 628.00 480.00 Q 628.00 470.00 619.34 465.00 L 511.46 402.72 Q 508.00 400.72 506.00 404.18 L 492.75 427.13 Q 490.75 430.60 494.21 432.60 L 587.44 486.42 Q 593.50 489.92 593.50 496.92 L 593.50 552.50 Q 593.50 555.50 590.50 555.50 L 565.00 555.50 Q 562.00 555.50 562.00 552.50 L 562.00 503.64 Q 562.00 494.64 554.21 490.14 L 509.79 464.50 Q 502.00 460.00 494.21 464.50 L 449.79 490.14 Q 442.00 494.64 442.00 503.64 L 442.00 552.50 Q 442.00 555.50 439.00 555.50 Z M 498.10 498.05 Q 502.00 495.80 505.90 498.05 L 524.26 508.65 Q 528.15 510.90 528.15 515.40 L 528.15 536.60 Q 528.15 541.10 524.26 543.35 L 505.90 553.95 Q 502.00 556.20 498.10 553.95 L 479.74 543.35 Q 475.85 541.10 475.85 536.60 L 475.85 515.40 Q 475.85 510.90 479.74 508.65 Z" fill="url(#emboss-fill)" fill-rule="evenodd" />
+  </g>
+</svg>

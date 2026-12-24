@@ -30,10 +30,12 @@ internal object KeyboardLetters {
         "tr" to listOf("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"),
         // Labs › Keyboard › Hungarian QWERTY layout: iPhone Hex's "QWERTY – Magyar", Z and Y swapped back.
         HUNGARIAN_QWERTY to listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
-        // Labs › Keyboard › Arabic layout: Apple's Arabic keyboard on iPhone, as iPhone Hex draws it (#2433),
-        // 11, 11 and 9 letters. The hamza seats and the forms a letter takes are its held options
-        // (LetterFeedback), and ، ؛ ؟ are its punctuation (KeyboardLayout).
+        // Arabic layouts: iPhone ("ar", default for existing tests) plus 5 ready-made Keyboard Pro layouts.
         "ar" to listOf("ضصثقفغعهخحج", "شسيبلاتنمكة", "ءظطذدزروى"),
+        ARABIC_DEFAULT to listOf("ضصثقفغعهخحج", "شسيبلاتنمكط", "ذءؤرىةوزظد"),
+        ARABIC_MICROSOFT to listOf("ضصثقفغعهخحجد", "شسيبلاتنمكذ", "ءؤرىةوزظط"),
+        ARABIC_PC to listOf("ضصثقفغعهخحجد", "شسيبلاتنمكط", "ءؤرىةوزظذ"),
+        ARABIC_2 to listOf("ضصقفغعهخحج", "شسيبلاتنمك", "ظطذدزروةث"),
         // Labs › Keyboard › Korean layout: the standard 두벌식 rows of Apple's Korean keyboard, as iPhone Hex draws them
         // (#2339), 10, 9 and 7 jamo. Shift doubles ㅂㅈㄷㄱㅅ and gives ㅒ ㅖ (LetterCase), and HangulComposer joins the
         // jamo into syllables as they are typed.
@@ -43,8 +45,23 @@ internal object KeyboardLetters {
     /** Arabic's Eastern Arabic digits, in the same order as [DIGITS], as Apple's Arabic keyboard types them. */
     const val ARABIC_DIGITS = "١٢٣٤٥٦٧٨٩٠"
 
+    /** Arabic percent sign (U+066A), paired with Eastern Arabic digits (Latin % with Latin digits). */
+    const val ARABIC_PERCENT = '٪'
+
+    /** Sentinel char for the dedicated Arabic diacritics (harakat) key on row 3: heavy Fatha ◌َ (U+064E). */
+    const val ARABIC_HARAKAT = '\u064E'
+
+    /** Arabic layout codes matching Keyboard Pro's ready-made Arabic layouts plus Apple's "ar". */
+    const val ARABIC_DEFAULT = "ar-default"
+    const val ARABIC_MICROSOFT = "ar-microsoft"
+    const val ARABIC_PC = "ar-pc"
+    const val ARABIC_2 = "ar-arabic2"
+
+    fun isArabic(layoutCode: String) = layoutCode == "ar" || layoutCode == ARABIC_DEFAULT ||
+        layoutCode == ARABIC_MICROSOFT || layoutCode == ARABIC_PC || layoutCode == ARABIC_2
+
     /** The digits a layout's ?123 page and number row draw and type: Arabic's own for العربية, else 1 to 0. */
-    fun digits(layoutCode: String) = if (layoutCode == "ar") ARABIC_DIGITS else DIGITS
+    fun digits(layoutCode: String) = if (isArabic(layoutCode)) ARABIC_DIGITS else DIGITS
 
     /** The letters' key for Labs › Keyboard › Compact German layout. Only the keys and their holds use it; the
      * typing model, suggestions and autocorrect stay German's ("de"). */
@@ -74,19 +91,19 @@ internal object KeyboardLetters {
      * local currency that page took $'s place with gives up its own slot here for $; one Hex has no slot
      * for takes only ¥'s, so £, ¢ and € stay drawn and nothing is duplicated. $ is always on one of the
      * two pages. */
-    fun symbols(currency: Char? = null): List<String> {
+    fun symbols(currency: Char? = null, percent: Char = '%'): List<String> {
         val money = when {
             currency == null -> "£¢€¥"
             currency in "£¢€¥" -> "£¢€¥".replace(currency, '$')
             else -> "£¢€$"
         }
-        return listOf("~`|•√π÷×§Δ", "${money}^°={}\\", "%©®™✓[]")
+        return listOf("~`|•√π÷×§Δ", "${money}^°={}\\", "${percent}©®™✓[]")
     }
 
     /** Labs › Keyboard › SwiftKey layout's 123 page (Microsoft SwiftKey, English QWERTY, Android): its digits, ten
      * marks, then the eight between its {&= switch and delete. A local currency takes $'s place, as on ?123. */
-    fun swiftKeyNumbers(currency: Char? = null) =
-        listOf(DIGITS, "@#${currency ?: '$'}&_-()=%", "\"*':/!?+")
+    fun swiftKeyNumbers(currency: Char? = null, digits: String = DIGITS, arabic: Boolean = false, percent: Char = '%') =
+        listOf(digits, "@#${currency ?: '$'}&_-()=${percent}", if (arabic) "\"*':/!؟+" else "\"*':/!?+")
 
     /** The tab key's place on SwiftKey's {&= page: it types a tab and is drawn as Tab. */
     const val TAB = '\t'

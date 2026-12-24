@@ -1,0 +1,101 @@
+package ly.anoma.hex
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import ly.anoma.hex.keyboard.ClipboardHistory
+import ly.anoma.hex.keyboard.ClipboardRetention
+import ly.anoma.hex.typing.TypingPreferences
+
+/** Settings › Keyboard › Clipboard: enable/disable history, permanent (Samsung-style) vs temporary (SwiftKey/Gboard 1h,
+ * 24h, 7d) retention, image clipboard, instant copied pill and OTP codes. */
+@Composable
+internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
+    val context = LocalContext.current
+    val history = remember(revision) { typing.clipboardHistory }
+    val retention = remember(revision) { typing.clipboardRetention }
+    val images = remember(revision) { typing.clipboardImages }
+    val offerCopied = remember(revision) { typing.offerCopied }
+    val otp = remember(revision) { typing.otpFromClipboard }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Toggle(
+                title = stringResource(R.string.clipboard_history),
+                note = stringResource(R.string.clipboard_history_on_detail),
+                on = history,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.clipboardHistory = it
+                if (it) ClipboardHistory.begin(context) else ClipboardHistory.deleteAll(context)
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.clipboard_images),
+                note = stringResource(R.string.clipboard_images_detail),
+                on = history && images,
+                enabled = history,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.clipboardImages = it
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.offer_copied),
+                note = stringResource(R.string.offer_copied_detail),
+                on = offerCopied,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.offerCopied = it
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.otp_from_clipboard),
+                note = stringResource(R.string.otp_from_clipboard_detail),
+                on = otp,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.otpFromClipboard = it
+            }
+        }
+
+        Label(
+            stringResource(R.string.clipboard_retention_title),
+            muted = true,
+            size = 14,
+            mod = Modifier.padding(start = 16.dp),
+        )
+        Card {
+            ClipboardRetention.entries.forEachIndexed { index, mode ->
+                if (index != 0) Rule()
+                val titleRes = when (mode) {
+                    ClipboardRetention.Permanent -> R.string.clipboard_retention_permanent
+                    ClipboardRetention.Temporary -> R.string.clipboard_retention_temporary
+                    ClipboardRetention.Day -> R.string.clipboard_retention_day
+                    ClipboardRetention.Week -> R.string.clipboard_retention_week
+                }
+                val detailRes = when (mode) {
+                    ClipboardRetention.Permanent -> R.string.clipboard_retention_permanent_detail
+                    ClipboardRetention.Temporary -> R.string.clipboard_retention_temporary_detail
+                    ClipboardRetention.Day -> R.string.clipboard_retention_day_detail
+                    ClipboardRetention.Week -> R.string.clipboard_retention_week_detail
+                }
+                Entry(
+                    title = stringResource(titleRes),
+                    note = stringResource(detailRes),
+                    value = if (mode == retention) "✓" else "",
+                    action = { if (history) typing.clipboardRetention = mode },
+                    titleLines = 2,
+                    noteLines = Int.MAX_VALUE,
+                )
+            }
+        }
+    }
+}

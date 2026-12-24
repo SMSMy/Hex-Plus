@@ -42,4 +42,13 @@ class HoldSpaceTest {
         assertEquals(listOf(HoldSpace.Languages), HoldSpace.entries.filter { it.hold == HoldSpace.Hold.LanguageList })
         assertNotEquals(HoldSpace.Cursor.hold, HoldSpace.Dictation.hold)
     }
+
+    @Test fun defaultCursorMakesCursorTheDefaultUnlessAnotherChoiceWasSaved() {
+        assertEquals(HoldSpace.Cursor, HoldSpace.of(null, legacyCursor = false, defaultCursor = true))
+        assertEquals(HoldSpace.Cursor, HoldSpace.of("", legacyCursor = false, defaultCursor = true))
+        assertEquals(HoldSpace.Cursor, HoldSpace.of("unknown", legacyCursor = false, defaultCursor = true))
+        assertEquals(HoldSpace.Languages, HoldSpace.of("languages", legacyCursor = false, defaultCursor = true))
+        assertEquals(HoldSpace.Dictation, HoldSpace.of("dictation", legacyCursor = false, defaultCursor = true))
+        assertEquals(HoldSpace.Cursor, HoldSpace.of("cursor", legacyCursor = false, defaultCursor = true))
+    }
 }

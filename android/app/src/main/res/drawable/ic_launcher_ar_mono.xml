@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome foreground matching hex-ar-icon-emerald.svg (outer & inner hexagons + core). -->
+    <path
+        android:pathData="M54,17.5 L86,35.5 L86,71.5 L54,89.5 L22,71.5 L22,35.5 Z"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M54,31 L74.2,42.7 L74.2,66.3 L54,78 L33.8,66.3 L33.8,42.7 Z"
+        android:strokeWidth="4.0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M54,47 L62.5,51.9 L62.5,61.6 L54,66.5 L45.5,61.6 L45.5,51.9 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

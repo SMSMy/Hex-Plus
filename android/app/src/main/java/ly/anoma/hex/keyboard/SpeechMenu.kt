@@ -1,9 +1,14 @@
 package ly.anoma.hex.keyboard
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -15,7 +20,9 @@ import ly.anoma.hex.speech.Style
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
-/** Stays inside the IME window; opening a choice never changes the active editor. */
+/** Stays inside the IME window; opening a choice never changes the active editor.
+ * Uses the locale's own layout direction so Arabic rows read right-to-left (title on the right, switch/value/chevron
+ * on the left) while English reads left-to-right, instead of inheriting the keyboard plane's forced LTR direction. */
 internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                           private val title: (String) -> Unit, private val close: () -> Unit) : ScrollView(context) {
     private enum class Page(val title: Int) {
@@ -23,13 +30,39 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
         Accents(R.string.keyboard_menu_accents), Clipboard(R.string.keyboard_menu_clipboard),
     }
-    private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+    }
     private var page = Page.Home
-    /** Labs › Keyboard › Clipboard history's page; [direct]: opened from the strip's tool, so going back leaves the menu. */
-    private val clipboard = ClipboardPage(context, body, paste = { close(); ime.pasteCopied(it) }, redraw = { show(Page.Clipboard) })
+    /** Clipboard history's page; [direct]: opened from the strip's tool, so going back leaves the menu. */
+    private val clipboard = ClipboardPage(
+        context = context,
+        body = body,
+        paste = { close(); ime.pasteCopied(it) },
+        pasteImage = { path, mime -> close(); ime.pasteClipboardImage(path, mime) },
+        retentionLabel = {
+            context.getString(
+                when (ime.feedback.clipboardRetention) {
+                    ClipboardRetention.Permanent -> R.string.clipboard_retention_permanent_short
+                    ClipboardRetention.Temporary -> R.string.clipboard_retention_temporary_short
+                    ClipboardRetention.Day -> R.string.clipboard_retention_day_short
+                    ClipboardRetention.Week -> R.string.clipboard_retention_week_short
+                }
+            )
+        },
+        redraw = { show(Page.Clipboard) },
+    )
     private var direct = false
     private val prefs get() = ime.preferences
-    init { addView(body); isFillViewport = true }
+    private val isRtl get() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+    init {
+        layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        body.setPadding(dp(8), dp(6), dp(8), dp(14))
+        addView(body); isFillViewport = true
+    }
+
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     private fun s(id: Int) = context.getString(id)
     private fun more(value: String) = context.getString(R.string.keyboard_menu_more_value, value)
@@ -37,10 +70,12 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     private val chosen get() = s(R.string.keyboard_menu_chosen)
     fun home() = show(Page.Home)
     fun language() = show(Page.Language)
+
     fun accents(values: List<String>, pick: (String) -> Unit) {
         page = Page.Accents; title(s(page.title)); body.removeAllViews(); scrollTo(0, 0)
-        values.forEach { v -> row(v, "") { pick(v) } }
+        values.forEach { v -> actionRow(v) { pick(v) } }
     }
+
     /** Automatic with the language it dictates in now, in that language's own name ("Automatic · English"): it
      * follows the keyboard layout or the phone, never the speech, so the menu says which one it is. With Labs › Automatic
      * listens for the language choosing among several, it names none ("Automatic"), and its entry in the list names
@@ -50,6 +85,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         if (among.size <= 1) return s(R.string.keyboard_menu_automatic) + " · " + among.first().label
         return s(R.string.keyboard_menu_automatic) + if (choices) " · " + among.joinToString(s(R.string.language_list_separator)) { it.label } else ""
     }
+
     /** More characters came from a key, so going back leaves the menu. */
     fun back() { if (page == Page.Home || page == Page.Accents || page == Page.Clipboard && direct) close() else home() }
     fun clipboardPage(direct: Boolean) {
@@ -62,49 +98,68 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         page = next; title(s(next.title)); body.removeAllViews(); if (!again) scrollTo(0, 0)
         when (next) {
             Page.Home -> {
+                if (ime.assistantReady && !ime.engine.secure && ime.engine.learnsTyping)
+                    navRow(s(R.string.ai_assistant_menu_row)) { ime.openAssistant() }
                 // Labs › Keyboard › Clipboard history; never in a password field.
                 if (ime.feedback.clipboardHistory && !ime.engine.secure)
-                    row(s(R.string.keyboard_menu_clipboard), s(R.string.keyboard_menu_arrow)) { clipboardPage(direct = false) }
-                row(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
-                row(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
-                if (prefs.translation && prefs.translatable)
-                    row(s(R.string.keyboard_menu_next_dictation),
-                        more(s(if (ime.nextEnglish != false) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken))) {
-                        show(Page.NextDictation)
-                    }
-                row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
-                // Cleanup repairs English, Spanish, German, Norwegian and Indonesian: another language says so rather
-                // than an On that would never run (SpokenCleanup.supports).
-                if ((prefs.language?.let { listOf(it) } ?: prefs.automaticCandidates).all { SpokenCleanup.supports(it.code) })
-                    row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
-                else row(s(R.string.keyboard_menu_clean), s(R.string.keyboard_menu_clean_unavailable)) {}
-                row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
+                    navRow(s(R.string.keyboard_menu_clipboard)) { clipboardPage(direct = false) }
+                // Dictation translation sits near the top with a clear switch, direction subtitle and instant next-dictation choice.
+                toggleRow(
+                    label = s(R.string.keyboard_menu_translate),
+                    subtitle = if (prefs.translation) s(R.string.keyboard_menu_translate_active) else s(R.string.keyboard_menu_translate_hint),
+                    checked = prefs.translation,
+                    activeSubtitle = true,
+                ) {
                     prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
                 }
+                if (prefs.translation && prefs.translatable) {
+                    segmentedRow(
+                        firstLabel = s(R.string.keyboard_paste_english),
+                        secondLabel = s(R.string.keyboard_paste_spoken),
+                        firstSelected = ime.nextEnglish != false,
+                    ) { english -> ime.nextEnglish = english; home() }
+                }
+                navRow(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
+                navRow(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
+                // Cleanup repairs English, Spanish, German, Norwegian and Indonesian: another language explains why disabled.
+                val cleanSupported = (prefs.language?.let { listOf(it) } ?: prefs.automaticCandidates).all { SpokenCleanup.supports(it.code) }
+                toggleRow(
+                    label = s(R.string.keyboard_menu_clean),
+                    subtitle = if (cleanSupported) s(R.string.keyboard_menu_clean_hint) else s(R.string.keyboard_menu_clean_unavailable),
+                    checked = cleanSupported && prefs.clean,
+                    enabled = cleanSupported,
+                ) {
+                    prefs.clean = !prefs.clean; home()
+                }
+                navRow(s(R.string.keyboard_menu_feedback)) { show(Page.Feedback) }
                 // Labs › Keyboard › Volume in the Hex menu: Android's own volume panel, as a volume key shows it. The
                 // volume stays as it is until the person moves a slider; the keyboard and its field stay open.
-                if (ime.feedback.volumeInMenu) row(s(R.string.keyboard_menu_volume), "") { close(); showVolumePanel() }
+                if (ime.feedback.volumeInMenu) actionRow(s(R.string.keyboard_menu_volume)) { close(); showVolumePanel() }
                 // Labs › Keyboard › Voice bar from the Hex menu: the keys collapse into a dictation bar in this field.
                 if (ime.feedback.voiceBarFromMenu && !ime.engine.secure)
-                    row(s(R.string.voice_only), "") { close(); ime.collapseKeys() }
+                    actionRow(s(R.string.voice_only)) { close(); ime.collapseKeys() }
                 // The system's own switcher sits in the navigation bar; this reaches the next keyboard without it.
-                row(s(R.string.keyboard_next), "") { close(); ime.nextIme() }
+                actionRow(s(R.string.keyboard_next)) { close(); ime.nextIme() }
             }
             Page.Feedback -> {
                 val f = ime.feedback
-                row(s(R.string.keyboard_menu_popups), onOff(f.popups)) { f.popups = !f.popups; show(next) }
-                row(s(R.string.keyboard_menu_haptics), onOff(f.haptics)) { f.haptics = !f.haptics; show(next) }
+                toggleRow(s(R.string.keyboard_menu_popups), s(R.string.keyboard_menu_popups_hint), f.popups) {
+                    f.popups = !f.popups; show(next)
+                }
+                toggleRow(s(R.string.keyboard_menu_haptics), s(R.string.keyboard_menu_haptics_hint), f.haptics) {
+                    f.haptics = !f.haptics; show(next)
+                }
             }
-            Page.Style -> Style.entries.forEach { value -> row(s(value.label), if (prefs.style == value) chosen else "") {
-                prefs.style = value; home()
-            } }
+            Page.Style -> Style.entries.forEach { value ->
+                choiceRow(s(value.label), selected = prefs.style == value) { prefs.style = value; home() }
+            }
             // Labs › Keyboard › Recent languages first: the last languages picked here lead, after Automatic. Off, the
             // order is fixed and nothing is recorded.
             Page.Language -> {
                 val recent = ime.feedback.recentLanguagesFirst
                 val languages = if (recent) DictationLanguage.recentFirst(prefs.recentLanguages) else DictationLanguage.supported
                 (listOf(null) + languages).forEach { value ->
-                    row(value?.label ?: automatic(choices = true), if (prefs.language == value) chosen else "") {
+                    choiceRow(value?.label ?: automatic(choices = true), selected = prefs.language == value) {
                         prefs.language = value; ime.nextEnglish = null
                         if (recent && value != null) prefs.recentLanguages = DictationLanguage.recorded(prefs.recentLanguages, value)
                         close()
@@ -112,8 +167,8 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                 }
             }
             Page.NextDictation -> listOf(true, false).forEach { english ->
-                row(s(if (english) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken),
-                    if ((ime.nextEnglish ?: true) == english) chosen else "") {
+                choiceRow(s(if (english) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken),
+                    selected = (ime.nextEnglish ?: true) == english) {
                     ime.nextEnglish = english; close()
                 }
             }
@@ -129,19 +184,216 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
     }
 
-    private fun row(label: String, value: String, click: () -> Unit) {
+    private fun cardBackground(selected: Boolean = false, pressedColor: Int = R.color.modifier): StateListDrawable {
+        fun shape(c: Int) = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(context.getColor(c))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), shape(R.color.pressed))
+            addState(intArrayOf(), shape(if (selected) pressedColor else R.color.sheet))
+        }
+    }
+
+    private fun labelText(value: String, size: Float = 15f, weight: Int = 500, colorRes: Int = R.color.ink): TextView =
+        TextView(context).apply {
+            text = value
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
+            useInter(weight)
+            includeFontPadding = false
+            setTextColor(context.getColor(colorRes))
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+    /** A badge for navigation target rows (assistant, clipboard, language, style, feedback). */
+    private fun navRow(label: String, value: String = "", subtitle: String? = null, click: () -> Unit) {
         val line = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
-            minimumHeight = dp(44); isFocusable = true
-            contentDescription = if (value.isEmpty()) label else label + ", " + value.trimEnd(' ', '›')
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(48)
+            isFocusable = true
+            contentDescription = when {
+                !value.isEmpty() -> "$label, ${value.trimEnd(' ', '›', '‹')}"
+                !subtitle.isNullOrEmpty() -> "$label, $subtitle"
+                else -> label
+            }
             setOnClickListener { click() }
         }
-        fun text(s: String, weight: Int, color: Int) = TextView(context).apply {
-            text = s; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(weight); includeFontPadding = false
-            setTextColor(context.getColor(color)); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        line.addView(text(label, 500, R.color.ink), LinearLayout.LayoutParams(0, -2, 1f))
-        line.addView(text(value, 450, R.color.quiet))
-        body.addView(line)
+        texts.addView(labelText(label))
+        if (!subtitle.isNullOrEmpty()) {
+            texts.addView(labelText(subtitle, size = 12.5f, weight = 450, colorRes = R.color.quiet).apply {
+                setLineSpacing(0f, 1.1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        line.addView(texts, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = if (!value.isEmpty()) dp(10) else 0
+        })
+        if (!value.isEmpty()) {
+            val cleaned = value.trimEnd(' ', '›', '‹')
+            line.addView(labelText(cleaned, size = 13f, weight = 500, colorRes = R.color.ink).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(context.getColor(R.color.key))
+                }
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+            })
+        }
+        line.addView(labelText(if (isRtl) "‹" else "›", size = 18f, weight = 550, colorRes = R.color.quiet).apply {
+            setPadding(dp(6), 0, 0, 0)
+        })
+        body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(6)
+        })
+    }
+
+    /** Physical-switch row: title + explanatory/status subtitle on the start side, crisp pill switch on the end side. */
+    private fun toggleRow(label: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true,
+                          activeSubtitle: Boolean = false, click: () -> Unit) {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(selected = enabled && checked)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(50)
+            alpha = if (enabled) 1f else 0.58f
+            isFocusable = enabled
+            isClickable = enabled
+            contentDescription = if (enabled) "$label, ${onOff(checked)}" + (if (!subtitle.isNullOrEmpty()) ", $subtitle" else "")
+            else "$label, ${subtitle ?: s(R.string.keyboard_menu_clean_unavailable)}"
+            if (enabled) setOnClickListener { click() }
+        }
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        texts.addView(labelText(label))
+        if (!subtitle.isNullOrEmpty()) {
+            val subColor = if (enabled && checked && activeSubtitle) R.color.toggle_on else R.color.quiet
+            texts.addView(labelText(subtitle, size = 12.5f, weight = if (enabled && checked && activeSubtitle) 500 else 450, colorRes = subColor).apply {
+                setLineSpacing(0f, 1.1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        line.addView(texts, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+        // Custom pill switch works cleanly inside InputMethodService without requiring Material themes.
+        val switchWidth = dp(44)
+        val switchHeight = dp(24)
+        val thumbSize = dp(18)
+        val track = FrameLayout(context).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = GradientDrawable().apply {
+                cornerRadius = switchHeight / 2f
+                setColor(context.getColor(if (enabled && checked) R.color.toggle_on else R.color.modifier))
+            }
+        }
+        val thumb = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (enabled && checked) 0xFFFFFFFF.toInt() else context.getColor(R.color.quiet))
+            }
+        }
+        track.addView(thumb, FrameLayout.LayoutParams(thumbSize, thumbSize).apply {
+            gravity = Gravity.CENTER_VERTICAL or if (checked) Gravity.END else Gravity.START
+            if (checked) marginEnd = dp(3) else marginStart = dp(3)
+        })
+        line.addView(track, LinearLayout.LayoutParams(switchWidth, switchHeight))
+        body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(6)
+        })
+    }
+
+    /** Compact 2-option pill for next-dictation direction right under Translate what I say. */
+    private fun segmentedRow(firstLabel: String, secondLabel: String, firstSelected: Boolean, onPickFirst: (Boolean) -> Unit) {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            background = cardBackground()
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            weightSum = 2f
+        }
+        fun segment(label: String, active: Boolean, pick: () -> Unit): TextView =
+            TextView(context).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+                useInter(if (active) 600 else 450)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isFocusable = true
+                minimumHeight = dp(34)
+                setPadding(dp(8), 0, dp(8), 0)
+                setTextColor(context.getColor(if (active) R.color.ink else R.color.quiet))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(context.getColor(if (active) R.color.key else R.color.sheet))
+                }
+                setOnClickListener { pick() }
+            }
+        row.addView(segment(firstLabel, firstSelected) { onPickFirst(true) },
+            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(2) })
+        row.addView(segment(secondLabel, !firstSelected) { onPickFirst(false) },
+            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(2) })
+        body.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(2)
+            bottomMargin = dp(8)
+        })
+    }
+
+    /** Selectable list row (style, language, next dictation). */
+    private fun choiceRow(label: String, selected: Boolean, click: () -> Unit) {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(selected = selected)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(46)
+            isFocusable = true
+            contentDescription = label + if (selected) ", ${s(R.string.keyboard_menu_chosen)}" else ""
+            setOnClickListener { click() }
+        }
+        line.addView(labelText(label, weight = if (selected) 550 else 450),
+            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        if (selected) {
+            line.addView(labelText(chosen, size = 16f, weight = 700, colorRes = R.color.toggle_on).apply {
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+        }
+        body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(6)
+        })
+    }
+
+    /** Simple action row (volume, voice-only bar, next keyboard, accents). */
+    private fun actionRow(label: String, click: () -> Unit) {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(46)
+            isFocusable = true
+            contentDescription = label
+            setOnClickListener { click() }
+        }
+        line.addView(labelText(label, weight = 500), LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(6)
+        })
     }
 }

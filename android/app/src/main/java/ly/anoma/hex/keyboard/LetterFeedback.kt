@@ -56,6 +56,37 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     /** A held key's options in rows, the first row nearest the key, with [default] of it under the finger;
      * held with a single option, that option still types on lifting. */
     fun hold(key: View, options: List<List<String>>, default: Int = 0, ordered: Boolean = false) = show(key, options, default, true, ordered)
+    /** A compact floating pill over [key] (e.g. switched language name), drawn in [host]'s overlay so it never
+     * shifts keyboard rows on 320 dp screens. Cleared by [clear] or the caller's timer. */
+    fun toast(key: View, text: String) {
+        clear()
+        if (host.width <= 0 || text.isEmpty() || !inHost(key)) return
+        val r = Rect(0, 0, key.width, key.height); host.offsetDescendantRectToMyCoords(key, r)
+        val label = TextView(context).apply {
+            this.text = text; gravity = Gravity.CENTER; setTextColor(paints.ink)
+            useInter(500); textSize = 15f; includeFontPadding = false
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+        }
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = face(paints.popup, 10, true)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(label)
+        }
+        val edge = dp(8)
+        val maxW = (host.width - 2 * edge).coerceAtLeast(dp(48))
+        bar.measure(
+            View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(host.height, View.MeasureSpec.AT_MOST),
+        )
+        val w = bar.measuredWidth; val h = bar.measuredHeight
+        left = (r.centerX() - w / 2).coerceIn(edge, (host.width - w - edge).coerceAtLeast(edge))
+        val y = (r.top - h - dp(6)).coerceAtLeast(0)
+        bottom = y + h
+        panel = bar
+        bar.layout(left, y, left + w, y + h)
+        host.overlay.add(bar)
+    }
     /** [ordered]: a one-row list keeps its order left to right wherever the key is (SwiftKey layout's period, whose
      * flicks pick by direction), instead of reading away from the nearer edge. */
     private fun show(key: View, options: List<List<String>>, default: Int, hold: Boolean, ordered: Boolean = false) {
@@ -130,7 +161,12 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             // Labs › Keyboard › Arabic layout: the hamza seats and the forms Arabic writes a letter in, as Apple's
             // Arabic keyboard holds them (iPhone Hex's Arabic, #2433). Arabic has no capitals, and لا is a form of
             // its own rather than two letters.
-            if (language == "ar") return arabicHolds[lower].orEmpty()
+            if (language == KeyboardLetters.ARABIC_2) return when (lower) {
+                'ا' -> listOf("ا", "أ", "إ", "آ", "ء")
+                'ي' -> listOf("ي", "ى", "ئ")
+                else -> arabicHolds[lower].orEmpty()
+            }
+            if (KeyboardLetters.isArabic(language)) return arabicHolds[lower].orEmpty()
             val raw = when (language) {
                 "es" -> when (lower) {
                     'a' -> "aáàäâãåąæāª"; 'e' -> "eéèëêęėē"; 'i' -> "iíïìîįī"; 'o' -> "oóòöôõøœōº"; 'u' -> "uúüùûū"; else -> accents[lower]
@@ -253,12 +289,19 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         private val symbols = mapOf('1' to "1½⅓¼⅕⅙⅐⅛⅑⅒", '2' to "2⅔⅖", '3' to "3⅗¾⅜", '4' to "4⅘", '5' to "5⅝⅚",
             '7' to "7⅞", '0' to "0∅ⁿ", '#' to "№", '$' to "¢€£₹¥₱₺", '-' to "_—–·", '+' to "±", '(' to "<[{",
             ')' to ">]}", '*' to "†★‡", '"' to "”„“«»", '\'' to "’‚‘‹›", '!' to "¡", '?' to "¿‽", '.' to "…",
-            '%' to "‰℅", '^' to "↑←↓→", '=' to "≠∞≈", '<' to "≤«‹⟨", '>' to "≥⟩»›", '•' to "♪♣♠♥♦")
+            '%' to "‰℅", '^' to "↑←↓→", '=' to "≠∞≈", '<' to "≤«‹⟨", '>' to "≥⟩»›", '•' to "♪♣♠♥♦",
+            '؟' to "?¿‽", '؛' to ";", '،' to ",", '٪' to "%‰")
         /** A symbol key's held options. With a Labs local currency in [currency]'s place, that key offers the
          * $ it replaced first and the list has no duplicate of itself. العربية's ١ to ٠ also offer the Latin
          * digit they stand for, so a code or a number can still be typed in Hex's Arabic digits' layout. */
-        fun symbolHolds(c: Char, currency: Char? = null): List<String> {
+        fun symbolHolds(c: Char, currency: Char? = null, arabic: Boolean = false, latinDigits: Boolean = false): List<String> {
             arabicDigits[c]?.let { return listOf(c.toString(), it.toString()) }
+            if (c == '%' && arabic) return listOf("٪", "‰", "℅")
+            if (arabic && latinDigits && c in KeyboardLetters.DIGITS) {
+                val ar = KeyboardLetters.ARABIC_DIGITS[KeyboardLetters.DIGITS.indexOf(c)].toString()
+                val rest = symbols[c]?.drop(1).orEmpty().map { it.toString() }
+                return listOf(c.toString(), ar) + rest
+            }
             val held = if (currency != null && c == currency) "\$" + symbols.getValue('$') else symbols[c].orEmpty()
             return held.filter { it != currency }.map { it.toString() }
         }
@@ -275,5 +318,112 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         /** SwiftKey layout's held period: one row, the period under the finger. A sideways flick picks at once. */
         val swiftKeyPeriodHolds = listOf(listOf("!", ",", ".", "?"))
         const val SWIFTKEY_PERIOD_DEFAULT = 2
+
+        // Arabic diacritics (harakat) key on row 3: ◌َ on the key with ◌ُ hint; long-press opens all 9 marks + tatweel.
+        const val ARABIC_HARAKAT_KEY_LABEL = "\u25CC\u064E"
+        const val ARABIC_HARAKAT_KEY_HINT = "\u25CC\u064F"
+        const val ARABIC_HARAKAT_TAP = "\u064E"
+        val arabicHarakatHolds: List<List<String>> = listOf(
+            listOf("\u25CC\u064E", "\u25CC\u064F", "\u25CC\u0650", "\u25CC\u0651", "\u25CC\u0652"),
+            listOf("\u25CC\u064B", "\u25CC\u064C", "\u25CC\u064D", "\u0640"),
+        )
+        fun stripDottedCircle(text: String): String = text.replace("\u25CC", "")
+
+        /** Arabic period key's held punctuation: Arabic question/comma/semicolon first, then symbols; percent follows [percent]. */
+        fun arabicPeriodHolds(percent: Char = KeyboardLetters.ARABIC_PERCENT): List<List<String>> = listOf(
+            listOf("؟", "،", "؛", "!", ".", ":"),
+            listOf("-", "(", ")", "\"", "'", "/"),
+            listOf("«", "»", "_", "&", percent.toString(), "+"),
+        )
+        const val ARABIC_PERIOD_DEFAULT = 0
+
+        /** Visible corner hint for an Arabic letter key (digits/hamzas/symbols), or null when none applies. */
+        fun arabicHint(c: Char, row: Int, index: Int, numberRow: Boolean, style: ArabicLayoutStyle,
+                       currency: Char? = null, latinDigits: Boolean = false): String? = when (row) {
+            0 -> if (!numberRow) {
+                if (index in KeyboardLetters.ARABIC_DIGITS.indices)
+                    (if (latinDigits) KeyboardLetters.DIGITS[index] else KeyboardLetters.ARABIC_DIGITS[index]).toString()
+                else if (c == 'ج') (currency ?: '﷼').toString()
+                else if (c == 'د') "*"
+                else null
+            } else when (c) {
+                'ه' -> "ة"
+                'ج' -> (currency ?: '﷼').toString()
+                'د' -> "*"
+                else -> null
+            }
+            1, 2 -> when (c) {
+                'ش' -> "@"
+                'س' -> "#"
+                'ي' -> if (style == ArabicLayoutStyle.Arabic2) "ى" else "ئ"
+                'ب' -> "&"
+                'ل' -> "لا"
+                'ا' -> "أ"
+                'ت' -> "("
+                'ن' -> "-"
+                'م' -> "+"
+                'ك' -> "\""
+                'ة' -> "/"
+                'و' -> "ؤ"
+                'ط' -> "!"
+                'ذ' -> ":"
+                'د' -> "*"
+                'ظ' -> "_"
+                'ز' -> (if (latinDigits) '%' else KeyboardLetters.ARABIC_PERCENT).toString()
+                'ر' -> "؛"
+                'ء' -> "أ"
+                'ؤ' -> "'"
+                'ى' -> "ئ"
+                'ث' -> "؟"
+                else -> null
+            }
+            else -> null
+        }
+
+        /** Hold-and-lift options for an Arabic letter key. When [arabicHints] is on, the first option always equals
+         * [arabicHint] so holding and lifting types the hinted character directly. When off, falls back to
+         * [options](c, "ar") (or Arabic 2's expanded forms so ء is reachable on ا). */
+        fun arabicHoldsFor(c: Char, row: Int, index: Int, numberRow: Boolean, arabicHints: Boolean,
+                           style: ArabicLayoutStyle, currency: Char? = null, latinDigits: Boolean = false): List<String> {
+            if (!arabicHints) return options(c, if (style == ArabicLayoutStyle.Arabic2) KeyboardLetters.ARABIC_2 else "ar")
+            return when {
+                row == 0 -> when {
+                    !numberRow && index in 0..9 -> {
+                        val primary = (if (latinDigits) KeyboardLetters.DIGITS[index] else KeyboardLetters.ARABIC_DIGITS[index]).toString()
+                        val alt = (if (latinDigits) KeyboardLetters.ARABIC_DIGITS[index] else KeyboardLetters.DIGITS[index]).toString()
+                        if (c == 'ه') listOf(primary, alt, "ة", "ه") else listOf(primary, alt, c.toString())
+                    }
+                    c == 'ج' -> listOf((currency ?: '﷼').toString(), "$", "ج").distinct()
+                    c == 'د' -> listOf("*", "×", "د")
+                    numberRow && c == 'ه' -> listOf("ة", "ه")
+                    else -> emptyList()
+                }
+                else -> when (c) {
+                    'ا' -> if (style == ArabicLayoutStyle.Arabic2) listOf("أ", "إ", "آ", "ء", "ا") else listOf("أ", "إ", "آ", "ا")
+                    'ي' -> if (style == ArabicLayoutStyle.Arabic2) listOf("ى", "ئ", "ي") else listOf("ئ", "ى", "ي")
+                    'ل' -> listOf("لا", "لأ", "لإ", "لآ", "ل")
+                    'و' -> listOf("ؤ", "و")
+                    'ش' -> listOf("@", "ش")
+                    'س' -> listOf("#", "س")
+                    'ب' -> listOf("&", "ب")
+                    'ت' -> listOf("(", ")", "ت")
+                    'ن' -> listOf("-", "_", "ن")
+                    'م' -> listOf("+", "=", "م")
+                    'ك' -> listOf("\"", "«", "»", "ك")
+                    'ة' -> listOf("/", "ه", "ة")
+                    'ط' -> listOf("!", "؟", "ط")
+                    'ذ' -> listOf(":", "؛", "ذ")
+                    'د' -> listOf("*", "×", "د")
+                    'ظ' -> listOf("_", "ـ", "ظ")
+                    'ز' -> if (latinDigits) listOf("%", "٪", "ز") else listOf("٪", "%", "ز")
+                    'ر' -> listOf("؛", "،", "ر")
+                    'ء' -> listOf("أ", "إ", "ؤ", "ئ", "ء")
+                    'ؤ' -> listOf("'", "و", "ؤ")
+                    'ى' -> listOf("ئ", "ي", "ى")
+                    'ث' -> listOf("؟", "?", "ث")
+                    else -> listOf(c.toString())
+                }
+            }
+        }
     }
 }
