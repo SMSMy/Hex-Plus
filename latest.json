@@ -1,17 +1,17 @@
 {
-  "versionCode": 9,
-  "versionName": "0.3.1-plus",
-  "version": "0.3.1-plus",
+  "versionCode": 10,
+  "versionName": "0.3.2-plus",
+  "version": "0.3.2-plus",
   "minSdk": 31,
-  "published": "2026-12-25T10:10:07Z",
+  "published": "2026-12-25T15:32:07Z",
   "notes": [
-    "Hex+ 0.3.1-plus (build 9)",
+    "Hex+ 0.3.2-plus (build 10)",
     "تحديث مباشر داخل التطبيق وعبر زر صغير في شريط الكيبورد (تنزيل + تحقق SHA-256 + تثبيت بنقرة)",
-    "SHA-256: 3d35e425c545ca1d675f50fb8b1d3f45cc4021c8f733fcae448577b3b2b90b7d"
+    "SHA-256: 45734ffae0bfe94b171c01f02b37abdd919f78259afd878cb79220d3773d3cfb"
   ],
   "apk": {
-    "url": "https://github.com/SMSMy/Hex-Plus/releases/download/v0.3.1-plus/Hex-Plus-0.3.1-plus.apk",
-    "size": 77565833,
-    "sha256": "3d35e425c545ca1d675f50fb8b1d3f45cc4021c8f733fcae448577b3b2b90b7d"
+    "url": "https://github.com/SMSMy/Hex-Plus/releases/download/v0.3.2-plus/Hex-Plus-0.3.2-plus.apk",
+    "size": 77697025,
+    "sha256": "45734ffae0bfe94b171c01f02b37abdd919f78259afd878cb79220d3773d3cfb"
   }
 }
