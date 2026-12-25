@@ -27,6 +27,19 @@ internal class AssistantQuery(private val changed: (String) -> Unit, private val
         text = (text + value).take(MAX); changed(text)
     }
 
+    /** Inserts dictated or pasted text into the request bar without submitting on newlines. */
+    fun insertText(value: String) {
+        val clean = value.replace(Regex("[\\r\\n]+"), " ").trim()
+        if (clean.isEmpty()) return
+        val sep = if (text.isNotEmpty() && !text.last().isWhitespace()) " " else ""
+        text = (text + sep + clean).take(MAX); changed(text)
+    }
+
+    fun clear() {
+        if (text.isEmpty()) return
+        text = ""; changed(text)
+    }
+
     fun delete() {
         if (text.isEmpty()) return
         text = text.dropLast(DeleteSlide.lastCharacter(text)); changed(text)
@@ -129,4 +142,23 @@ internal object AssistantText {
         recording: Boolean,
         clipKeysEmpty: Boolean,
     ): Boolean = assistantReady && !secure && learnsTyping && !compact && idle && !choosing && !recording && clipKeysEmpty
+
+    /** Resolves clipboard text for «اكتب لي»: prefers a safe live primary clip (so copying inside «اكتب لي» pastes
+     * immediately) and falls back to the newest text entry in Clipboard history when enabled. Sensitive clips and
+     * secure/no-learning fields always yield null and never fall back to history. */
+    fun resolveClipboardText(
+        primaryText: CharSequence?,
+        primaryIsText: Boolean,
+        primarySensitive: Boolean,
+        historyEnabled: Boolean,
+        historyItems: () -> List<CopiedText>,
+        secureField: Boolean,
+        noLearning: Boolean,
+    ): String? {
+        if (secureField || noLearning || primarySensitive) return null
+        safeClipText(primaryText, isTextMime = primaryIsText, sensitive = false, secureField = false, noLearning = false)
+            ?.let { return it }
+        if (!historyEnabled) return null
+        return latestClipboardText(historyItems())?.take(MAX_INPUT_CHARS)
+    }
 }

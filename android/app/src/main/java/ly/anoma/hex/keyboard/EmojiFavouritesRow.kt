@@ -46,6 +46,7 @@ internal class EmojiFavouritesRow(context: Context, private val quiet: Int) : Ho
     private fun chip(emoji: String, pinned: Boolean) = TextView(context).apply {
         text = emoji
         textSize = 22f
+        typeface = android.graphics.Typeface.DEFAULT
         gravity = Gravity.CENTER
         setPadding(dp(9), 0, dp(9), 0)
         contentDescription = context.getString(

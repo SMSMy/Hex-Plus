@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Give emojis inside androidx.emoji2's EmojiPickerView balanced breathing room and stop Arabic category titles from overlapping rows. -->
+    <dimen name="emoji_picker_emoji_view_padding">6dp</dimen>
+    <dimen name="emoji_picker_category_name_height">38dp</dimen>
+    <dimen name="emoji_picker_category_name_padding_top">12dp</dimen>
+</resources>

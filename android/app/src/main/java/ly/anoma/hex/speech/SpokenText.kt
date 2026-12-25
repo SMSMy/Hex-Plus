@@ -69,6 +69,8 @@ internal object SpokenText {
         "tr" -> "(?-i:[ıI]ı+|[eE]ee+|[ıI]mm+|[hH]ımm+|[hH]mm*)"
         // Indonesian "eee", "emm" and "hmm", but never "e" or "eh", which are interjections ("eh, kamu di mana?").
         "id" -> indonesianSounds
+        // Arabic pure hesitation sounds only (never real words like "يعني" or "اه").
+        "ar" -> "ام{2,}|أمم+|إمم+|م{3,}|آ{2,}|هم{2,}"
         else -> null
     }
 
@@ -76,7 +78,7 @@ internal object SpokenText {
 
     private fun stripFillers(text: String, fillers: String?): String {
         if (fillers == null) return collapse(text)
-        return collapse(text.replace(Regex("(?iu)(?:^|(?<=[\\s,]))(?:$fillers)(?=[\\s,.!?]|$),?\\s*"), " "))
+        return collapse(text.replace(Regex("(?iu)(?:^|(?<=[\\s,،]))(?:$fillers)(?=[\\s,.!?،؟]|$)[,،]?\\s*"), " "))
     }
 
     private fun collapse(text: String) =
@@ -97,7 +99,7 @@ internal object SpokenText {
         return normalized.split('\n').joinToString("\n", transform = ::endingSentence)
     }
 
-    private const val sentenceClosers = ".!?…\"”)]:,;。！？」』）"
+    private const val sentenceClosers = ".!?…\"”)]:,;؟؛،。！？」』）"
 
     private fun endingSentence(line: String): String {
         val last = line.lastOrNull() ?: return line
@@ -127,7 +129,7 @@ internal object SpokenText {
     private fun endsSentence(chars: CharSequence, i: Int): Boolean {
         val c = chars[i]
         if (c in "。！？") return true
-        if (c !in ".!?…") return false
+        if (c !in ".!?…؟") return false
         return i + 1 == chars.length || chars[i + 1].isWhitespace()
     }
 

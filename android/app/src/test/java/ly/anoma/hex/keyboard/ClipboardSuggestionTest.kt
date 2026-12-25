@@ -181,6 +181,20 @@ class ClipboardSuggestionTest {
         assertTrue(showUpdateDot(hasBadge = true, idle = true, choosing = false, secure = false))
         assertFalse(showUpdateDot(hasBadge = true, idle = true, choosing = false, secure = true))
         assertFalse(showUpdateDot(hasBadge = true, idle = false, choosing = false, secure = false))
+        assertEquals(UpdatePulseMode.Off, updatePulseMode(active = false, animatorsEnabled = true))
+        assertEquals(UpdatePulseMode.Off, updatePulseMode(active = false, animatorsEnabled = false))
+        assertEquals(UpdatePulseMode.Animated, updatePulseMode(active = true, animatorsEnabled = true))
+        assertEquals(UpdatePulseMode.Static, updatePulseMode(active = true, animatorsEnabled = false))
+        assertTrue(showHexAura(idle = true, choosing = false, secure = false))
+        assertFalse(showHexAura(idle = false, choosing = false, secure = false))
+        assertFalse(showHexAura(idle = true, choosing = true, secure = false))
+        assertFalse(showHexAura(idle = true, choosing = false, secure = true))
+        val (s1, e1) = hexAuraSegmentBounds(0.93f, 0.34f)
+        assertEquals(0.59f, s1, 0.001f)
+        assertEquals(0.93f, e1, 0.001f)
+        val (s2, e2) = hexAuraSegmentBounds(0f, 0.34f)
+        assertEquals(0.66f, s2, 0.001f)
+        assertEquals(0f, e2, 0.001f)
 
         assertTrue(
             showAssistantButton(

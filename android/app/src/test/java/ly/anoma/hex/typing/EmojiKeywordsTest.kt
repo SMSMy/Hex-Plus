@@ -2,6 +2,7 @@ package ly.anoma.hex.typing
 
 import java.io.File
 import ly.anoma.hex.keyboard.EmojiQuery
+import ly.anoma.hex.keyboard.emojiSearchStartScrollX
 import ly.anoma.hex.keyboard.emojiStarters
 import ly.anoma.hex.keyboard.searchBoost
 import ly.anoma.hex.speech.Spoken
@@ -109,7 +110,11 @@ class EmojiKeywordsTest {
     }
 
     // Labs › Keyboard › Emoji search: the iPhone panel's ranking over the bundled index.
-    private val search = EmojiSearch.parse(File("src/main/assets/emoji/search-en.txt").readLines(Charsets.UTF_8).asSequence())
+    private val search = EmojiSearch.parse(
+        File("src/main/assets/emoji/search-en.txt").readLines(Charsets.UTF_8).asSequence(),
+        arabicLines = File("src/main/assets/emoji/search-ar.txt").readLines(Charsets.UTF_8).asSequence(),
+    )
+    private val searchEnOnly = EmojiSearch.parse(File("src/main/assets/emoji/search-en.txt").readLines(Charsets.UTF_8).asSequence())
 
     @Test fun searchFindsEmojiByNameAndKeyword() {
         assertTrue(search.size > 1800)
@@ -118,6 +123,28 @@ class EmojiKeywordsTest {
         assertTrue("😂" in search.search("laugh").take(10))
         assertTrue("🎉" in search.search("party").take(5))
         assertEquals("red heart", search.name("❤️"))
+        assertEquals(searchEnOnly.search("heart", boost = searchBoost(emptyList())).take(20),
+            search.search("heart", boost = searchBoost(emptyList())).take(20))
+        assertEquals(searchEnOnly.search("thumbs up").take(10), search.search("thumbs up").take(10))
+    }
+
+    @Test fun arabicSearchFindsEmojiAndFoldsArabicOrthography() {
+        assertEquals("وردة", search.name("🌹", arabic = true))
+        assertTrue("🌹" in search.search("ورد").take(5))
+        assertTrue("🌹" in search.search("وردة").take(5))
+        assertTrue("🌹" in search.search("ورده").take(5))
+        assertTrue("❤️" in search.search("قلب").take(15))
+        assertTrue("❤️" in search.search("القلب").take(15))
+        assertTrue("😂" in search.search("ضحك").take(5))
+        assertTrue("☕" in search.search("قهوة").take(5))
+        assertTrue("☕" in search.search("قهوه").take(5))
+        assertTrue("☕" in search.search("قهو").take(5))
+        assertTrue("🎉" in search.search("مبروك").take(5))
+        assertTrue("🔥" in search.search("نار").take(15))
+        assertTrue("👍" in search.search("تمام").take(15))
+        assertEquals(listOf("القلب", "ورده"), EmojiSearch.words("ٱلْقَلْبُ وُرْدَة"))
+        assertEquals(listOf("كيفك", "حبي"), EmojiSearch.words("كيفكَ  حبى"))
+        assertTrue(search.search("ورد").size <= 80)
     }
 
     @Test fun searchMatchesWordStartsWhateverTheCase() {
@@ -129,11 +156,17 @@ class EmojiKeywordsTest {
         assertEquals(emptyList<String>(), search.search(""))
     }
 
+    @Test fun emojiSearchStartScrollPositionHandlesRtlAndLtr() {
+        assertEquals(300, emojiSearchStartScrollX(isRtl = true, contentWidth = 1000, viewportWidth = 700))
+        assertEquals(0, emojiSearchStartScrollX(isRtl = true, contentWidth = 500, viewportWidth = 700))
+        assertEquals(0, emojiSearchStartScrollX(isRtl = false, contentWidth = 1000, viewportWidth = 700))
+    }
+
     @Test fun searchRanksWholeNameWordsFirstAndYourUseAmongEquals() {
         val parsed = EmojiSearch.parse(sequenceOf("# comment", "🅰\tcat face|pet", "🅱\tcatalog|cat", "🅲\tdog|cat", "🅳\tsmall cat|kitten"))
         assertEquals(listOf("🅰", "🅳", "🅱", "🅲"), parsed.search("cat"))
         assertEquals(listOf("🅳", "🅰", "🅱", "🅲"), parsed.search("cat", boost = searchBoost(listOf("🅳"))))
-        assertEquals(listOf("🅲"), EmojiSearch.parse(sequenceOf("🅲\tdog|cat", "🅰\tcat")) { it != "🅰" }.search("cat"))
+        assertEquals(listOf("🅲"), EmojiSearch.parse(sequenceOf("🅲\tdog|cat", "🅰\tcat"), drawable = { it != "🅰" }).search("cat"))
     }
 
     @Test fun anEmptySearchOffersYourRecentEmojiFirst() {

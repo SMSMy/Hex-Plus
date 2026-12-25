@@ -63,9 +63,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var emojiSuggestions: Boolean
         get() = prefs.getBoolean(EMOJI_SUGGESTIONS, false)
         set(value) { prefs.edit().putBoolean(EMOJI_SUGGESTIONS, value).apply() }
-    /** Labs › Keyboard › Emoji search: a search bar atop the emoji panel, the keys typing into it. Off by default. */
+    /** Labs › Keyboard › Emoji search: a search bar atop the emoji panel, the keys typing into it. On by default. */
     var emojiSearch: Boolean
-        get() = prefs.getBoolean(EMOJI_SEARCH, false)
+        get() = prefs.getBoolean(EMOJI_SEARCH, true)
         set(value) { prefs.edit().putBoolean(EMOJI_SEARCH, value).apply() }
     /** Labs › Keyboard › Emoji favourites: a row above the picker's grid with the emoji you pin, then the ones you use
      * most. Off by default. */

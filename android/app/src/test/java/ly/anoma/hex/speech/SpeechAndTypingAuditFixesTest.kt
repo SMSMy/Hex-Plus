@@ -64,6 +64,18 @@ class SpeechAndTypingAuditFixesTest {
         assertTrue(formatted.contains("@yahoo.com"))
     }
 
+    @Test fun arabicHesitationFillersStripPureSoundsAndPreserveRealWordsAndQuestionMark() {
+        assertEquals("كيفك؟", SpokenText.style("اممم، كيفك؟", Style.Polished, "ar"))
+        assertEquals("كيفك؟", SpokenText.style("إمم كيفك؟", Style.Polished, "ar"))
+        assertEquals("انا يعني ابغى اروح.", SpokenText.style("ممم انا يعني ابغى اروح", Style.Polished, "ar"))
+        assertEquals("آه.", SpokenText.style("آه", Style.Polished, "ar"))
+        assertEquals("أمه.", SpokenText.style("أمه", Style.Polished, "ar"))
+        assertEquals("همهمة.", SpokenText.style("همهمة", Style.Polished, "ar"))
+        assertEquals("مرحبا!", SpokenText.style("مرحبا اممم!", Style.Polished, "ar"))
+        assertEquals("وش هذا.", SpokenText.style("وش هذا همم", Style.Polished, "ar"))
+        assertEquals("وش هذا هم.", SpokenText.style("وش هذا هم", Style.Polished, "ar"))
+    }
+
     @Test fun speechFormattingUsesRootLocaleUnderTurkishDefaultLocale() {
         val previous = Locale.getDefault()
         try {

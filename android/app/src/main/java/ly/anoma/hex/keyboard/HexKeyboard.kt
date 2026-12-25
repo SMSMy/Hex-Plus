@@ -457,19 +457,21 @@ class HexKeyboard : InputMethodService() {
     }
     internal fun readAssistantClipboard(): String? {
         if (engine.secure || !engine.learnsTyping) return null
-        if (feedback.clipboardHistory) {
-            val entries = ClipboardHistory.items(this)
-            return AssistantText.latestClipboardText(entries)?.take(AssistantText.MAX_INPUT_CHARS)
-        }
-        val desc = clipboard?.primaryClipDescription ?: return null
-        val extras = desc.extras
+        val desc = runCatching { clipboard?.primaryClipDescription }.getOrNull()
+        val isText = desc?.hasMimeType("text/*") == true
+        val extras = desc?.extras
         val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
-        val isText = desc.hasMimeType("text/*")
-        if (!isText || sensitive) return null
-        val clip = runCatching { clipboard?.primaryClip }.getOrNull() ?: return null
-        val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
-        return AssistantText.safeClipText(text, isTextMime = isText, sensitive = sensitive,
-            secureField = engine.secure, noLearning = !engine.learnsTyping)
+        val clip = if (isText && !sensitive) runCatching { clipboard?.primaryClip }.getOrNull() else null
+        val primaryText = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+        return AssistantText.resolveClipboardText(
+            primaryText = primaryText,
+            primaryIsText = isText,
+            primarySensitive = sensitive,
+            historyEnabled = feedback.clipboardHistory,
+            historyItems = { ClipboardHistory.items(this) },
+            secureField = engine.secure,
+            noLearning = !engine.learnsTyping,
+        )
     }
     internal fun runAssistantTool(tool: AiTool, input: String, onResult: (AiCallResult) -> Unit) {
         val config = aiPrefs.tools
@@ -1247,6 +1249,32 @@ class HexKeyboard : InputMethodService() {
         view?.notice(StripNotice(getString(R.string.keyboard_note_swipe, language), getString(R.string.keyboard_note_dismiss),
             tap = {}, dismiss = {}))
     }
+    private var assistantSpeechTarget: java.lang.ref.WeakReference<AssistantQuery>? = null
+    internal val dictatingForAssistant get() = assistantSpeechTarget?.get() != null
+    internal fun beginAssistantSpeech(): Boolean {
+        val q = engine.assistantQuery ?: return false
+        if (engine.secure || !capture.canStart ||
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            view?.assistantBarStatus(capture.phase, idleHint())
+            return false
+        }
+        cancelAutoCheck(clearHistory = false)
+        assistantSpeechTarget = java.lang.ref.WeakReference(q)
+        capture.start(preferences.options(nextEnglish, allowAi = false), field.current)
+        nextEnglish = null
+        return true
+    }
+    internal fun toggleAssistantSpeech() = when (capture.phase) {
+        SpeechPhase.Idle, SpeechPhase.Transcribing -> { beginAssistantSpeech(); Unit }
+        SpeechPhase.Opening, SpeechPhase.Listening -> finishSpeech()
+    }
+    internal fun cancelAssistantSpeech() {
+        assistantSpeechTarget = null
+        capture.cancelLatest()
+        if (view?.assistantRequestOpen == true && capture.phase == SpeechPhase.Idle) {
+            view?.assistantBarStatus(SpeechPhase.Idle, null)
+        }
+    }
     internal fun beginSpeech(): Boolean {
         if (engine.secure || currentInputConnection == null || !capture.canStart ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -1254,6 +1282,7 @@ class HexKeyboard : InputMethodService() {
             return false
         }
         cancelAutoCheck(clearHistory = false)
+        assistantSpeechTarget = null
         view?.closeAssistant()
         engine.clearForDictation()
         capture.start(preferences.options(nextEnglish, allowAi = allowAiForField(engine.secure, engine.learnsTyping)), field.current)
@@ -1333,6 +1362,11 @@ class HexKeyboard : InputMethodService() {
         // Hands-free dictation can outlast the display timeout; a hidden IME would cancel it.
         window?.window.keepAwake(phase)
         val spoken = speechNote(note)
+        if (view?.assistantRequestOpen == true) {
+            view?.assistantBarStatus(phase, spoken)
+            if (phase == SpeechPhase.Idle) assistantSpeechTarget = null
+            return
+        }
         val voice = bar
         if (voice != null) {
             voice.status(phase, spoken ?: barText(phase))
@@ -1363,11 +1397,25 @@ class HexKeyboard : InputMethodService() {
     /** A dictation's text, for the field it was spoken in ([spokenIn]): typed there even with the keyboard hidden, or
      * dropped when that field is gone. */
     private fun commitSpeech(text: String, heard: String, options: SpeechOptions, spokenIn: Int) {
+        val target = assistantSpeechTarget
+        if (target != null) {
+            assistantSpeechTarget = null
+            val q = target.get()
+            if (q != null && q === engine.assistantQuery) q.insertText(text)
+            return
+        }
         if (field.takes(spokenIn, currentInputConnection != null, engine.secure)) insertSpoken(text, heard, options)
         else keep(text, heard, options, field.appOf(spokenIn))
         leaveVoiceOnly()
     }
     private fun commitSpeechWithId(requestId: Long, text: String, heard: String, options: SpeechOptions, spokenIn: Int) {
+        val target = assistantSpeechTarget
+        if (target != null) {
+            assistantSpeechTarget = null
+            val q = target.get()
+            if (q != null && q === engine.assistantQuery) q.insertText(text)
+            return
+        }
         if (field.takes(spokenIn, currentInputConnection != null, engine.secure)) {
             insertSpoken(text, heard, options, spokenIn, requestId, text)
         } else keep(text, heard, options, field.appOf(spokenIn))

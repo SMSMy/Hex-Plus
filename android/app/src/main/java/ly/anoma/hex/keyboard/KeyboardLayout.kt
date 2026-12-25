@@ -193,12 +193,12 @@ internal object KeyboardMetrics {
     const val SPACE = 4f
     const val PERIOD = 1f
     const val ENTER = 1.5f
-    /** The emoji grid's cell, as Gboard's (a 45 dp row pitch, nine across in portrait). */
-    const val EMOJI_CELL = 45f
-    const val EMOJI_CELL_LANDSCAPE = 38f
+    /** The emoji grid's cell: 9 balanced columns on portrait phones with clean breathing room around each glyph. */
+    const val EMOJI_CELL = 44f
+    const val EMOJI_CELL_LANDSCAPE = 36f
     /** The emoji picker's own category bar above the grid, and a category's title in it. */
     const val EMOJI_HEADER = 42f
-    const val EMOJI_TITLE = 24f
+    const val EMOJI_TITLE = 38f
     /** Gboard's emoji panel stands this much taller than its keyboard (Pixel 8 emulator: 325 px). */
     const val EMOJI_GROW = 124f
 

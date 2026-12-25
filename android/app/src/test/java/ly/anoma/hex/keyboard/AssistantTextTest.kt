@@ -141,6 +141,13 @@ class AssistantTextTest {
         assertEquals("مرح ", latest)
         q.delete()
         assertEquals("مرح", latest)
+        q.insertText("  سطر أول\nسطر ثانٍ  ")
+        assertEquals("مرح سطر أول سطر ثانٍ", latest)
+        q.clear()
+        assertEquals("", latest)
+        q.insertText("   ")
+        assertEquals("", latest)
+        q.insertText("مرح")
         q.enter()
         assertEquals("مرح", submitted)
 
@@ -154,6 +161,42 @@ class AssistantTextTest {
         assertEquals(AssistantQuery.MAX, capped.text.length)
         capped.type("\n")
         assertEquals("CAPPED", submitted)
+    }
+
+    @Test fun resolveClipboardTextPrefersSafePrimaryClipAndFallsBackRespectingPrivacy() {
+        val history = listOf(CopiedText("from history", copiedAt = 500L))
+        assertEquals(
+            "live clip",
+            AssistantText.resolveClipboardText(
+                primaryText = "live clip", primaryIsText = true, primarySensitive = false,
+                historyEnabled = true, historyItems = { history }, secureField = false, noLearning = false,
+            ),
+        )
+        assertEquals(
+            "from history",
+            AssistantText.resolveClipboardText(
+                primaryText = null, primaryIsText = false, primarySensitive = false,
+                historyEnabled = true, historyItems = { history }, secureField = false, noLearning = false,
+            ),
+        )
+        assertNull(
+            AssistantText.resolveClipboardText(
+                primaryText = "secret", primaryIsText = true, primarySensitive = true,
+                historyEnabled = true, historyItems = { history }, secureField = false, noLearning = false,
+            ),
+        )
+        assertNull(
+            AssistantText.resolveClipboardText(
+                primaryText = "live clip", primaryIsText = true, primarySensitive = false,
+                historyEnabled = true, historyItems = { history }, secureField = true, noLearning = false,
+            ),
+        )
+        assertNull(
+            AssistantText.resolveClipboardText(
+                primaryText = "live clip", primaryIsText = true, primarySensitive = false,
+                historyEnabled = true, historyItems = { history }, secureField = false, noLearning = true,
+            ),
+        )
     }
 
     @Test fun keyboardEngineRoutesKeysToAssistantQueryWithoutTouchingField() {

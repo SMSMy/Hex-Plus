@@ -50,9 +50,18 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         }
         setBackgroundColor(context.getColor(R.color.keyboard))
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
-        assistantBar = AssistantRequestBar(context, paints,
+        assistantBar = AssistantRequestBar(
+            context,
+            paints,
             submit = { prompt -> closeAssistantRequest(returnToPanel = true); assistant.runWriteRequest(prompt) },
-            close = { closeAssistantRequest(returnToPanel = true) }).apply { visibility = GONE }
+            close = { closeAssistantRequest(returnToPanel = true) },
+            copy = { text -> ime.copyAssistantResult(text) },
+            paste = { ime.readAssistantClipboard()?.let { ime.engine.assistantQuery?.insertText(it) } },
+            hexTap = { ime.toggleAssistantSpeech() },
+            hexHoldStart = { ime.beginAssistantSpeech() },
+            hexHoldEnd = { ime.finishSpeech() },
+            hexCancel = { ime.cancelAssistantSpeech() },
+        ).apply { visibility = GONE }
         addView(assistantBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (compact) keys.visibility = GONE
@@ -142,12 +151,14 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         strip.update()
         ime.assistantUiChanged()
     }
+    fun assistantBarStatus(phase: SpeechPhase, note: String?) = assistantBar.speechStatus(phase, note)
     fun openAssistantRequest() {
         if (compact || strip.recording) return
         closeMenu(configure = false); closeEmoji()
         ime.engine.clearForDictation()
         assistant.visibility = GONE; keys.visibility = VISIBLE; strip.visibility = GONE
         assistantBar.visibility = VISIBLE
+        assistantBar.speechStatus(SpeechPhase.Idle, null)
         strip.choosing = false; strip.menuClosed(); strip.update()
         ime.engine.askAssistant(AssistantQuery(
             changed = { assistantBar.show(it) },
@@ -157,6 +168,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         ime.assistantUiChanged()
     }
     fun closeAssistantRequest(returnToPanel: Boolean = true) {
+        if (ime.dictatingForAssistant) ime.cancelAssistantSpeech()
         if (assistantBar.visibility != VISIBLE && ime.engine.assistantQuery == null) return
         ime.engine.askAssistant(null)
         assistantBar.visibility = GONE; strip.visibility = VISIBLE
@@ -213,7 +225,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         cue(this.phase, phase); this.phase = phase
         val idle = phase == SpeechPhase.Idle
         strip.prepare(phase, hint)
-        if (!idle) { heldAt = null; closeMenu(); closeAssistant(configure = false) }
+        if (!idle && !ime.dictatingForAssistant) { heldAt = null; closeMenu(); closeAssistant(configure = false) }
         strip.status(phase, hint, menu.visibility == VISIBLE || assistantOpen, note)
         // Keep the snapshotted paste language visible until this dictation has finished.
         if (idle) keys.refreshSpace()

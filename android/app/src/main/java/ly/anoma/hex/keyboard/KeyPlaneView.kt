@@ -263,8 +263,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             talks = { current?.let { it.swiftKey && !it.symbols } == true },
             type = { option -> if (option != null) ime.engine.type(LetterFeedback.stripDottedCircle(option)) else comma.performClick() })
         bottomSlides[comma] = { ime.engine.type(commaText(current)) }
-        // Emoji on the letters (or globe key when enabled: tap switches language, hold opens emoji); on the symbol
-        // pages Gboard's 1234 key, which opens its number pad.
+        // Emoji on the letters (or globe key when enabled: tap switches language, hold opens emoji with a mini smiley badge);
+        // on the symbol pages Gboard's 1234 key, which opens its number pad.
         emojiKey = caps.icon(R.drawable.ic_emoji, context.getString(R.string.keyboard_emoji), caps.key, {
             when {
                 current?.symbols == true -> ime.engine.pad(Pad.Symbols)
@@ -276,6 +276,20 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useInter(500); setTextColor(ink)
             gravity = Gravity.CENTER; includeFontPadding = false; setLineSpacing(0f, 0.9f); visibility = GONE
         }, FrameLayout.LayoutParams(-1, -1))
+        // Mini emoji badge in the bottom-end corner when the globe key is active, making long-press-for-emoji unmistakable.
+        emojiKey.face.addView(FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(caps.key)
+            }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_emoji)
+                imageTintList = ColorStateList.valueOf(quiet)
+            }, FrameLayout.LayoutParams(px(12f), px(12f), Gravity.CENTER))
+            visibility = GONE
+        }, FrameLayout.LayoutParams(px(14f), px(14f), Gravity.BOTTOM or Gravity.END).apply {
+            marginEnd = px(2f); bottomMargin = px(4f)
+        })
         emojiKey.textEntry = false
         typesOnLift(emojiKey, preview = { null }, holds = { emptyList() },
             longAction = { if (current?.symbols != true && ime.feedback.globeKey) host::openEmoji else null },
@@ -408,16 +422,15 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         var at = 0f
         for ((key, width) in gboardBottom()) { bottom.add(key, at, width); at += width }
         for (k in markKeys) bottom.add(k, 10f, 0f)
-        // Gboard's emoji panel ends with ABC and delete; Hex puts a space bar between them.
+        // Gboard's emoji panel ends with ABC and delete. Keep a transparent, non-clickable spacer in the middle so
+        // KeyRowLayout does not stretch ABC/delete across the empty center, with no useless space-bar box drawn.
         val letters = caps.cap(context.getString(R.string.keyboard_letters_label), context.getString(R.string.keyboard_letters),
             modifier, 17f) { host.closeEmoji(); ime.engine.letters() }
         letters.textEntry = false
         typesOnLift(letters, preview = { null }, holds = { emptyList() }, type = { letters.performClick() })
-        val emojiSpace = caps.cap("", context.getString(R.string.keyboard_space), caps.key, 14f) { ime.engine.space() }
-        emojiSpace.sound = AudioManager.FX_KEYPRESS_SPACEBAR
-        typesOnLift(emojiSpace, preview = { null }, holds = { emptyList() }, type = { emojiSpace.performClick() })
+        val emojiGap = View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         emojiBottom.add(letters, 0f, KeyboardMetrics.MODE)
-        emojiBottom.add(emojiSpace, KeyboardMetrics.MODE, 10f - 2 * KeyboardMetrics.MODE)
+        emojiBottom.add(emojiGap, KeyboardMetrics.MODE, 10f - 2 * KeyboardMetrics.MODE)
         emojiBottom.add(newDeleteKey(), 10f - KeyboardMetrics.MODE, KeyboardMetrics.MODE)
         emojiBottom.visibility = GONE
         addView(emojiBottom, LayoutParams(LayoutParams.MATCH_PARENT, rowHeight + bottomExtra))
@@ -649,9 +662,23 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val showGlobe = !symbols && globeKey
         emojiIcon.setImageResource(if (showGlobe) R.drawable.ic_globe else R.drawable.ic_emoji)
         emojiIcon.visibility = if (symbols) GONE else VISIBLE
+        val iconLp = emojiIcon.layoutParams as FrameLayout.LayoutParams
+        val wantSize = px(if (showGlobe) 20f else 24f)
+        val wantGravity = if (showGlobe) Gravity.TOP or Gravity.START else Gravity.CENTER
+        val wantStart = if (showGlobe) px(5f) else 0
+        val wantTop = if (showGlobe) px(8f) else 0
+        if (iconLp.width != wantSize || iconLp.gravity != wantGravity || iconLp.marginStart != wantStart || iconLp.topMargin != wantTop) {
+            iconLp.width = wantSize; iconLp.height = wantSize
+            iconLp.gravity = wantGravity
+            iconLp.marginStart = wantStart; iconLp.topMargin = wantTop
+            emojiIcon.layoutParams = iconLp
+        }
         val padLabel = emojiKey.face.getChildAt(1) as TextView
         padLabel.visibility = if (symbols) VISIBLE else GONE
         padLabel.text = context.getString(if (page.easternArabicDigits) R.string.keyboard_pad_label_arabic else R.string.keyboard_pad_label)
+        val emojiHintBadge = emojiKey.face.getChildAt(2) as FrameLayout
+        emojiHintBadge.visibility = if (showGlobe) VISIBLE else GONE
+        (emojiHintBadge.background as? GradientDrawable)?.setColor(caps.key)
         emojiKey.contentDescription = context.getString(when {
             symbols -> R.string.keyboard_pad
             showGlobe -> R.string.keyboard_switch_language
@@ -920,20 +947,37 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         // With the number row on, the panel takes its place too, so the keyboard keeps its height.
         val height = upperHeight(current) + reach + extra + grow
         searchGrow = grow; searchStrip = extra
-        // Labs › Keyboard › Emoji search: its bar takes the top of the panel, the grid the rest.
-        val bar = if (ime.feedback.emojiSearch) px(EmojiSearchBar.HEIGHT) else 0
-        val bars = searchBar ?: if (bar > 0) EmojiSearchBar(context, quiet, caps.key) { beginSearch() }.also { searchBar = it; addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, bar)) } else null
-        bars?.visibility = if (bar > 0) VISIBLE else GONE
-        // Labs › Keyboard › Emoji favourites: one row of emoji above the grid, the panel's height unchanged; nothing to
-        // offer yet, and the grid keeps the whole panel.
+        // Remove the space-wasting permanent search bar above the grid: place a search button beside the clock icon inside
+        // EmojiPickerView's header row instead, and open the keyboard with a single ready emoji row on tap.
+        searchBar?.visibility = GONE
         val favs = favouritesRow(px(EmojiFavourites.HEIGHT))
-        val gridHeight = height - bar - if (favs?.shown == true) px(EmojiFavourites.HEIGHT) else 0
-        val p = picker?.also { it.setRecentEmojiProvider(recents); it.post { it.toTop() } } ?: EmojiPickerView(ContextThemeWrapper(context, R.style.HexEmoji)).also { p ->
+        val gridHeight = height - if (favs?.shown == true) px(EmojiFavourites.HEIGHT) else 0
+        val searchBarVisible = ime.feedback.emojiSearch
+        val p = picker?.also {
+            it.setRecentEmojiProvider(recents)
+            it.post { it.attachHeaderSearchButton(searchBarVisible); it.scaleEmojiCells(0.78f); it.toTop() }
+        } ?: EmojiPickerView(ContextThemeWrapper(context, R.style.HexEmoji)).also { p ->
             p.setRecentEmojiProvider(recents)
             p.setOnEmojiPickedListener { item ->
                 // Gboard's tap as an emoji is chosen; the picker's own view plays the click.
                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
                 ime.engine.type(item.emoji)
+            }
+            p.setPadding(px(6f), 0, px(6f), 0)
+            // EmojiPickerView inflates emoji_picker.xml asynchronously inside showEmojiPickerView(),
+            // so watch its children instead of assuming child 0 exists on the first post().
+            p.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View, child: View) {
+                    child.post {
+                        p.attachHeaderSearchButton(searchBarVisible)
+                        p.scaleEmojiCells(0.78f)
+                    }
+                }
+                override fun onChildViewRemoved(parent: View, child: View) = Unit
+            })
+            p.post {
+                p.attachHeaderSearchButton(searchBarVisible)
+                p.scaleEmojiCells(0.78f)
             }
             picker = p; addView(p, headerCount(), LayoutParams(LayoutParams.MATCH_PARENT, gridHeight))
         }
@@ -1005,8 +1049,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
             ime.engine.typeIntoField(emoji)
             recents.recordSelection(emoji)
+        }, clearQuery = {
+            ime.engine.emojiQuery?.clear()
         }, close = ::endSearch).also { search = it; addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, 0)) }
-        view.size(maxOf(searchGrow, px(KeyboardMetrics.EMOJI_CELL)), searchStrip)
+        view.size(px(50f), maxOf(px(46f), searchStrip))
         ime.engine.searchEmoji(EmojiQuery(changed = { refreshSearch() }, done = ::endSearch))
         ime.emojiSearchOpen(true)
         picker?.visibility = GONE; emojiBottom.visibility = GONE; searchBar?.visibility = GONE; favourites?.visibility = GONE
@@ -1024,7 +1070,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         search?.visibility = GONE; rows.visibility = GONE; bottom.visibility = GONE
         // The panel's Recently used row again, with what the search picked.
         picker?.setRecentEmojiProvider(recents)
-        picker?.visibility = VISIBLE; emojiBottom.visibility = VISIBLE; searchBar?.visibility = VISIBLE
+        picker?.visibility = VISIBLE; emojiBottom.visibility = VISIBLE; searchBar?.visibility = GONE
         favourites?.visibility = if (favourites?.shown == true) VISIBLE else GONE
     }
 
@@ -1040,9 +1086,69 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             text.isBlank() -> emojiStarters(recent, index, SEARCH_RESULTS)
             else -> index.search(text, SEARCH_RESULTS, searchBoost(recent))
         }
-        view.show(text, emoji) { index?.name(it) }
+        view.show(text, emoji) { index?.name(it, arabic = ime.layoutLanguage == ly.anoma.hex.speech.Spoken.Arabic) }
     }
     private var pickerSized = 0
+    /** Inserts a compact Search icon button directly beside the Clock/Recents icon inside EmojiPickerView's own header
+     * row (no extra vertical bar above the grid). In RTL Arabic it sits on the right of the clock icon; in LTR on the left. */
+    private fun EmojiPickerView.attachHeaderSearchButton(show: Boolean) {
+        val header = findViewById<View>(androidx.emoji2.emojipicker.R.id.emoji_picker_header) ?: return
+        val parent = header.parent as? LinearLayout ?: return
+        if (parent.tag == "hex_header_wrap") {
+            parent.getChildAt(0)?.visibility = if (show) VISIBLE else GONE
+            return
+        }
+        val headerIndex = parent.indexOfChild(header)
+        if (headerIndex < 0) return
+        val headerLp = header.layoutParams
+        val headerHeight = headerLp?.height?.takeIf { it > 0 } ?: px(KeyboardMetrics.EMOJI_HEADER)
+        val searchBtn = FrameLayout(context).apply {
+            isFocusable = true
+            contentDescription = context.getString(R.string.emoji_search_hint)
+            setOnClickListener { beginSearch() }
+            visibility = if (show) VISIBLE else GONE
+            val ripple = android.util.TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)) {
+                setBackgroundResource(ripple.resourceId)
+            }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_action_search)
+                imageTintList = ColorStateList.valueOf(quiet)
+            }, FrameLayout.LayoutParams(px(20f), px(20f), Gravity.CENTER))
+        }
+        parent.removeViewAt(headerIndex)
+        val wrap = LinearLayout(context).apply {
+            tag = "hex_header_wrap"
+            orientation = HORIZONTAL
+            // EmojiPickerView's header RecyclerView always lays out its tabs LTR with the clock icon on the left,
+            // so keeping the wrapper LTR places the search icon directly beside the clock icon in both Arabic and English.
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+            addView(searchBtn, LayoutParams(px(40f), LayoutParams.MATCH_PARENT))
+            addView(header, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        }
+        parent.addView(wrap, headerIndex, LayoutParams(LayoutParams.MATCH_PARENT, headerHeight))
+    }
+
+    private fun EmojiPickerView.scaleEmojiCells(scale: Float) {
+        val body = findViewById<ViewGroup>(androidx.emoji2.emojipicker.R.id.emoji_picker_body) ?: return
+        if (body.tag == "hex_scaled") return
+        body.tag = "hex_scaled"
+        fun applyScale(v: View) {
+            // EmojiView extends View directly; category headers are FrameLayout (ViewGroup) and empty placeholders are TextView.
+            // Checking by hierarchy instead of class name stays 100% safe under R8 minification.
+            if (v !is ViewGroup && v !is TextView && v !is ImageView) {
+                v.scaleX = scale
+                v.scaleY = scale
+            }
+        }
+        for (i in 0 until body.childCount) applyScale(body.getChildAt(i))
+        body.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = applyScale(child)
+            override fun onChildViewRemoved(parent: View, child: View) = Unit
+        })
+    }
+
     /** The picker back at Recently used: its tab for them (the icon's clickable item), tapped. */
     private fun EmojiPickerView.toTop() {
         val name = context.getString(R.string.emoji_category_recent)

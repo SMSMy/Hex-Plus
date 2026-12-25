@@ -47,6 +47,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val quiet = color(R.color.quiet)
     private val key = color(R.color.key)
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private val darkTheme = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val stripHeight = px(if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP)
     private val centre = px(if (landscape) KeyboardMetrics.STRIP_CENTER_LANDSCAPE else KeyboardMetrics.STRIP_CENTER)
     private val side = px(KeyboardMetrics.SIDE)
@@ -83,12 +84,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
     private val assistantKey = toolButton(R.drawable.ic_sparkles, R.string.ai_assistant_title) { host.openAssistant() }
     private val clipboardKey = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
-    // Compact turquoise/emerald update pill in the strip + subtle dot on the Hex key when an update exists.
+    // Compact turquoise/emerald update pill in the strip + permanent luxury hexagonal comet aura on the Hex key.
     private val updateKey = LinearLayout(context)
     private val updateIcon = ImageView(context)
     private val updateText = TextView(context)
-    private val updateDot = View(context)
-    private var updateDotShown = false
+    private val hexAura = HexAuraView(context, px(KeyboardMetrics.MARK).toFloat(), darkTheme)
     private var activeUpdateBadge: ly.anoma.hex.updates.Updates.KeyboardBadge? = null
     private var toolsPinned = false
     // Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard right beside the Hex key while the strip is idle.
@@ -422,27 +422,19 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
         hexKey.apply {
             isFocusable = true
+            clipChildren = false
+            clipToPadding = false
             hexFace.isDuplicateParentStateEnabled = true
             addView(hexFace, LayoutParams(pill, pill, Gravity.CENTER))
             mark.setImageResource(R.drawable.ic_hex_plus_mark); mark.imageTintList = null
             addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
+            // Drawn on top of the mark so the gliding cyan/turquoise hexagonal comet hugs the exact outer hexagon rim.
+            addView(hexAura, LayoutParams(dp(42), dp(42), Gravity.CENTER))
             check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
             addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
             spinner.indeterminateTintList = ColorStateList.valueOf(ink)
             spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            updateDot.apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0xFF14B8A6.toInt())
-                    setStroke(maxOf(1, (1.5f * density).roundToInt()), color(R.color.keyboard))
-                }
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                visibility = GONE
-            }
-            addView(updateDot, LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(4); marginEnd = dp(4)
-            })
             setOnClickListener { ime.toggleSpeech() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
         }
@@ -770,21 +762,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             if (showLabel) updateKey.setPadding(dp(8), 0, dp(10), 0) else updateKey.setPadding(0, 0, 0, 0)
             updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
         }
-        val dotVisible = showUpdateDot(
+        val auraActive = showHexAura(idle = idle, choosing = choosing, secure = ime.engine.secure)
+        val updateHighlight = showUpdateDot(
             hasBadge = badge != null,
             idle = idle,
             choosing = choosing,
             secure = ime.engine.secure,
         )
-        updateDot.visibility = if (dotVisible) VISIBLE else GONE
-        if (dotVisible && !updateDotShown) {
-            updateDot.animate().cancel()
-            updateDot.alpha = 0.35f
-            updateDot.scaleX = 0.65f
-            updateDot.scaleY = 0.65f
-            updateDot.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320L).start()
-        }
-        updateDotShown = dotVisible
+        hexAura.setAura(active = auraActive, highlighted = updateHighlight)
         styleMenuHeader(choosing)
         menuKey.text = context.getString(when {
             choosing -> R.string.keyboard_menu_done
@@ -953,7 +938,13 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         hexKey.isPressed = false
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        update()
+    }
+
     override fun onDetachedFromWindow() {
+        hexAura.setAura(active = false, highlighted = false)
         removeCallbacks(copyExpired)
         removeCallbacks(otpExpired)
         cancelGestures()
@@ -1057,3 +1048,13 @@ internal fun showUpdateDot(
     choosing: Boolean,
     secure: Boolean,
 ): Boolean = hasBadge && idle && !choosing && !secure
+
+/** How the Hex key's turquoise update glow should render: hidden when no update is offered, pulsing when the system
+ * allows animations, or a steady visible ring when Android's animator duration scale is 0. */
+internal enum class UpdatePulseMode { Off, Static, Animated }
+
+internal fun updatePulseMode(active: Boolean, animatorsEnabled: Boolean): UpdatePulseMode = when {
+    !active -> UpdatePulseMode.Off
+    animatorsEnabled -> UpdatePulseMode.Animated
+    else -> UpdatePulseMode.Static
+}

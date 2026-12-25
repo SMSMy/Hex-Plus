@@ -385,7 +385,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (steps == 0) Image(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp),
                                 colorFilter = ColorFilter.tint(colorResource(R.color.quiet)))
                             Spacer(Modifier.width(4.dp)); Label(status, muted = true, size = 14)
-                            if (steps > 0) Label("  ${navArrow()}", muted = true)
+                            if (steps > 0) NavChevron(colorResource(R.color.quiet), size = 16)
                         }
                     }
                 }
@@ -906,17 +906,24 @@ private fun reflow(lines: List<String>) = buildString {
         if (note != null) Label(note, size = 13, muted = true, lines = noteLines, direction = noteDirection)
     }
 }
-@Composable private fun navArrow(): String =
-    if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›"
+@Composable private fun NavChevron(tint: androidx.compose.ui.graphics.Color, size: Int = 18) {
+    Image(
+        painterResource(R.drawable.ic_chevron_end),
+        contentDescription = null,
+        modifier = Modifier.size(size.dp),
+        colorFilter = ColorFilter.tint(tint),
+    )
+}
 
 @Composable internal fun Entry(title: String, note: String? = null, value: String = "›", action: (() -> Unit)? = null,
                                titleLines: Int = 1, noteLines: Int = 2, noteDirection: TextDirection? = null) {
     val click = if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier
-    val displayValue = if (value == "›") navArrow() else value
+    val isChevron = value == "›"
     Row(Modifier.fillMaxWidth().then(click).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RowTitle(title, note, noteLines, titleLines, noteDirection)
-        if (displayValue.isNotEmpty() && (action != null || value != "›")) Label(displayValue, muted = true, size = if (value == "›") 22 else 15)
+        if (isChevron && action != null) NavChevron(colorResource(R.color.quiet))
+        else if (value.isNotEmpty() && !isChevron) Label(value, muted = true, size = 15)
     }
 }
 @Composable internal fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true, noteLines: Int = 2,
@@ -1006,7 +1013,7 @@ private fun reflow(lines: List<String>) = buildString {
             }
             Label(subtitle, size = 13, muted = true, lines = 2)
         }
-        Label(navArrow(), muted = true, size = 22)
+        NavChevron(colorResource(R.color.quiet))
     }
 }
 
