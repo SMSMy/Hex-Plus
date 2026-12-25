@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <new>
 #include <string>
 #include <vector>
@@ -133,6 +134,85 @@ Java_ly_anoma_hex_speech_Parakeet_decode(JNIEnv *env, jobject, jlong handle, jsh
         bytes += '\n' + std::to_string(word.t0_ms) + '\t' + std::to_string(word.t1_ms) + '\t' + word.text;
     }
     // JNI's modified UTF-8 is not standard UTF-8 (notably for supplementary code points).
+    auto result = env->NewByteArray(static_cast<jsize>(bytes.size()));
+    if (result) env->SetByteArrayRegion(result, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<const jbyte *>(bytes.data()));
+    return result;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+// Primary on-device speech model: Cohere Transcribe 2 Nano (cohere_v2) through transcribe.cpp. Supports either one
+// explicit language ("ar", "en") or automatic language detection over comma-separated allowed_languages ("ar,en"),
+// falling back to the first listed language. Text-only output (no word timestamps) with clean style when enabled.
+// Returns UTF-8 "<detected_or_empty>\n<transcript_text>", or nullptr on failure/abort.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_ly_anoma_hex_speech_Parakeet_decodeCohere(JNIEnv *env, jobject, jlong handle, jshortArray samples, jint count,
+                                               jstring language, jboolean clean, jlong job) {
+    try {
+    auto session = reinterpret_cast<transcribe_session *>(handle);
+    if (!session || !samples || count < 1 || count > env->GetArrayLength(samples) || !language) return nullptr;
+    std::vector<float> pcm(count);
+    jshort page[2048];
+    for (int i = 0; i < count; i += 2048) {
+        const int n = std::min(2048, count - i);
+        env->GetShortArrayRegion(samples, i, n, page);
+        if (env->ExceptionCheck()) return nullptr;
+        for (int j = 0; j < n; ++j) pcm[i + j] = page[j] / 32768.0f;
+    }
+    const char *lang_chars = env->GetStringUTFChars(language, nullptr);
+    if (!lang_chars) return nullptr;
+    std::string lang_str(lang_chars);
+    env->ReleaseStringUTFChars(language, lang_chars);
+    std::vector<std::string> languages;
+    for (size_t at = 0; languages.size() < 3;) {
+        const size_t comma = std::min(lang_str.find(',', at), lang_str.size());
+        std::string code = lang_str.substr(at, comma - at);
+        if (!code.empty()) languages.push_back(code);
+        if (comma == lang_str.size()) break;
+        at = comma + 1;
+    }
+    if (languages.empty()) return nullptr;
+    std::vector<const char *> allowed;
+    for (const auto &code : languages) allowed.push_back(code.c_str());
+
+    transcribe_run_params params;
+    transcribe_run_params_init(&params);
+    params.timestamps = TRANSCRIBE_TIMESTAMPS_NONE;
+    params.transcript_style = clean ? TRANSCRIBE_TRANSCRIPT_STYLE_CLEAN : TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM;
+    if (languages.size() == 1) {
+        params.language = languages[0].c_str();
+    } else {
+        params.language = nullptr;
+        params.allowed_languages = allowed.data();
+        params.n_allowed_languages = static_cast<int32_t>(allowed.size());
+        params.fallback_language = languages[0].c_str();
+        params.min_allowed_mass = 0.0f; // cohere_v2 default 0.9f
+    }
+    struct AbortGuard {
+        transcribe_session *s;
+        ~AbortGuard() { transcribe_set_abort_callback(s, nullptr, nullptr); }
+    } clear_abort{session};
+    transcribe_set_abort_callback(session, [](void *mine) { return abandoned.load() == *static_cast<const jlong *>(mine); }, &job);
+#ifndef NDEBUG
+    const auto started = std::chrono::steady_clock::now();
+#endif
+    const transcribe_status status = transcribe_run(session, pcm.data(), count, &params);
+#ifndef NDEBUG
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "cohere %s in %lld ms, %d samples, lang=%s style=%s",
+                        status == TRANSCRIBE_OK ? "complete" : status == TRANSCRIBE_ERR_ABORTED ? "abandoned" : "failed",
+                        static_cast<long long>(ms), count, lang_str.c_str(), clean ? "clean" : "verbatim");
+#endif
+    const bool salvage = status == TRANSCRIBE_ERR_OUTPUT_TRUNCATED || status == TRANSCRIBE_ERR_OUTPUT_REPETITION;
+    if (status != TRANSCRIBE_OK && !(salvage && abandoned.load() != job)) return nullptr;
+    const char *text = transcribe_full_text(session);
+    if (!text || !*text) return nullptr;
+    const char *detected = languages.size() > 1 ? transcribe_detected_language(session) : nullptr;
+    std::string bytes;
+    if (detected && std::strchr(detected, '\n') == nullptr) bytes.append(detected);
+    bytes.push_back('\n');
+    bytes.append(text);
     auto result = env->NewByteArray(static_cast<jsize>(bytes.size()));
     if (result) env->SetByteArrayRegion(result, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<const jbyte *>(bytes.data()));
     return result;

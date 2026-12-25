@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -99,6 +100,17 @@ class MainActivity : ComponentActivity() {
     }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { notificationRevision++ }
+    private val importModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ModelStore.cohere.importUri(this, uri) { ok ->
+                Toast.makeText(
+                    this,
+                    if (ok) getString(R.string.model_import_ok) else getString(R.string.model_import_invalid),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,19 +139,20 @@ class MainActivity : ComponentActivity() {
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
         refresh()
         Thread { BankSwitch.restorePinnedShortcuts(applicationContext) }.start()
-        ModelStore.small.refresh(this)
+        ModelStore.cohere.refresh(this)
         ModelStore.english.refresh(this)
         setContent {
             HexTheme {
                 BackHandler(page == 2) { go(1) }
                 BackHandler(page == 1 && setup.ready) { go(3) }
-                val model = ModelStore.small.state.collectAsState().value
+                val model = ModelStore.cohere.state.collectAsState().value
                 if (page == 3) HexSettings(setup, speech, typing, model, ::modelRowAction,
                     phase, transcript, notice, ::dictate, { capture.cancel(sound = true) }, { transcript = "" }, { go(it) },
                     { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     askNotificationPermission = ::requestNotificationPermission,
                     notificationRevision = notificationRevision,
-                    startPage = startPage)
+                    startPage = startPage,
+                    importModel = { importModel.launch(arrayOf("*/*")) })
                 else SetupScreen(page, setup, ::go, ::askForMic,
                     enable = { enabling = true; startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     choose = { imm.showInputMethodPicker() }, model = model, download = ::downloadModel, rowAction = ::modelRowAction,
@@ -158,11 +171,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     /** The speech model's download, from setup's first tap: it waits for Wi-Fi on mobile data (ModelStore). */
-    private fun downloadModel() = ModelStore.small.download(this)
+    private fun downloadModel() = ModelStore.cohere.download(this)
     /** The speech model row's action: Download or Try again, or, while it waits for Wi-Fi, the download on mobile data. */
     private fun modelRowAction() {
-        if (ModelStore.small.state.value == ModelStore.State.WaitingForWifi) ModelStore.small.useMobileData(this)
-        else ModelStore.small.download(this)
+        if (ModelStore.cohere.state.value == ModelStore.State.WaitingForWifi) ModelStore.cohere.useMobileData(this)
+        else ModelStore.cohere.download(this)
     }
     private fun go(target: Int) {
         val next = target.coerceIn(1, 3)

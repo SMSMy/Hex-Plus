@@ -852,11 +852,12 @@ internal object OpenCodeClient {
     private fun systemPrompt(language: String, instruction: String, vocabulary: List<String>): String {
         val isArabic = language.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT) == "ar"
         val dialectRule = if (isArabic) {
-            "CRITICAL — ARABIC DIALECT DETECTION & PRESERVATION:\n" +
+            "CRITICAL — ARABIC DIALECT DETECTION & PRESERVATION + ASR RECOVERY:\n" +
                 "- First detect the exact Arabic variety in the transcript (Saudi/Gulf/Najdi/Hijazi, Egyptian, Levantine, Iraqi, Yemeni, Sudanese, Maghrebi, or Modern Standard Arabic/fusha).\n" +
-                "- If the speaker used a dialect (colloquial Arabic), KEEP THAT EXACT SAME DIALECT word for word in register, grammar, pronouns and phrasing. NEVER convert dialect words into Modern Standard Arabic (fusha) and NEVER mix dialects (e.g., keep Gulf/Saudi words like ابغى/أبغى، وش، عشان، مرة، كويس، ما أدري، حق، اللي، مو; Egyptian words like عايز، إيه، كده، أوي; Levantine words like بدي، شو، مشان، هيك، كتير).\n" +
+                "- If the speaker used a dialect (colloquial Arabic), KEEP THAT EXACT SAME DIALECT in register, grammar, pronouns and phrasing. NEVER convert dialect words into Modern Standard Arabic (fusha) and NEVER mix dialects (e.g., keep Gulf/Saudi words like ابغى/أبغى، وش، عشان، مرة، كويس، ما أدري، حق، اللي، مو; Egyptian words like عايز، إيه، كده، أوي; Levantine words like بدي، شو، مشان، هيك، كتير).\n" +
                 "- Only if the speaker clearly used Modern Standard Arabic (fusha), keep it in clean, crisp, natural modern Arabic — never stiff, archaic or robotic translationese.\n" +
-                "- Fix speech-recognition errors, spelling, hamza only where natural for that variety, and punctuation WITHOUT flattening or formalizing the speaker's natural voice.\n"
+                "- Actively fix speech-recognition (Whisper/ASR) errors in context: repair misheard or garbled words using sentence meaning and phonetic similarity, fix wrong word splits or merges (such as ال / و / في / ما attached or detached incorrectly), correct confused letters (ة/ه/ت، أ/إ/ا، ى/ي، ض/ظ، ق/غ/ك), and remove spurious mid-sentence periods inserted at speech pauses.\n" +
+                "- Restore clean, natural Arabic punctuation (، ؟ .) in the speaker's own variety without flattening or formalizing their natural voice.\n"
         } else {
             "- Keep the speaker's exact language variety, register and tone, names, numbers and technical terms.\n"
         }
@@ -867,7 +868,7 @@ internal object OpenCodeClient {
             "sentence of your own.\n\n" +
             "Clean up the transcript so it reads naturally as the speaker actually meant to write it:\n" +
             "- Remove filler words, false starts, hesitations, repetitions and slips of the tongue.\n" +
-            "- Fix punctuation, capitalization (in English), spelling and speech-recognition errors.\n" +
+            "- Fix punctuation, capitalization (in English), spelling, grammar and speech-recognition errors.\n" +
             "- Break long run-on speech into clean, readable sentences without over-rewriting what already sounds natural.\n" +
             dialectRule +
             "- Do not add facts, opinions, answers or information that the speaker didn't say.\n\n" +

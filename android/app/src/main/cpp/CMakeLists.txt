@@ -42,16 +42,16 @@ target_link_options(hexspeech PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 add_custom_command(TARGET hexspeech POST_BUILD VERBATIM
     COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:hexspeech> -P ${CMAKE_CURRENT_LIST_DIR}/check-imports.cmake)
 
-# Faster English dictation (Labs): transcribe.cpp at the commit desktop Hex pins, in a library of its own,
-# libhexenglish.so, loaded only when that switch is on. It vendors its own ggml, which builds whisper.cpp's targets'
-# names, so it is a separate CMake build. The same patch keeps ggml_abort in process, and a second one leaves only
-# Parakeet in transcribe.cpp's model registry, so the linker drops the other families. Either failing to apply fails
-# the build.
+# Faster English dictation (Labs) and optional Arabic model (Cohere Transcribe 2 Nano): transcribe.cpp at the commit
+# desktop Hex pins, in a library of its own, libhexenglish.so, loaded only when one of those switches is on. It vendors
+# its own ggml, which builds whisper.cpp's targets' names, so it is a separate CMake build. The same patch keeps
+# ggml_abort in process, and a second one leaves only Parakeet and Cohere v2 in transcribe.cpp's model registry, so the
+# linker drops the other families. Either failing to apply fails the build.
 include(ExternalProject)
 set(HEXENGLISH_FLAGS "-fvisibility=hidden -ffunction-sections -fdata-sections")
 ExternalProject_Add(transcribe_cpp
-    URL https://codeload.github.com/anomalyco/transcribe.cpp/tar.gz/60bed89dab84f7c1fddc3a17ad7fa8a27ddfba19
-    URL_HASH SHA256=45dbe23f9d061ba9182ff93770c61fa608cd53c8f3b6503c4efca1c9fd1045f6
+    URL https://codeload.github.com/anomalyco/transcribe.cpp/tar.gz/e5570b1e4584eacfb075d245366dc22a940e0f6e
+    URL_HASH SHA256=bf3057dfcc8f30fb6a65037429923876ac93822a171c4ad92f56b2a7b1fd0b96
     TLS_VERIFY ON
     DOWNLOAD_EXTRACT_TIMESTAMP ON
     PATCH_COMMAND ${PATCH_EXECUTABLE} -p1 -N -t -F0 -i ${CMAKE_CURRENT_LIST_DIR}/ggml-no-debugger.patch

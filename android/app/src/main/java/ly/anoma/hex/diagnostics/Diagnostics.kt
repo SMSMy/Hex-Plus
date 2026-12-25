@@ -208,7 +208,7 @@ internal object Diagnostics {
             processorLine("${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}", cores, SpeechModel.debugRatings),
             "Memory: ${gb(memory.totalMem)} total, ${gb(memory.availMem)} available" + if (memory.lowMemory) ", low" else "",
             "Speech: ${SpeechModel.threads} threads, $library, downloaded model " +
-                (if (ModelStore.small.installed(c) != null) "installed" else "not installed") +
+                (if (ModelStore.cohere.installed(c) != null) "installed" else "not installed") +
                 "; dictation threads: ${SpeechModel.threads} ${runCatching { poolWords(SpeechModel.dictationCores()) }.getOrDefault("not known")}",
             fasterEnglishLine(SpeechPreferences(c).fastEnglish, ModelStore.english.installed(c) != null,
                 engineFor(SpeechPreferences(c).options(null))),
@@ -564,6 +564,7 @@ private fun schedLine(parts: Map<String, String>) = parts.entries.joinToString("
 internal fun ranOn(ran: RanOn) = when (ran) {
     RanOn.Standard -> "standard dictation"
     RanOn.Faster -> "faster English dictation"
+    RanOn.Cohere -> "Cohere Transcribe 2 Nano"
     RanOn.NoFile -> "standard dictation, as faster English dictation's download is missing or failed its check"
     RanOn.LowMemory -> "standard dictation, as the phone was low on memory for faster English dictation"
     RanOn.LoadFailed -> "standard dictation, as faster English dictation's model didn't load"

@@ -9,6 +9,10 @@
 [![License](https://img.shields.io/badge/License-Upstream%20anomalyco%2Fhex-blue)](https://github.com/anomalyco/hex)
 [![Languages](https://img.shields.io/badge/Languages-العربية%20%7C%20English-0a8f63)]()
 
+<p align="center">
+  <img src="docs/screenshots/hex-plus-hero.gif" width="560" alt="Hex+ — لوحة مفاتيح عربية/إنجليزية وإملاء صوتي محلي"/>
+</p>
+
 [⬇️ تحميل أحدث إصدار (APK)](https://github.com/SMSMy/Hex-Plus/releases/latest) · [النسخة الإنجليزية ↓](#english)
 
 </div>
@@ -58,10 +62,10 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
   - **مؤقت · ساعة واحدة (مثل SwiftKey / Gboard)**، أو **يوم واحد**، أو **أسبوع واحد**.
 - **رموز التحقق (OTP)** من الحافظة لمدة 5 دقائق (بدون صلاحيات `READ_SMS`)، مع احترام كامل لـ `EXTRA_IS_SENSITIVE` وحقول كلمات المرور.
 
-### 🎙️ إملاء صوتي محلي (Whisper) + ترجمة
-- إملاء محلي بالكامل عبر **Whisper** من **العربية** و**الإنجليزية** (بدون إرسال صوت للخارج).
-- **ترجمة ما أقوله** (عربي ← إنجليزي) مع اختيار «لصق بالإنجليزية / لصق كما نُطق».
-- **تفريغ تدريجي أثناء التسجيل** وإظهار النص فورًا ثم تحسينه خلفيًا، وفلتر هلوسات مخصّص للعربية والإنجليزية.
+### 🎙️ إملاء صوتي محلي (Cohere Transcribe 2 Nano + Whisper احتياطي) + ترجمة
+- **النموذج الرئيسي:** **Cohere Transcribe 2 Nano** (`528 MB`، Apache 2.0، عبر `transcribe.cpp`) للعربية والإنجليزية والكشف التلقائي للغة (`العربية + الإنجليزية`)، مع فك كامل للجملة بسياق متصل واستيراد محلي موثّق لملف `.gguf` دون إعادة تنزيل.
+- **احتياطي مدمج وتلقائي:** **Whisper** للعمل الفوري قبل تنزيل النموذج، وعند انخفاض الذاكرة، وللترجمة **العربية ← الإنجليزية**، مع خيار **إملاء إنجليزي أسرع (Parakeet)** في المختبرات.
+- **دقة عربية محسّنة:** يُدخَل النص المحسَّن بواسطة الذكاء الاصطناعي مباشرةً دون ضياعه عند حركة المؤشر، مع تعليمات صريحة لإصلاح أخطاء التعرّف الصوتي والنقاط الزائفة مع الحفاظ الكامل على اللهجة، وفلتر هلوسات مخصّص للعربية والإنجليزية.
 
 ### 🤖 9 مزوّدين للذكاء الاصطناعي + مساعد الكتابة + مساعد الإعدادات
 - **المزوّدون المدعومون:** `OpenCode Models`، `OpenCode Go`، `Google Gemini` (واجهة أصلية بمفتاح في الترويسة `x-goog-api-key`)، `OpenAI`، `Anthropic Claude` (واجهة أصلية `x-api-key`)، `OpenRouter`، `DeepSeek`، `Groq`، و`مزوّد مخصّص HTTPS فقط`.
@@ -118,7 +122,7 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
 - **Arabic & English Keyboard:** 5 ready-made Arabic layouts with live mini previews, no unused Shift key, visible Harakat key, character-driven Arabic hints, smart punctuation, Latin-digit option, and a floating live *Try keyboard* bar.
 - **Offline Arabic Predictive Text:** 43,987-word frequency dictionary, 200 common phrases (1- and 2-word continuations), 5 dialect lists, local bigram learning, Gboard / SwiftKey / plain-text import, and a global *Predictive text* toggle.
 - **Full Clipboard Manager (Text + Images):** Instant top-strip copied pill with image thumbnail, 1-tap `📋` strip button, local `FileProvider` `commitContent` image pasting, OTP chips, and Samsung-style permanent vs SwiftKey/Gboard 1h / 24h / 7d retention modes.
-- **On-Device Dictation & Translation:** Local Whisper Arabic/English dictation + Arabic→English translation + hallucination filtering.
+- **On-Device Dictation & Translation:** Powered by **Cohere Transcribe 2 Nano** (`528 MB`, Apache-2.0, via `transcribe.cpp`) as the primary Arabic, English, and Automatic `[Arabic, English]` language-detection speech model, with built-in Whisper fallback (first launch, low memory, and Arabic→English translation), optional local `.gguf` import, Labs Parakeet fast English, and hallucination filtering.
 - **9 AI Providers + Writing & Settings Assistants:** OpenCode Models, OpenCode Go, Google Gemini, OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, and HTTPS Custom — each with its own encrypted Keystore API key and model, plus the natural-language **AI Settings Assistant** (47 whitelisted settings, preview-before-apply, 1-tap Undo).
 - **Direct In-App Updater & Keyboard Update Pill:** Downloads SHA-256-verified releases over HTTPS from GitHub Releases and launches Android's native package installer directly, with a compact update pill in the keyboard strip and a distinct embedded Hex+ icon.
 - **Banking-Apps Safe Keyboard Switch:** Lets you select banking apps (e.g., Al Rajhi) that switch automatically to the phone's own keyboard on open, pick the target keyboard, and pin "Safe Open" home-screen shortcuts — without spoofing system keyboard identity or bypassing bank security checks.

@@ -2,8 +2,10 @@ package ly.anoma.hex.speech
 
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Whether on-device streaming chunking during recording is compiled in (enabled after Epic E0 passed its gate). */
-internal const val PIPELINE_ENABLED = true
+/** Whether on-device streaming chunking during recording is compiled in. Disabled by default so Whisper decodes the
+ * full utterance with continuous cross-sentence context; slicing Arabic speech every 350ms pause or 8s forces
+ * `no_context = true` and shortened `audio_ctx <= 512`, degrading accuracy and injecting spurious mid-sentence periods. */
+internal const val PIPELINE_ENABLED = false
 internal const val PIPELINE_MIN_CHUNK_MS = 3_000
 internal const val PIPELINE_MAX_CHUNK_MS = 8_000
 internal const val PIPELINE_PAUSE_GAP_MS = 350

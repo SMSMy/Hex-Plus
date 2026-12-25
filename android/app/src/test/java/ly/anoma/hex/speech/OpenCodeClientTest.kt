@@ -693,6 +693,26 @@ class OpenCodeClientTest {
         assertEquals(null, speech.options(null, allowAi = aiAllowed(secure = true, learnsTyping = true)).ai)
     }
 
+    @Test fun polishArabicPromptPreservesDialectAndRepairsAsrWithoutWordForWord() {
+        var capturedBody = ""
+        TestServer { _, _, body ->
+            capturedBody = body
+            200 to replyJson("من الملاحظ أن العربية أصبحت سيئة جدًا في التقاطها.")
+        }.use { server ->
+            val opts = ai.copy(baseUrl = server.url)
+            val polished = OpenCodeClient.polish("من الملاحظ أن العربية. أصبح سيئا", opts, "ar")
+            assertEquals("من الملاحظ أن العربية أصبحت سيئة جدًا في التقاطها.", polished)
+            val root = AiJson.parseObject(capturedBody)!!
+            val messages = root.arr("messages")!!
+            val system = (messages.first() as Json.Obj).str("content")!!
+            assertTrue(system.contains("CRITICAL — ARABIC DIALECT DETECTION & PRESERVATION"))
+            assertTrue(system.contains("speech-recognition"))
+            assertTrue(system.contains("spurious mid-sentence periods"))
+            assertTrue(system.contains("grammar"))
+            assertFalse("Arabic prompt must not restrict polish to word-for-word transcription", system.contains("word for word"))
+        }
+    }
+
     private class FakeAiPrefs : android.content.SharedPreferences {
         private val map = HashMap<String, Any?>()
         @Synchronized override fun getAll(): MutableMap<String, *> = HashMap(map)

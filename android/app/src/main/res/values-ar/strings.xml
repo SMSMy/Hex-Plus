@@ -15,7 +15,7 @@
     <string name="setup_keyboard_enabled">اختر Hex من القائمة</string>
     <string name="setup_keyboard_off">فعّلها من قائمة Android، ثم عُد</string>
     <string name="setup_keyboard_warning">يحذّر Android من كل لوحة مفاتيح تفعّلها. لكن Hex يُبقي ما تكتبه داخل هذا الهاتف فقط ولا يرسله لأي مكان.</string>
-    <string name="setup_model_size">190 ميجابايت، التنزيل الوحيد الذي يحتاجه Hex</string>
+    <string name="setup_model_size">528 ميجابايت، التنزيل الوحيد الذي يحتاجه Hex</string>
     <string name="setup_language">اللغة</string>
     <string name="setup_language_phone">%1$s، لغة هاتفك</string>
     <!-- Automatic dictates in the phone's first language Hex has; the others are a hold of the space bar away. -->
@@ -45,16 +45,20 @@
 
     <!-- نموذج الكلام، في الإعداد وفي الإملاء -->
     <string name="model_title">نموذج الكلام</string>
-    <string name="model_ready">يعمل على هذا الهاتف، حتى دون اتصال</string>
+    <string name="model_ready">Cohere Transcribe 2 Nano · يعمل على هذا الهاتف، حتى دون اتصال</string>
     <string name="model_available">يتم استخدام النموذج المدمج الأصغر</string>
     <string name="model_stopped">توقف التنزيل. يتم استخدام النموذج المدمج الأصغر.</string>
     <string name="model_no_connection">لا يوجد اتصال. يتم استخدام النموذج المدمج الأصغر.</string>
     <string name="model_no_space">المساحة غير كافية. يتم استخدام النموذج المدمج الأصغر.</string>
-    <string name="model_loading">جارٍ تنزيل 190 ميجابايت · %1$d%%</string>
-    <string name="model_waiting_wifi">190 ميجابايت. يبدأ تلقائيًا عبر Wi-Fi.</string>
+    <string name="model_loading">جارٍ تنزيل 528 ميجابايت · %1$d%%</string>
+    <string name="model_waiting_wifi">528 ميجابايت. يبدأ تلقائيًا عبر Wi-Fi.</string>
     <string name="model_use_mobile_data">استخدام بيانات الجوال</string>
     <string name="model_download">تنزيل</string>
     <string name="model_try_again">إعادة المحاولة</string>
+    <string name="model_import">استيراد ملف النموذج (.gguf)…</string>
+    <string name="model_import_detail">انسخ ملف cohere-transcribe-2.0-nano-Q8_0.gguf المتحقق منه من الهاتف بدلًا من التنزيل.</string>
+    <string name="model_import_ok">تم استيراد النموذج والتحقق منه.</string>
+    <string name="model_import_invalid">الملف غير مطابق للنموذج المتحقق منه.</string>
 
     <!-- الرئيسية -->
     <string name="home_ready">جاهز</string>

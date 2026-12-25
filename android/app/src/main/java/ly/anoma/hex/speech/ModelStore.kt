@@ -6,7 +6,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
@@ -52,6 +55,10 @@ internal class ModelStore private constructor(private val name: String, private 
         /** Labs › Faster English dictation: NVIDIA's Parakeet TDT-CTC 110M, as transcribe.cpp's authors converted it. */
         val english = ModelStore("parakeet-tdt_ctc-110m", 135373280L, "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
             "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf",
+            "gguf", wifiFirst = true)
+        /** Primary speech model of Hex+: Cohere Transcribe 2 Nano (456M, Apache-2.0, Q8_0 GGUF). */
+        val cohere = ModelStore("cohere-transcribe-2.0-nano", 527797280L, "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
             "gguf", wifiFirst = true)
     }
 
@@ -143,6 +150,94 @@ internal class ModelStore private constructor(private val name: String, private 
     @Synchronized internal fun endedStopped(mine: Int, dir: File): Boolean {
         if (generation == mine) { running = false; return false }
         if (transferring == mine && !waiting) { partIn(dir).delete(); File(dir, fileName).delete(); progress.value = State.Available }
+        return true
+    }
+
+    /** Imports a locally staged model file from [uri] (e.g. a desktop `.gguf`), verifying exact size and SHA-256
+     * before atomically replacing the active model. Never leaves unverified bytes behind. */
+    @Synchronized fun importUri(context: Context, uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        val app = context.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        if (installed(app) != null) {
+            progress.value = State.Ready
+            main.post { onResult(true) }
+            return
+        }
+        if (running) return
+        val mine = begin()
+        progress.value = State.Loading(0)
+        Thread({
+            val ok = try {
+                if (app.noBackupFilesDir.usableSpace <= size + 8_000_000) throw Failure(Problem.Space)
+                app.contentResolver.openInputStream(uri)?.use { input -> importStreamIn(app.noBackupFilesDir, input, mine) }
+                    ?: throw Failure(Problem.Server)
+            } catch (_: Deleted) {
+                null
+            } catch (_: Throwable) {
+                false
+            }
+            var delivered: Boolean? = null
+            synchronized(this) {
+                if (endedStopped(mine, app.noBackupFilesDir)) {
+                    // Cancelled while copying: leave state to delete().
+                } else if (ok == true) {
+                    running = false
+                    waiting = false
+                    checked = File(app.noBackupFilesDir, fileName)
+                    forgetMobileData(app)
+                    progress.value = State.Ready
+                    delivered = true
+                } else if (ok == false) {
+                    progress.value = State.Available
+                    delivered = false
+                } else {
+                    progress.value = State.Available
+                }
+            }
+            delivered?.let { result -> main.post { onResult(result) } }
+        }, "Hex $name import").start()
+    }
+
+    /** Copies [input] into [dir]'s part file, verifying exact [size] and [hash]; moves into place on match. */
+    internal fun importStreamIn(dir: File, input: InputStream, mine: Int): Boolean {
+        val part = partIn(dir)
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        owned(mine) { part.delete() }
+        input.use { stream ->
+            owned(mine) { FileOutputStream(part, false) }.use { output ->
+                val buf = ByteArray(128 * 1024)
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    total += n
+                    if (total > size) {
+                        output.close()
+                        owned(mine) { part.delete() }
+                        return false
+                    }
+                    digest.update(buf, 0, n)
+                    owned(mine) {
+                        output.write(buf, 0, n)
+                        progress.value = State.Loading((total * 100 / size).toInt().coerceAtMost(99))
+                    }
+                }
+                owned(mine) { output.fd.sync() }
+            }
+        }
+        if (total != size) {
+            owned(mine) { part.delete() }
+            return false
+        }
+        if (digest.digest().joinToString("") { "%02x".format(it) } != hash) {
+            owned(mine) { part.delete() }
+            return false
+        }
+        synchronized(this) {
+            if (generation != mine) throw Deleted()
+            Files.move(part.toPath(), File(dir, fileName).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }
         return true
     }
 

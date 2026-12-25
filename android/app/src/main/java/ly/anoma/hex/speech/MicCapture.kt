@@ -362,6 +362,16 @@ internal class MicCapture(
         hasQueued = queue.isNotEmpty(),
     )
 
+    private fun whisperModelTag(options: SpeechOptions? = null): String = runCatching {
+        when {
+            options != null && engineFor(options) == Engine.Cohere && ModelStore.cohere.installed(context) != null -> "cohere_nano"
+            options != null && engineFor(options) == Engine.English && ModelStore.english.installed(context) != null -> "parakeet"
+            ModelStore.cohere.installed(context) != null -> "cohere_nano"
+            ModelStore.small.installed(context) != null -> "small"
+            else -> "tiny"
+        }
+    }.getOrDefault("unknown")
+
     private fun publish(value: SpeechPhase, note: String? = null) {
         phase = value
         update(value, note)
@@ -490,7 +500,7 @@ internal class MicCapture(
                     aiDiag("polish skipped: numbers only, place=$place")
                 }
                 aiDiag("dictation: place=$place decode=${decodeMs}ms polish=0ms chars=${formatted.length}->${formatted.length} " +
-                    "model=${ai?.model ?: "-"} terms=${terms.size} translate=${options.translate}")
+                    "model=${ai?.model ?: "-"} whisper=${whisperModelTag(options)} terms=${terms.size} translate=${options.translate}")
                 complete(ticket, noteText, formatted, cleaned, options)
             }
         }
@@ -618,7 +628,7 @@ internal class MicCapture(
         } else {
             val length = text?.length ?: 0
             aiDiag("dictation: place=$place decode=${decodeMs}ms polish=0ms chars=$length->$length " +
-                "model=${ai?.model ?: "-"} terms=${terms.size} translate=${options.translate}")
+                "model=${ai?.model ?: "-"} whisper=${whisperModelTag(options)} terms=${terms.size} translate=${options.translate}")
         }
         complete(ticket, note, text, cleaned, options, failed = failed)
     }
@@ -641,7 +651,7 @@ internal class MicCapture(
         val asyncRaw = onPolished != null && !ticket.left && rawFirst()
         if (asyncRaw) {
             aiDiag("dictation: place=$place decode=${decodeMs}ms polish=async chars=${formatted.length} " +
-                "model=${ai.model} terms=${terms.size} translate=${options.translate}")
+                "model=${ai.model} whisper=${whisperModelTag(options)} terms=${terms.size} translate=${options.translate}")
             completeOnMain(ticket, noteText, formatted, cleaned, options)
             pendingPolish.add(ticket)
             polishExecutor.execute {
@@ -669,7 +679,7 @@ internal class MicCapture(
                 else OpenCodeClient.polish(formatted, ai, lang, terms, ticket.polishCancel)
                 val polishMs = SystemClock.elapsedRealtime() - polishStart
                 aiDiag("dictation: place=$place decode=${decodeMs}ms polish=${polishMs}ms " +
-                    "chars=${formatted.length}->${polished.length} model=${ai.model} terms=${terms.size} translate=${options.translate}")
+                    "chars=${formatted.length}->${polished.length} model=${ai.model} whisper=${whisperModelTag(options)} terms=${terms.size} translate=${options.translate}")
                 main.post {
                     pendingPolish.remove(ticket)
                     if (ticket.cancelled) return@post

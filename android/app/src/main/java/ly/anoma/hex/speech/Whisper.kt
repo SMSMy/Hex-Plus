@@ -39,7 +39,7 @@ internal class LocalSpeech(private val app: Context) : Recognizer {
     override fun decode(pcm: ShortArray, count: Int, options: SpeechOptions, job: Long): Heard {
         val decoded = SpeechModel.decode(app, pcm, count, options, job)
         return Heard(decoded.text, if (decoded.lowMemory && lowMemoryNoteDue()) LOW_MEMORY_NOTE else null,
-            decoded.choice?.takeIf { it.probabilities != null }?.language)
+            decoded.choice?.takeIf { it.candidates.size > 1 }?.language)
     }
     override fun abort(job: Long) = SpeechModel.abort(job)
     override fun spent(job: Long) = SpeechModel.spent(job)
@@ -67,6 +67,8 @@ internal object SpeechModel {
     private var loaded: String? = null
     /** Faster English dictation's session, while it is the model loaded. */
     private var english = 0L
+    /** Primary Cohere Transcribe 2 Nano session, while it is the model loaded. */
+    private var cohere = 0L
     /** Whether libhexenglish.so has been loaded in this process: until then nothing touches [Parakeet]. */
     @Volatile private var englishUsed = false
     /** Android's available memory below which an English dictation keeps today's model, when that is the one loaded,
@@ -113,7 +115,11 @@ internal object SpeechModel {
 
     @Synchronized fun prepare(app: Context, engine: Engine): Boolean {
         val before = opened
-        if (engine == Engine.Standard || openEnglish(app) != null) { load(app); ensurePool() }
+        when (engine) {
+            Engine.Standard -> { load(app); ensurePool() }
+            Engine.English -> if (openEnglish(app) != null) { load(app); ensurePool() }
+            Engine.Cohere -> if (openCohere(app) != null) { load(app); ensurePool() }
+        }
         keep()
         return opened != before
     }
@@ -143,11 +149,13 @@ internal object SpeechModel {
         val decoded = transcribe(engineFor(options), pcm, count, { abandoned == job },
             english = { audio, n -> openEnglish(app) ?: decodeEnglish(app, audio, n, options.recognitionHints, job) },
             standard = { audio, n -> decodeStandard(app, audio, n, options.languages.joinToString(",") { it.code }, options.translate,
-                whisperPrompt(options.recognitionHints), job) })
+                whisperPrompt(options.recognitionHints), job) },
+            cohere = { audio, n -> openCohere(app) ?: decodeCohere(audio, n, options.languages, options.clean && options.style != Style.Verbatim, job) },
+            candidates = options.candidates)
         val ended = System.nanoTime()
         val started = if (decodeAt != 0L) decodeAt else ended
         val processor = cpuMs().let { if (it < 0 || decodeCpu < 0) -1L else it - decodeCpu }
-        val choice = languageChoice(options.candidates)
+        val choice = if (decoded.ran == RanOn.Cohere) decoded.choice else languageChoice(options.candidates)
         spent = Spent(job, started, ended, processor, if (whisperRan) runCatching { Whisper.timings() }.getOrNull() else null,
             opened != before, decoded.ran, threads, choice)
         keep()
@@ -184,6 +192,15 @@ internal object SpeechModel {
                 }
             }?.trim()
             ?.let(EnglishResult::Text) ?: EnglishResult.Failed
+    }
+
+    /** Primary Cohere Transcribe 2 Nano decode through transcribe.cpp; failed on error/abort. */
+    private fun decodeCohere(pcm: ShortArray, count: Int, languages: List<DictationLanguage>, clean: Boolean, job: Long): EnglishResult {
+        decodeStarts()
+        val raw = Parakeet.decodeCohere(cohere, pcm, count, languages.joinToString(",") { it.code }, clean, job)?.decodeToString()
+            ?: return EnglishResult.Failed
+        val (detected, text) = parseCohereOutput(raw)
+        return if (text.isNotEmpty()) EnglishResult.Text(text, detected) else EnglishResult.Failed
     }
 
     /** English's typing model, shared with the keyboard when both run in the same process, for [SentenceEnds]. */
@@ -258,13 +275,13 @@ internal object SpeechModel {
     /** Frees the model off the caller's thread (it may wait for a dictation in progress). */
     fun releaseSoon() { timer.execute(::release) }
 
-    @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish() }
+    @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish(); freeCohere() }
 
     /** Returns whether the downloaded model is the one loaded. */
     private fun load(app: Context): Boolean {
         val installed = ModelStore.small.installed(app)?.absolutePath
         if (handle != 0L && loaded == (installed ?: "")) return installed != null
-        unload(); freeEnglish()
+        unload(); freeEnglish(); freeCohere()
         val path = ModelStore.small.verified(app)?.absolutePath
         if (path != null) {
             if (open(app, path)) return true
@@ -292,7 +309,7 @@ internal object SpeechModel {
         if (english != 0L) return null
         val file = ModelStore.english.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
         if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
-        unload()
+        unload(); freeCohere()
         val loadedSession = try {
             Parakeet.load(file.absolutePath, threads)
         } catch (_: UnsatisfiedLinkError) {
@@ -307,7 +324,28 @@ internal object SpeechModel {
         return null
     }
 
+    /** Opens primary Cohere Transcribe 2 Nano, freeing any other loaded model; null when ready, else why. */
+    private fun openCohere(app: Context): EnglishResult.Unavailable? {
+        if (cohere != 0L) return null
+        val file = ModelStore.cohere.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
+        if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
+        unload(); freeEnglish()
+        val loadedSession = try {
+            Parakeet.load(file.absolutePath, threads)
+        } catch (_: UnsatisfiedLinkError) {
+            return EnglishResult.Unavailable(Unready.LoadFailed)
+        }
+        opened++
+        if (loadedSession == 0L) {
+            return EnglishResult.Unavailable(if (Parakeet.outOfMemory()) Unready.LowMemory else Unready.LoadFailed)
+        }
+        cohere = loadedSession
+        englishUsed = true
+        return null
+    }
+
     private fun freeEnglish() { if (english != 0L) Parakeet.free(english); english = 0L }
+    private fun freeCohere() { if (cohere != 0L) Parakeet.free(cohere); cohere = 0L }
 
     private fun shortOfMemory(app: Context): Boolean {
         // Debug builds only: "adb shell setprop log.tag.HexLowMemory DEBUG" acts out a shortage, to see the fallback.

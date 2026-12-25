@@ -26,12 +26,18 @@ class DictationPipelineTest {
     )
 
     @Test fun gateAllowsStandardIdleOnly() {
-        assertTrue(canStreamDictation(options(spoken = DictationLanguage.Arabic), queueEmpty = true))
-        assertTrue(canStreamDictation(options(spoken = DictationLanguage.English), queueEmpty = true))
-        assertFalse(canStreamDictation(options(), queueEmpty = false))
-        assertFalse(canStreamDictation(options(translate = true), queueEmpty = true))
-        assertFalse(canStreamDictation(options(spoken = DictationLanguage.English, fastEnglish = true), queueEmpty = true))
-        assertFalse(canStreamDictation(options(candidates = listOf(DictationLanguage.Arabic, DictationLanguage.English)), queueEmpty = true))
+        // Primary Cohere engine does not use Whisper streaming chunking; Whisper Standard only handles translate=true,
+        // which canStreamDictation itself excludes (`!options.translate`), so streaming never activates by default.
+        assertFalse(canStreamDictation(options(spoken = DictationLanguage.Arabic), queueEmpty = true))
+        assertFalse(canStreamDictation(options(spoken = DictationLanguage.English), queueEmpty = true))
+        assertFalse(canStreamDictation(options(spoken = DictationLanguage.Arabic), queueEmpty = true, enabled = true))
+        assertFalse(canStreamDictation(options(spoken = DictationLanguage.English), queueEmpty = true, enabled = true))
+        assertFalse(canStreamDictation(options(), queueEmpty = false, enabled = true))
+        assertFalse(canStreamDictation(options(translate = true), queueEmpty = true, enabled = true))
+        assertFalse(canStreamDictation(options(translate = true), queueEmpty = false, enabled = true))
+        assertFalse(canStreamDictation(options(translate = true), queueEmpty = true, enabled = false))
+        assertFalse(canStreamDictation(options(spoken = DictationLanguage.English, fastEnglish = true), queueEmpty = true, enabled = true))
+        assertFalse(canStreamDictation(options(candidates = listOf(DictationLanguage.Arabic, DictationLanguage.English)), queueEmpty = true, enabled = true))
         assertFalse(canStreamDictation(options(), queueEmpty = true, enabled = false))
     }
 

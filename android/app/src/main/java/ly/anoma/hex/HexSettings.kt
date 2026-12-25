@@ -179,7 +179,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                          model: ModelStore.State, download: () -> Unit, phase: SpeechPhase, transcript: String,
                          notice: String?, dictate: () -> Unit, cancel: () -> Unit, clear: () -> Unit, setupPage: (Int) -> Unit,
                          systemSettings: () -> Unit, askNotificationPermission: (Boolean) -> Unit = {},
-                         notificationRevision: Int = 0, startPage: String? = null) {
+                         notificationRevision: Int = 0, startPage: String? = null,
+                         importModel: (() -> Unit)? = null) {
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
@@ -523,6 +524,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             val action = modelAction(model)
                             Entry(stringResource(R.string.model_title), modelStatus(model), action?.let { stringResource(it) } ?: "",
                                 if (action != null) download else null)
+                            if (importModel != null && model != ModelStore.State.Ready && model !is ModelStore.State.Loading) {
+                                Rule()
+                                Entry(stringResource(R.string.model_import),
+                                    stringResource(R.string.model_import_detail), value = "",
+                                    action = importModel)
+                            }
                             // Not while Automatic chooses among several languages: those dictations all use today's model.
                             // Chosen for this phone (Labs › Pick the English model for this phone), the line says what is
                             // true now: waiting for Wi-Fi, downloading, stopped, or in use.

@@ -22,7 +22,7 @@
 
 - Package / applicationId: `ly.anoma.hex.plus` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview` و`ly.anoma.hex.ar` القديم)
 - اسم التطبيق: **Hex+**
-- versionName: `0.3.5-plus` (base `0.3.5` + لاحقة `-plus`)، versionCode: 13
+- versionName: `0.3.6-plus` (base `0.3.6` + لاحقة `-plus`)، versionCode: 14
 - الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `hex-ar-icon-emerald.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
 - التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
 - شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
@@ -43,7 +43,7 @@
 ```
 
 الناتج:
-- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.5-plus.apk`)
+- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.6-plus.apk`)
 
 أو يدوياً:
 

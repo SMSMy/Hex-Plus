@@ -863,7 +863,9 @@ class HexKeyboard : InputMethodService() {
             update = ::showStatus,
             meter = ::showLevel,
             insert = ::commitSpeech,
-            rawFirst = { bar == null || bar?.collapsed == true },
+            // Wait for OpenCode polish off the transcriber thread and insert polished text directly so editor
+            // onUpdateSelection echoes cannot drop the async patch; OpenCodeClient.polish falls back to raw on failure.
+            rawFirst = { false },
             insertWithId = ::commitSpeechWithId,
             onPolished = ::applyPolishedSpeech,
         )
@@ -1431,7 +1433,8 @@ class HexKeyboard : InputMethodService() {
     ) {
         if (!allowAiForField(engine.secure, engine.learnsTyping) ||
             !field.takes(spokenIn, currentInputConnection != null, engine.secure)) return
-        engine.replaceDictation(spokenIn, requestId, polishedBody)
+        val applied = engine.replaceDictation(spokenIn, requestId, polishedBody)
+        ly.anoma.hex.speech.aiDiag("polish apply: applied=$applied field=$spokenIn")
     }
     private fun insertSpoken(
         text: String,
