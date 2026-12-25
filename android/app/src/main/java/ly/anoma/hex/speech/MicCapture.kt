@@ -144,6 +144,38 @@ internal val lastDictation = MutableStateFlow<DictationTimes?>(null)
 // so a dictation can start while the one before is still transcribing (as desktop Hex queues
 // them); results are inserted in the order they were spoken. Every posted result belongs to its
 // original ticket, including failures.
+/** Pure phase resolver for [MicCapture.current]. Keeps [SpeechPhase.Transcribing] while an active recording is
+ * shutting down (`activeFinishing == true`) so an earlier queued dictation completing cannot revert the UI to
+ * [SpeechPhase.Listening]. */
+internal fun resolveSpeechPhase(
+    hasActive: Boolean,
+    activeFinishing: Boolean,
+    currentPhase: SpeechPhase,
+    hasQueued: Boolean,
+): SpeechPhase = when {
+    hasActive && activeFinishing -> SpeechPhase.Transcribing
+    hasActive -> currentPhase.takeIf { it == SpeechPhase.Opening || it == SpeechPhase.Listening } ?: SpeechPhase.Listening
+    hasQueued -> SpeechPhase.Transcribing
+    else -> SpeechPhase.Idle
+}
+
+/** Whether [cancelLatest] should call [Recognizer.abort] for [ticketJob]: only when [decodingJob] matches it,
+ * avoiding overwriting Whisper's single abandoned-job slot with a ticket that is not currently decoding. */
+internal fun shouldAbortOnCancelLatest(decodingJob: Long?, ticketJob: Long): Boolean =
+    decodingJob != null && decodingJob == ticketJob
+
+/** Whether a microphone open failure is a permission denial (SecurityException) or a transient/unavailable device.
+ * Never drops the failure silently: completeOnMain must surface this note and play the error cue. */
+internal fun micOpenFailureNote(error: Throwable): String = when (error) {
+    is SecurityException -> "Allow the microphone in Hex"
+    else -> "Microphone unavailable. Try again."
+}
+
+/** A failed microphone open should still display its note and play the error sound instead of being suppressed
+ * as a user cancel. Only an explicit user discard ([cancelled]) suppresses the note. */
+internal fun failOpenIsSurfaceable(failed: Boolean, note: String?, cancelled: Boolean): Boolean =
+    failed && note != null && !cancelled
+
 internal class MicCapture(
     /** Reads Labs › Dictation sounds at each start. */
     private val context: Context,
@@ -205,6 +237,7 @@ internal class MicCapture(
     private val recorder = Executors.newSingleThreadExecutor { Thread(it, "Hex dictation") }
     private val transcriber = Executors.newSingleThreadExecutor { Thread(it, "Hex transcription") }
     private val polishExecutor = Executors.newSingleThreadExecutor { Thread(it, "Hex polish").apply { isDaemon = true } }
+    private val warmExecutor = Executors.newSingleThreadExecutor { Thread(it, "Hex warm").apply { isDaemon = true } }
     /** The dictation holding the microphone. */
     private var active: Ticket? = null
     /** Dictations that stopped recording, oldest first, until their text is inserted. */
@@ -223,6 +256,12 @@ internal class MicCapture(
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
         if (active != null) return
+        // Cancel any already-inserted background polish invalidated by starting a new dictation.
+        val staleInserted = pendingPolish.filter { it.inserted }
+        for (t in staleInserted) {
+            t.polishCancel.cancel()
+            pendingPolish.remove(t)
+        }
         val ticket = Ticket(options, field, end, audio, canStreamDictation(options, queueEmpty = queue.isEmpty()))
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
@@ -234,17 +273,23 @@ internal class MicCapture(
             } catch (_: Throwable) {}
         }
         ticket.options.ai?.let { ai ->
-            polishExecutor.execute {
+            warmExecutor.execute {
                 if (!ticket.cancelled) OpenCodeClient.warm(ai, ticket.warmCancel)
             }
         }
         recorder.execute {
             try {
                 record(ticket)
-            } catch (_: SecurityException) {
-                complete(ticket, "Allow the microphone in Hex", failed = true)
-            } catch (_: Exception) {
-                complete(ticket, "Microphone unavailable. Try again.", failed = true)
+            } catch (e: SecurityException) {
+                val note = micOpenFailureNote(e)
+                if (failOpenIsSurfaceable(failed = true, note = note, cancelled = ticket.cancelled)) {
+                    complete(ticket, note, failed = true)
+                }
+            } catch (e: Exception) {
+                val note = micOpenFailureNote(e)
+                if (failOpenIsSurfaceable(failed = true, note = note, cancelled = ticket.cancelled)) {
+                    complete(ticket, note, failed = true)
+                }
             }
         }
     }
@@ -270,7 +315,7 @@ internal class MicCapture(
             ticket.cancelled = true
             ticket.polishCancel.cancel()
             ticket.warmCancel.cancel()
-            recognizer.abort(ticket.job)
+            if (shouldAbortOnCancelLatest(decoding?.job, ticket.job)) recognizer.abort(ticket.job)
             active = null
             publish(current())
         } else cancel(sound = true)
@@ -308,13 +353,14 @@ internal class MicCapture(
         publish(SpeechPhase.Idle)
     }
 
-    fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow(); polishExecutor.shutdownNow() }
+    fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow(); polishExecutor.shutdownNow(); warmExecutor.shutdownNow() }
 
-    private fun current() = when {
-        active != null -> phase.takeIf { it == SpeechPhase.Opening || it == SpeechPhase.Listening } ?: SpeechPhase.Listening
-        queue.isNotEmpty() -> SpeechPhase.Transcribing
-        else -> SpeechPhase.Idle
-    }
+    private fun current() = resolveSpeechPhase(
+        hasActive = active != null,
+        activeFinishing = active?.finish == true,
+        currentPhase = phase,
+        hasQueued = queue.isNotEmpty(),
+    )
 
     private fun publish(value: SpeechPhase, note: String? = null) {
         phase = value
@@ -437,8 +483,9 @@ internal class MicCapture(
             } else {
                 if (ai == null) {
                     val prefs = AiPreferences(context)
+                    val readable = if (prefs.enabled && prefs.hasKey) prefs.requestOptions() != null else false
                     aiDiag("polish skipped: enabled=${prefs.enabled} hasKey=${prefs.hasKey} " +
-                        "readable=${prefs.requestOptions() != null} model=${prefs.model} go=${prefs.useGo} place=$place")
+                        "readable=$readable model=${prefs.model} go=${prefs.useGo} place=$place")
                 } else {
                     aiDiag("polish skipped: numbers only, place=$place")
                 }
@@ -458,12 +505,13 @@ internal class MicCapture(
         val durMs = slice.durationMs(rate)
         val voicedMs = slice.voicedMs(rate)
         transcriber.execute {
-            if (ticket.cancelled) {
-                acc.onChunkCancelled(isTail = false)
-                return@execute
-            }
+            // Set before the check: cancel() either sees it and stops the decode, or this sees the ticket cancelled.
             decoding = ticket
             try {
+                if (ticket.cancelled) {
+                    acc.onChunkCancelled(isTail = false)
+                    return@execute
+                }
                 val start = SystemClock.elapsedRealtime()
                 val heard = recognizer.decode(chunkPcm, len, ticket.options, ticket.job)
                 val decodeMs = SystemClock.elapsedRealtime() - start
@@ -588,6 +636,7 @@ internal class MicCapture(
         terms: List<String>,
     ) {
         if (ticket.cancelled) return
+        ticket.warmCancel.cancel()
         val lang = if (options.translate) "en" else options.spoken.code
         val asyncRaw = onPolished != null && !ticket.left && rawFirst()
         if (asyncRaw) {
@@ -748,9 +797,11 @@ internal class MicCapture(
             }
         } finally {
             try {
-                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop()
+                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) runCatching { record.stop() }
             } finally {
-                try { record.release() } finally {
+                try {
+                    runCatching { record.release() }
+                } finally {
                     if (routedBt) runCatching { audioManager?.clearCommunicationDevice() }
                     if (hasFocus) runCatching { audioManager?.abandonAudioFocusRequest(focusRequest) }
                 }

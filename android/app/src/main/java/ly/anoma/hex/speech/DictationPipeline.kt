@@ -95,6 +95,12 @@ internal class StreamingChunker(
     private var lastCutAt = 0
     private var postCutVoiced = 0
 
+    // Tracked recent PCM block metadata from regionStart onward so clamped cuts after backpressure
+    // compute exact slice.voicedSamples and accurately replay un-emitted speech after the cut.
+    private class Block(val at: Int, val n: Int, val voiced: Boolean)
+    private val recentBlocks = ArrayList<Block>()
+    private var lastPostCutVoicedEnd = 0
+
     // Confirmed speech tracking inside the current chunk region (rejects sub-120ms clicks as speech).
     private var chunkSpeechStart = -1
     private var chunkSpeechLast = 0
@@ -108,10 +114,12 @@ internal class StreamingChunker(
     /** Feed one 40ms PCM block (`[at, at + n)`). Emits a [ChunkSlice] when [allowEmit] is true and either a natural
      * pause or the max duration threshold is reached. */
     fun onBlock(at: Int, n: Int, voiced: Boolean, allowEmit: Boolean = true): ChunkSlice? {
+        recentBlocks.add(Block(at, n, voiced))
         if (voiced) {
             chunkVoicedSamples += n
             if (lastForced && at + n > lastCutAt) {
                 postCutVoiced += (at + n) - maxOf(at, lastCutAt)
+                lastPostCutVoicedEnd = at + n
                 // Also clear the quiet gap immediately once overlapped speech resumes.
                 quietAfterSpeech = 0
             }
@@ -143,10 +151,13 @@ internal class StreamingChunker(
         val elapsed = (at + n) - windowStart
         if (elapsed < minChunkSamples) return null
 
-        // 1. Prefer a natural pause cut once minimum chunk length is reached and speech is quiet for pauseGapMs.
-        if (allowEmit && hasSpeechInChunk && quietAfterSpeech >= pauseGapSamples) {
-            val cutAt = minOf(at + n, windowStart + maxChunkSamples)
-            val slice = ChunkSlice(windowStart, cutAt, forced = false, voicedSamples = chunkVoicedSamples)
+        // 1. Prefer a natural pause cut once minimum chunk length is reached and speech is quiet for pauseGapMs,
+        //    but only if the whole window still fits <= maxChunkSamples. If backpressure held emission past
+        //    maxChunkSamples, fall through to Branch 2 so the clamped mid-speech cut is forced with overlap.
+        if (allowEmit && hasSpeechInChunk && quietAfterSpeech >= pauseGapSamples && elapsed <= maxChunkSamples) {
+            val cutAt = at + n
+            val voicedInSlice = voicedBetween(windowStart, cutAt)
+            val slice = ChunkSlice(windowStart, cutAt, forced = false, voicedSamples = voicedInSlice)
             emittedCount++
             return advanceAfterCut(slice, forced = false, blockEnd = at + n, blockVoiced = voiced)
         }
@@ -154,11 +165,23 @@ internal class StreamingChunker(
         // 2. Force a cut at maxChunkMs (strictly <= 8.000s so hexspeech.cpp keeps audio_ctx <= 512), with overlap.
         if (allowEmit && elapsed >= maxChunkSamples) {
             val cutAt = minOf(at + n, windowStart + maxChunkSamples)
-            val slice = ChunkSlice(windowStart, cutAt, forced = true, voicedSamples = chunkVoicedSamples)
+            val voicedInSlice = voicedBetween(windowStart, cutAt)
+            val slice = ChunkSlice(windowStart, cutAt, forced = true, voicedSamples = voicedInSlice)
             emittedCount++
             return advanceAfterCut(slice, forced = true, blockEnd = at + n, blockVoiced = voiced)
         }
         return null
+    }
+
+    private fun voicedBetween(from: Int, to: Int): Int {
+        var total = 0
+        for (b in recentBlocks) {
+            if (!b.voiced) continue
+            val s = maxOf(b.at, from)
+            val e = minOf(b.at + b.n, to)
+            if (e > s) total += e - s
+        }
+        return total
     }
 
     private fun advanceAfterCut(slice: ChunkSlice, forced: Boolean, blockEnd: Int, blockVoiced: Boolean): ChunkSlice {
@@ -170,7 +193,8 @@ internal class StreamingChunker(
         regionStart = nextStart
         lastCutAt = slice.to
         lastForced = forced
-        postCutVoiced = if (forced && blockVoiced && slice.to < blockEnd) blockEnd - slice.to else 0
+        postCutVoiced = 0
+        lastPostCutVoicedEnd = 0
         chunkSpeechStart = -1
         chunkSpeechLast = 0
         stretchStart = -1
@@ -180,16 +204,65 @@ internal class StreamingChunker(
         quietAfterSpeech = 0
         hasSpeechInChunk = false
 
+        // Drop blocks strictly before nextStart, then replay the remaining tail/overlap blocks so
+        // un-emitted speech after a clamped cut is preserved verbatim (including across quiet trailing blocks).
+        var keepFrom = 0
+        while (keepFrom < recentBlocks.size && recentBlocks[keepFrom].at + recentBlocks[keepFrom].n <= nextStart) {
+            keepFrom++
+        }
+        if (keepFrom > 0) recentBlocks.subList(0, keepFrom).clear()
+
         if (forced) {
-            val overlapLen = (blockEnd - nextStart).coerceAtLeast(0)
-            if (overlapLen > 0) {
-                chunkSpeechStart = nextStart
-                chunkSpeechLast = blockEnd
-                stretchStart = nextStart
-                stretchEnd = blockEnd
-                stretchVoice = overlapLen
-                chunkVoicedSamples = overlapLen
-                hasSpeechInChunk = true
+            for (b in recentBlocks) {
+                val bEnd = b.at + b.n
+                val ovStart = maxOf(b.at, nextStart)
+                if (bEnd <= ovStart) continue
+                val ovLen = bEnd - ovStart
+                if (b.voiced) {
+                    chunkVoicedSamples += ovLen
+                    if (bEnd > lastCutAt) {
+                        postCutVoiced += bEnd - maxOf(b.at, lastCutAt)
+                        lastPostCutVoicedEnd = bEnd
+                        quietAfterSpeech = 0
+                    }
+                    // Seed confirmed speech from the forced-cut overlap (even when the block started before nextStart).
+                    if (ovStart < lastCutAt) {
+                        if (chunkSpeechStart < 0) chunkSpeechStart = nextStart
+                        chunkSpeechLast = bEnd
+                        stretchStart = if (stretchStart < 0) nextStart else stretchStart
+                        stretchEnd = bEnd
+                        stretchVoice += ovLen
+                        hasSpeechInChunk = true
+                    } else {
+                        if (stretchStart < 0 || ovStart - stretchEnd > speechGapSamples) {
+                            stretchStart = ovStart
+                            stretchVoice = 0
+                        }
+                        stretchVoice += ovLen
+                        stretchEnd = bEnd
+                        if (stretchVoice >= speechMinSamples) {
+                            if (chunkSpeechStart < 0) chunkSpeechStart = maxOf(stretchStart, regionStart)
+                            chunkSpeechLast = stretchEnd
+                            hasSpeechInChunk = true
+                        }
+                    }
+                } else if (hasSpeechInChunk) {
+                    quietAfterSpeech += ovLen
+                }
+            }
+            // Preserve previous behavior when no voiced block overlapped before the cut: treat immediate tail as speech
+            // only if the cut itself landed mid-block on a voiced block.
+            if (chunkSpeechStart < 0 && blockVoiced && blockEnd > nextStart) {
+                val overlapLen = (blockEnd - nextStart).coerceAtLeast(0)
+                if (overlapLen > 0) {
+                    chunkSpeechStart = nextStart
+                    chunkSpeechLast = blockEnd
+                    stretchStart = nextStart
+                    stretchEnd = blockEnd
+                    stretchVoice = overlapLen
+                    if (chunkVoicedSamples == 0) chunkVoicedSamples = overlapLen
+                    hasSpeechInChunk = true
+                }
             }
         }
         return slice
@@ -204,7 +277,8 @@ internal class StreamingChunker(
             if (postCutVoiced < minVoiced) {
                 TailAction.Empty
             } else {
-                val to = if (edges.last > regionStart) minOf(totalCount, edges.last + tailSamples) else totalCount
+                val speechEnd = maxOf(edges.last, lastPostCutVoicedEnd)
+                val to = if (speechEnd > lastCutAt) minOf(totalCount, speechEnd + tailSamples) else totalCount
                 if (to <= regionStart) TailAction.Empty
                 else TailAction.Decode(ChunkSlice(regionStart, to, forced = false, voicedSamples = postCutVoiced))
             }

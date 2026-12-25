@@ -80,7 +80,7 @@ internal fun activeLabsCounts(
     ),
     clipboard = countOf(
         typing.clipboardHistory,
-        typing.clipboardHistory && typing.offerCopied,
+        typing.offerCopied,
         typing.clipboardHistory && typing.otpFromClipboard,
         typing.clipboardKeys,
         typing.passwordManagerSuggestions,

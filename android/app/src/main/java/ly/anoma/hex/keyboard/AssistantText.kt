@@ -96,9 +96,9 @@ internal object AssistantText {
         }
     }
 
-    /** Picks the newest clipboard entry (never `.first()`, which puts pinned items ahead of newer copies). */
+    /** Picks the newest text clipboard entry (skips images and never uses `.first()`, which puts pinned items first). */
     fun latestClipboardText(items: List<CopiedText>): String? =
-        items.maxByOrNull { it.copiedAt }?.text?.takeIf { it.isNotBlank() }
+        items.filter { !it.isImage }.maxByOrNull { it.copiedAt }?.text?.takeIf { it.isNotBlank() }
 
     /** Applies [ClipboardRules.keeps] to a direct clipboard read and caps at [MAX_INPUT_CHARS]. */
     fun safeClipText(

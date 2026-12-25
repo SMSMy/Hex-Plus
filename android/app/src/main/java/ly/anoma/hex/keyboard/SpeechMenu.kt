@@ -51,6 +51,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                 }
             )
         },
+        loadThumbnail = ime::loadClipboardThumbnail,
         redraw = { show(Page.Clipboard) },
     )
     private var direct = false
@@ -250,7 +251,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             })
         }
         line.addView(labelText(if (isRtl) "‹" else "›", size = 18f, weight = 550, colorRes = R.color.quiet).apply {
-            setPadding(dp(6), 0, 0, 0)
+            setPaddingRelative(dp(6), 0, 0, 0)
         })
         body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)

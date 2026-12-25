@@ -24,21 +24,71 @@ internal object AiPrompts {
             "letters and digits): read it as the writer meant it, then translate that meaning. Keep names, " +
             "numbers, emoji, links and line breaks as they are."
 
-    /** Strips control chars, collapses whitespace runs to one space, trims and caps at [AiToolCatalog.MAX_ABOUT_LENGTH]. */
+    /** Truncates [text] to at most [maxUnits] UTF-16 code units without splitting a surrogate pair. */
+    fun truncateSafe(text: String, maxUnits: Int): String {
+        if (maxUnits <= 0) return ""
+        if (text.length <= maxUnits) return text
+        var end = maxUnits
+        if (Character.isHighSurrogate(text[end - 1])) end--
+        return text.substring(0, end)
+    }
+
+    /** Neutralizes closing XML-like delimiter tags (e.g. `</transcript>`, `</user_request>`) so untrusted input
+     * cannot break out of wrapper tags inside prompts. */
+    fun neutralizeTag(text: String, tagName: String): String {
+        val pattern = Regex("</\\s*${Regex.escape(tagName)}\\s*>", RegexOption.IGNORE_CASE)
+        return pattern.replace(text, "&lt;/$tagName&gt;")
+    }
+
+    /** Strips control chars and lone surrogates, collapses whitespace runs to one space, trims and caps at
+     * [AiToolCatalog.MAX_ABOUT_LENGTH] without splitting surrogate pairs. */
     fun cleanAbout(raw: String): String {
         val sb = StringBuilder(minOf(raw.length, AiToolCatalog.MAX_ABOUT_LENGTH))
         var lastSpace = true
-        for (c in raw) {
-            if (sb.length >= AiToolCatalog.MAX_ABOUT_LENGTH) break
+        var i = 0
+        while (i < raw.length && sb.length < AiToolCatalog.MAX_ABOUT_LENGTH) {
+            val c = raw[i]
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < raw.length && Character.isLowSurrogate(raw[i + 1])) {
+                    if (sb.length + 2 > AiToolCatalog.MAX_ABOUT_LENGTH) break
+                    sb.append(c).append(raw[i + 1])
+                    lastSpace = false
+                    i += 2
+                    continue
+                }
+                i++
+                continue
+            }
+            if (Character.isLowSurrogate(c)) {
+                i++
+                continue
+            }
             val ch = if (c < ' ' || c == '\u007F') ' ' else c
             if (ch.isWhitespace()) {
                 if (!lastSpace) { sb.append(' '); lastSpace = true }
             } else {
                 sb.append(ch); lastSpace = false
             }
+            i++
         }
         return sb.toString().trim()
     }
+
+    private fun sanitizeExample(text: String): String {
+        val cleaned = buildString(text.length) {
+            for (c in text) {
+                when {
+                    c == '\r' -> append(' ')
+                    c < ' ' && c != '\n' && c != '\t' -> append(' ')
+                    c == '\u007F' -> append(' ')
+                    else -> append(c)
+                }
+            }
+        }
+        return EXAMPLE_LABEL_LINE.replace(cleaned, "  ")
+    }
+
+    private val EXAMPLE_LABEL_LINE = Regex("(?im)^(?=\\s*(?:text|kept)\\s*:)")
 
     fun systemPrompt(
         toolPrompt: String,
@@ -54,13 +104,13 @@ internal object AiPrompts {
         sb.append(QURAN_GUARD)
         val cleanedAbout = cleanAbout(about)
         if (cleanedAbout.isNotEmpty()) {
-            sb.append(" About the user, in their words: \"").append(cleanedAbout).append("\".")
+            sb.append(" About the user, in their words: \"").append(cleanedAbout.replace('"', '\'')).append("\".")
         }
         val kept = examples.take(AiExamples.MAX_FOR_TOOL)
         if (kept.isNotEmpty()) {
             sb.append(" Answers this user kept before, to match their style:")
             for (ex in kept) {
-                sb.append("\nText: ").append(ex.input).append("\nKept: ").append(ex.output)
+                sb.append("\nText: ").append(sanitizeExample(ex.input)).append("\nKept: ").append(sanitizeExample(ex.output))
             }
         }
         return sb.toString()

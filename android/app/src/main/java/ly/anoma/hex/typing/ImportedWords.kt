@@ -3,8 +3,8 @@ package ly.anoma.hex.typing
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
-import java.util.Locale
 import java.util.zip.ZipInputStream
 import ly.anoma.hex.words.Json
 import ly.anoma.hex.words.JsonRefusal
@@ -16,8 +16,14 @@ import ly.anoma.hex.words.StrictJson
 internal object ImportedWords {
     /** The most a file (or a ZIP's word list) may be. */
     const val MAX_BYTES = 16 * 1024 * 1024
+    /** The most entries Hex reads in a ZIP export. */
+    const val MAX_ZIP_ENTRIES = 64
+    /** The most total uncompressed bytes Hex inflates while scanning a ZIP export. */
+    const val MAX_TOTAL_UNZIPPED = 32 * 1024 * 1024
     /** The most words Hex keeps. */
     const val LIMIT = 50_000
+    /** Upper bound on unique parsed candidates kept before merge (bounds memory on huge exports). */
+    private const val MAX_CANDIDATES = LIMIT * 2
 
     /** What one import did: words new to Hex, words it already had, and new words left out because the
      * list was full. */
@@ -42,44 +48,76 @@ internal object ImportedWords {
     private fun zip(bytes: ByteArray): List<String>? {
         var gboardFallback: List<String>? = null
         var firstTxtFallback: List<String>? = null
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (entry.isDirectory) continue
-                val name = entry.name.substringAfterLast('/')
-                when {
-                    name.equals("sync_words.json", ignoreCase = true) -> {
-                        val bounded = bounded(zip) ?: return null
-                        text(bounded)?.let { return it }
-                    }
-                    name.equals("dictionary.txt", ignoreCase = true) -> {
-                        val bounded = bounded(zip) ?: return null
-                        gboard(bounded.decodeToString().removePrefix("\uFEFF"))
-                            .takeIf { it.isNotEmpty() }?.let { return it }
-                    }
-                    name.endsWith(".txt", ignoreCase = true) && firstTxtFallback == null -> {
-                        val bounded = bounded(zip) ?: continue
-                        val txt = bounded.decodeToString().removePrefix("\uFEFF")
-                        val parsed = if (looksLikeGboard(txt)) gboard(txt) else plain(txt)
-                        if (parsed.isNotEmpty()) {
-                            if (gboardFallback == null && looksLikeGboard(txt)) gboardFallback = parsed
-                            firstTxtFallback = parsed
+        var entryCount = 0
+        var totalUnzipped = 0L
+        val discard = ByteArray(8 * 1024)
+        return try {
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    entryCount++
+                    if (entryCount > MAX_ZIP_ENTRIES) return null
+                    if (entry.isDirectory) continue
+                    val remainingLong = MAX_TOTAL_UNZIPPED - totalUnzipped
+                    if (remainingLong <= 0L) return null
+                    val budget = minOf(MAX_BYTES.toLong(), remainingLong).toInt()
+                    val name = entry.name.substringAfterLast('/')
+                    when {
+                        name.equals("sync_words.json", ignoreCase = true) -> {
+                            val data = bounded(zip, budget) ?: return null
+                            totalUnzipped += data.size
+                            text(data)?.let { return it }
+                        }
+                        name.equals("dictionary.txt", ignoreCase = true) -> {
+                            val data = bounded(zip, budget) ?: return null
+                            totalUnzipped += data.size
+                            gboard(data.decodeToString().removePrefix("\uFEFF"))
+                                .takeIf { it.isNotEmpty() }?.let { return it }
+                        }
+                        name.endsWith(".txt", ignoreCase = true) && firstTxtFallback == null -> {
+                            val data = bounded(zip, budget) ?: return null
+                            totalUnzipped += data.size
+                            val txt = data.decodeToString().removePrefix("\uFEFF")
+                            val isGboard = looksLikeGboard(txt)
+                            val parsed = if (isGboard) gboard(txt) else plain(txt)
+                            if (parsed.isNotEmpty()) {
+                                if (gboardFallback == null && isGboard) gboardFallback = parsed
+                                firstTxtFallback = parsed
+                            }
+                        }
+                        else -> {
+                            // Explicitly drain skipped entries against the total unzipped budget so
+                            // advancing via nextEntry cannot silently inflate gigabytes.
+                            while (true) {
+                                val read = zip.read(discard)
+                                if (read < 0) break
+                                totalUnzipped += read
+                                if (totalUnzipped > MAX_TOTAL_UNZIPPED) return null
+                            }
                         }
                     }
                 }
             }
+            gboardFallback ?: firstTxtFallback
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
-        return gboardFallback ?: firstTxtFallback
     }
 
-    /** All of [input], or null past [MAX_BYTES]. */
-    internal fun bounded(input: InputStream): ByteArray? {
+    /** All of [input], or null past [MAX_BYTES]. Kept as a 1-arg overload for `ImportedWords::bounded`. */
+    internal fun bounded(input: InputStream): ByteArray? = bounded(input, MAX_BYTES)
+
+    /** All of [input], or null past [maxBytes]. */
+    internal fun bounded(input: InputStream, maxBytes: Int): ByteArray? {
+        if (maxBytes <= 0) return null
         val out = ByteArrayOutputStream()
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(minOf(64 * 1024, maxBytes))
         while (true) {
             val count = input.read(buffer)
             if (count < 0) return out.toByteArray()
-            if (out.size() + count > MAX_BYTES) return null
+            if (out.size().toLong() + count > maxBytes) return null
             out.write(buffer, 0, count)
         }
     }
@@ -91,36 +129,47 @@ internal object ImportedWords {
             is Json.Arr -> value
             else -> return null
         }
-        return terms.items.mapNotNull { (it as? Json.Str)?.value?.trim()?.let { s -> word(s) } }
+        val out = LinkedHashSet<String>()
+        for (item in terms.items) {
+            if (out.size >= MAX_CANDIDATES) break
+            val raw = (item as? Json.Str)?.value?.trim() ?: continue
+            word(raw)?.let { out.add(it) }
+        }
+        return out.toList()
     }
 
     /** Gboard's Personal Dictionary export starts with `# Gboard Dictionary version:1` and uses tab-separated
      * `<shortcut>\t<word>\t<locale>` lines. Plain TSV/CSV files with 3+ columns also work. */
     private fun looksLikeGboard(text: String): Boolean =
-        text.lineSequence().any { it.trimStart().startsWith("# Gboard Dictionary", ignoreCase = true) } ||
-            text.lineSequence().take(12).any { line -> line.contains('\t') && line.split('\t').size >= 3 && line.trimStart().startsWith("#").not() }
+        text.lineSequence().take(12).any { line ->
+            val trimmed = line.trimStart()
+            trimmed.startsWith("# Gboard Dictionary", ignoreCase = true) ||
+                (!trimmed.startsWith("#") && trimmed.contains('\t') && trimmed.split('\t', limit = 4).size >= 3)
+        }
 
     private fun gboard(text: String): List<String> {
-        val out = ArrayList<String>()
+        val out = LinkedHashSet<String>()
         for (raw in text.lineSequence()) {
+            if (out.size >= MAX_CANDIDATES) break
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
-            val cols = line.split('\t').map { it.trim() }
+            val cols = line.split('\t', limit = 4)
             if (cols.size >= 2) {
                 // Gboard columns: shortcut, word, locale (e.g. "ar", "ar-SA", "en-US", or may be empty).
-                val shortcut = cols[0]
-                val wordCol = cols[1]
+                val shortcut = cols[0].trim()
+                val wordCol = cols[1].trim()
                 addCandidate(out, wordCol)
                 if (shortcut != wordCol && !isLocaleToken(shortcut)) addCandidate(out, shortcut)
             } else {
                 addCandidate(out, line)
             }
         }
-        return out
+        return out.toList()
     }
 
-    private fun addCandidate(out: MutableList<String>, raw: String) {
-        word(raw)?.let { if (it !in out) out.add(it) }
+    private fun addCandidate(out: MutableSet<String>, raw: String) {
+        if (out.size >= MAX_CANDIDATES) return
+        word(raw)?.let { out.add(it) }
     }
 
     private fun isLocaleToken(token: String): Boolean {
@@ -130,8 +179,24 @@ internal object ImportedWords {
             parts.drop(1).all { part -> part.length in 2..4 && part.all { it.isLetterOrDigit() } }
     }
 
-    // A list's other columns (counts, dates) are not words, so whatever splits them apart doesn't matter.
-    private fun plain(text: String) = text.split(Regex("[\\s,;]+")).mapNotNull { word(it) }
+    // Stream tokens without Regex.split so large repeated/whitespace-heavy files cannot blow up memory.
+    private fun plain(text: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val n = text.length
+        var i = 0
+        while (i < n && out.size < MAX_CANDIDATES) {
+            while (i < n && isPlainSeparator(text[i])) i++
+            val start = i
+            while (i < n && !isPlainSeparator(text[i])) i++
+            val len = i - start
+            if (len in 2..256) {
+                word(text.substring(start, i))?.let { out.add(it) }
+            }
+        }
+        return out.toList()
+    }
+
+    private fun isPlainSeparator(c: Char): Boolean = c.isWhitespace() || c == ',' || c == ';'
 
     /** The word as Hex keeps it (a curly apostrophe made straight, tatweel removed), or null when it isn't a single word.
      * Supports Arabic words with optional combining diacritics as well as English/Latin words. */
@@ -189,7 +254,12 @@ internal object ImportedWords {
             if (hit != null && hit.path == file.path && hit.lastModified == lastModified && hit.length == length) {
                 hit.words
             } else {
-                val words = file.useLines { lines -> lines.mapNotNull(::word).take(LIMIT).toList() }
+                val words = file.useLines { lines ->
+                    var first = true
+                    lines.map { raw ->
+                        if (first) { first = false; raw.removePrefix("\uFEFF") } else raw
+                    }.mapNotNull(::word).take(LIMIT).toList()
+                }
                 cached = Cached(file.path, lastModified, length, words)
                 words
             }
@@ -198,15 +268,21 @@ internal object ImportedWords {
 
     /** Saves [words] and tells the keyboard, which reads them again. */
     fun save(context: android.content.Context, words: List<String>) {
+        val kept = words.mapNotNull(::word).take(LIMIT)
         val target = file(context)
         val temp = File(context.filesDir, "imported-words.tmp")
-        temp.writeText(words.joinToString("\n"))
-        if (!temp.renameTo(target)) { target.delete(); temp.renameTo(target) }
-        val kept = words.mapNotNull(::word).take(LIMIT)
+        temp.writeText(kept.joinToString("\n"))
+        if (!temp.renameTo(target)) {
+            val deleted = !target.exists() || target.delete()
+            if (!deleted || !temp.renameTo(target)) {
+                temp.delete()
+                throw IOException("Failed to replace imported words file")
+            }
+        }
         synchronized(this) {
             cached = Cached(target.path, target.lastModified(), target.length(), kept)
         }
-        changed(context, words.size)
+        changed(context, kept.size)
     }
 
     fun clear(context: android.content.Context) {

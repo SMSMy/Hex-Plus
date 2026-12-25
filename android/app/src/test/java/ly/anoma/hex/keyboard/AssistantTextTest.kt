@@ -92,6 +92,17 @@ class AssistantTextTest {
         assertEquals("newest copy", AssistantText.latestClipboardText(items))
         assertNull(AssistantText.latestClipboardText(emptyList()))
         assertNull(AssistantText.latestClipboardText(listOf(CopiedText("  ", copiedAt = 10L))))
+        // Image entries store internal cache filenames in `text` and must never be returned as clipboard text.
+        val withNewerImage = listOf(
+            CopiedText("clip_1735000000_abcd.jpg", copiedAt = 900L, imagePath = "clip_1735000000_abcd.jpg", mimeType = "image/jpeg"),
+            CopiedText("real text", copiedAt = 500L),
+        )
+        assertEquals("real text", AssistantText.latestClipboardText(withNewerImage))
+        assertNull(
+            AssistantText.latestClipboardText(
+                listOf(CopiedText("clip_1.png", copiedAt = 100L, imagePath = "clip_1.png", mimeType = "image/png"))
+            )
+        )
     }
 
     @Test fun safeClipTextAppliesClipboardRulesAndCapsLength() {
@@ -177,6 +188,33 @@ class AssistantTextTest {
         assertTrue(engine.swipes)
         engine.type("x")
         assertEquals("x", target.committed)
+    }
+
+    @Test fun buildArabicPredictorReceivesLearnedDisplaySpellings() {
+        val learned = ly.anoma.hex.typing.ArabicLearnedStore.Data(
+            words = mapOf("اوركسترا" to 3),
+            bigrams = emptyMap(),
+            displays = mapOf("اوركسترا" to "أوركسترا"),
+        )
+        val predictor = buildArabicPredictor(
+            base = emptyList(),
+            phrases = emptyList(),
+            dialects = emptyList(),
+            imported = emptyList(),
+            personal = emptyList(),
+            learned = learned,
+        )
+        assertEquals("أوركسترا", predictor.completions("او", limit = 3).first())
+        // Without the display map the normalized spelling is shown; passing learned.displays is required for the rich spelling.
+        val withoutDisplays = buildArabicPredictor(
+            base = emptyList(), phrases = emptyList(), dialects = emptyList(), imported = emptyList(),
+            personal = emptyList(), learned = learned.copy(displays = emptyMap()),
+        )
+        assertEquals("اوركسترا", withoutDisplays.completions("او", limit = 3).first())
+        // Practice/incognito gating helper used by HexKeyboard.
+        assertFalse(allowAiForField(secure = false, learnsTyping = false))
+        assertFalse(allowAiForField(secure = true, learnsTyping = true))
+        assertTrue(allowAiForField(secure = false, learnsTyping = true))
     }
 
     private fun preferences(): TypingPreferences = TypingPreferences(FakePrefs())

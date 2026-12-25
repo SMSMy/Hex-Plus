@@ -123,10 +123,21 @@ class AiProviderClientTest {
         assertEquals("https://api.example.com/v1", AiProvider.normalizeCustomBaseUrl("https://api.example.com/v1/"))
         assertEquals("https://api.example.com/v1", AiProvider.normalizeCustomBaseUrl("https://api.example.com/v1/chat/completions"))
         assertEquals("https://api.example.com", AiProvider.normalizeCustomBaseUrl("https://api.example.com/"))
+        // Self-hosted HTTPS hosts are intentionally allowed.
+        assertEquals("https://localhost:8443/v1", AiProvider.normalizeCustomBaseUrl("https://localhost:8443/v1/"))
+        assertEquals("https://192.168.1.10:8080/v1", AiProvider.normalizeCustomBaseUrl("https://192.168.1.10:8080/v1/"))
         assertNull(AiProvider.normalizeCustomBaseUrl(""))
         assertNull(AiProvider.normalizeCustomBaseUrl("http://api.example.com/v1"))
         assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com /v1"))
         assertNull(AiProvider.normalizeCustomBaseUrl("https://"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https:///v1"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://?x=1"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://user:pass@api.example.com/v1"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com/v1?x=1"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com/v1#frag"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com/v1?"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com:99999/v1"))
+        assertNull(AiProvider.normalizeCustomBaseUrl("https://api.example.com:0/v1"))
     }
 
     @Test fun isChatModelIdFiltersEmbeddingsAndNonChatModels() {

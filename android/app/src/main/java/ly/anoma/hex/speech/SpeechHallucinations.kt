@@ -31,7 +31,7 @@ internal object SpeechHallucinations {
         Regex("""اشتركوا?\s+في\s+القناه"""),
         Regex("""شكرا\s+(?:لكم\s+)?علي\s+المشاهده"""),
         Regex("""thanks?\s+(?:you\s+)?for\s+watching"""),
-        Regex("""subtitles\s+by\b(?:[^\n.!?؟]|\.(?=\S)){0,60}"""),
+        Regex("""subtitles\s+by\b(?:\s+the)?\s+amara(?:\.org)?(?:\s+community)?"""),
         Regex("""please\s+subscribe"""),
     )
 

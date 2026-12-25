@@ -1,7 +1,6 @@
 package ly.anoma.hex.keyboard
 
 import android.animation.ValueAnimator
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -79,7 +78,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val toolClipboard = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
     private val toolSettings = toolButton(R.drawable.ic_settings, R.string.keyboard_tool_settings) { ime.openKeyboardSettings() }
     private val toolUndo = toolButton(R.drawable.ic_undo, R.string.keyboard_tool_undo) { ime.engine.undoAutocorrection() }
-    private val clipboard = context.getSystemService(ClipboardManager::class.java)
     // Labs › Keyboard › Keyboard tools between words: a key at the line's start that swaps the suggestions for the
     // tools and back. The tools stay until the suggestions change (typing, a pick, another field).
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
@@ -382,7 +380,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             addView(updateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             visibility = GONE
         }
-        idleRow.addView(updateKey, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, -1).apply { marginEnd = dp(4) })
+        idleRow.addView(updateKey, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginEnd = dp(4)
+        })
         menuKey.apply {
             useInter(550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             setOnClickListener { host.flushRollover(); if (choosing) host.closePanel() else host.openMenu() }
@@ -615,8 +616,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val swap = line && ime.feedback.toolsBetweenWords && ime.feedback.keyboardTools && !ime.engine.secure && !compact
         val pinned = swap && toolsPinned
         val show = line && !pinned
-        // Suggestions taking the line (typing started) use up any live copy it offered.
-        if (show) activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt) }
+        // Suggestions taking the line (typing started) use up any live copy it offered without re-entering update().
+        if (show) activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt, notify = false) }
         val liveBusy = !idle || choosing || spoken || show || chips || undo || noted || autoCheck
         val live = if (!liveBusy && ime.feedback.offerCopied) ime.freshLiveClip() else null
         val otpBusy = !idle || choosing || spoken || noted || undo || chips || autoCheck || show || pinned || live != null
@@ -690,19 +691,47 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolClipboard.visibility = if (StripTool.Clipboard in tools) VISIBLE else GONE
         toolUndo.visibility = if (StripTool.Undo in tools) VISIBLE else GONE
         statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null) VISIBLE else GONE
-        val showAssistant = idle && !autoCheck && freshOtp == null && live == null && AssistantText.canShowStripButton(ime.assistantReady, ime.engine.secure,
-            ime.engine.learnsTyping, compact, idle, choosing, recording, clipKeys.isEmpty())
+        val showAssistant = showAssistantButton(
+            assistantReady = ime.assistantReady,
+            secure = ime.engine.secure,
+            learnsTyping = ime.engine.learnsTyping,
+            compact = compact,
+            idle = idle,
+            choosing = choosing,
+            recording = !idle,
+            clipKeysEmpty = clipKeys.isEmpty(),
+            autoCheck = autoCheck,
+            freshOtp = freshOtp != null,
+            live = live != null,
+            chips = chips,
+            noted = noted,
+        )
         assistantKey.visibility = if (showAssistant) VISIBLE else GONE
         val showClipboardKey = idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
             !show && !chips && !undo && !noted && !autoCheck && live == null && fresh == null && freshOtp == null &&
             tools.isEmpty() && clipKeys.isEmpty()
         clipboardKey.visibility = if (showClipboardKey) VISIBLE else GONE
         val badge = activeUpdateBadge
-        val showUpdate = badge != null && idle && !choosing && !compact && !ime.engine.secure &&
-            !show && !chips && !undo && !noted && !autoCheck && live == null && fresh == null && freshOtp == null
-        updateKey.visibility = if (showUpdate && badge != null) VISIBLE else GONE
+        val showUpdate = showUpdateButton(
+            hasBadge = badge != null,
+            idle = idle,
+            choosing = choosing,
+            compact = compact,
+            secure = ime.engine.secure,
+            showSuggestions = show,
+            chips = chips,
+            undo = undo,
+            noted = noted,
+            autoCheck = autoCheck,
+            live = live != null,
+            fresh = fresh != null,
+            freshOtp = freshOtp != null,
+            toolsEmpty = tools.isEmpty(),
+            clipKeysEmpty = clipKeys.isEmpty(),
+        )
+        updateKey.visibility = if (showUpdate) VISIBLE else GONE
         if (showUpdate) {
-            updateText.text = badge.label
+            badge?.let { updateText.text = it.label }
             updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
         }
         styleMenuHeader(choosing)
@@ -718,7 +747,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
      * collide across the strip. */
     private fun styleMenuHeader(open: Boolean) {
         if (open) {
-            statusText.gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            statusText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
             statusText.setTextColor(ink)
             statusText.setPadding(dp(12), 0, dp(12), 0)
             menuKey.background = shape(key, dp(14).toFloat())
@@ -755,9 +784,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                     postDelayed(copyExpired, (live.copiedAt + LiveClipRules.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
                 }
                 live is LiveClip.Image -> {
-                    val bmp = ime.liveClipThumbnail(live.uri)
+                    val keyTag = live.uri to live.copiedAt
+                    val bmp = ime.liveClipThumbnail(live.uri, live.copiedAt)
                     if (bmp != null) {
-                        copyThumb.setImageBitmap(bmp); copyThumb.tag = live.uri
+                        copyThumb.setImageBitmap(bmp); copyThumb.tag = keyTag
                         copyThumb.visibility = VISIBLE
                         copyLabel.visibility = GONE
                     } else {
@@ -783,9 +813,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
         } else if (live is LiveClip.Image) {
             // Thumbnail may finish decoding after the image chip is already shown.
-            val bmp = ime.liveClipThumbnail(live.uri)
-            if (bmp != null && copyThumb.tag != live.uri) {
-                copyThumb.setImageBitmap(bmp); copyThumb.tag = live.uri
+            val keyTag = live.uri to live.copiedAt
+            val bmp = ime.liveClipThumbnail(live.uri, live.copiedAt)
+            if (bmp != null && copyThumb.tag != keyTag) {
+                copyThumb.setImageBitmap(bmp); copyThumb.tag = keyTag
                 copyThumb.visibility = VISIBLE
                 copyLabel.visibility = GONE
             }
@@ -923,3 +954,40 @@ private fun dpToPx(size: Float, metrics: DisplayMetrics): Float =
  * ↶ alone and the note may take two lines; otherwise the chip says "Undo dictation" and the line is one. */
 internal data class UndoLook(val label: Boolean, val noteLines: Int)
 internal fun undoLook(shared: Boolean) = if (shared) UndoLook(label = false, noteLines = 2) else UndoLook(label = true, noteLines = 1)
+
+internal fun showAssistantButton(
+    assistantReady: Boolean,
+    secure: Boolean,
+    learnsTyping: Boolean,
+    compact: Boolean,
+    idle: Boolean,
+    choosing: Boolean,
+    recording: Boolean,
+    clipKeysEmpty: Boolean,
+    autoCheck: Boolean,
+    freshOtp: Boolean,
+    live: Boolean,
+    chips: Boolean,
+    noted: Boolean,
+): Boolean = idle && !autoCheck && !freshOtp && !live && !chips && !noted &&
+    AssistantText.canShowStripButton(assistantReady, secure, learnsTyping, compact, idle, choosing, recording, clipKeysEmpty)
+
+internal fun showUpdateButton(
+    hasBadge: Boolean,
+    idle: Boolean,
+    choosing: Boolean,
+    compact: Boolean,
+    secure: Boolean,
+    showSuggestions: Boolean,
+    chips: Boolean,
+    undo: Boolean,
+    noted: Boolean,
+    autoCheck: Boolean,
+    live: Boolean,
+    fresh: Boolean,
+    freshOtp: Boolean,
+    toolsEmpty: Boolean,
+    clipKeysEmpty: Boolean,
+): Boolean = hasBadge && idle && !choosing && !compact && !secure &&
+    !showSuggestions && !chips && !undo && !noted && !autoCheck && !live && !fresh && !freshOtp &&
+    toolsEmpty && clipKeysEmpty

@@ -221,6 +221,117 @@ class DictationPipelineTest {
         assertTrue(tailSlice.length <= rate * 8)
     }
 
+    @Test fun chunkerHandlesBackpressurePastMaxChunkAndPauseWithoutDroppingSpeech() {
+        val chunker = StreamingChunker(rate)
+        val edges = SpeechEdges(rate)
+        var at = 0
+        // 10 seconds of continuous speech while backpressure blocks emission.
+        repeat(250) {
+            edges.block(at, block, voiced = true)
+            assertNull(chunker.onBlock(at, block, voiced = true, allowEmit = false))
+            at += block
+        }
+        // 400 ms pause while still blocked (10 blocks = 400 ms).
+        repeat(10) {
+            edges.block(at, block, voiced = false)
+            assertNull(chunker.onBlock(at, block, voiced = false, allowEmit = false))
+            at += block
+        }
+        // Backpressure clears on the next quiet block: must NOT take forced=false pause cut past maxChunkSamples!
+        edges.block(at, block, voiced = false)
+        val emitted = chunker.onBlock(at, block, voiced = false, allowEmit = true)
+        at += block
+        assertNotNull("Expected clamped forced chunk once backpressure clears", emitted)
+        assertTrue("Clamped chunk past maxChunkMs must be forced with overlap", emitted!!.forced)
+        assertEquals("Emitted chunk must stay strictly <= 8.000s", rate * 8, emitted.length)
+        assertEquals("Exact voiced samples inside emitted chunk", rate * 8, emitted.voicedSamples)
+
+        // Tail must cover the remaining 2s of speech (8s..10s) plus overlap, NOT Empty!
+        val tail = chunker.finalSlice(at, edges)
+        assertTrue("Un-emitted speech after clamped cut must decode, not be Empty", tail is TailAction.Decode)
+        val tailSlice = (tail as TailAction.Decode).slice
+        assertEquals(emitted.to - rate * 700 / 1000, tailSlice.from)
+        assertTrue("Tail must cover up to 10s speech (${tailSlice.to} vs ${rate * 10})", tailSlice.to >= rate * 10)
+    }
+
+    @Test fun chunkerHandlesBackpressureClearingOnSingleQuietBlock() {
+        val chunker = StreamingChunker(rate)
+        val edges = SpeechEdges(rate)
+        var at = 0
+        // 10 seconds of speech with allowEmit=false.
+        repeat(250) {
+            edges.block(at, block, voiced = true)
+            chunker.onBlock(at, block, voiced = true, allowEmit = false)
+            at += block
+        }
+        // Backpressure clears on a single quiet 40 ms block right before stop.
+        edges.block(at, block, voiced = false)
+        val emitted = chunker.onBlock(at, block, voiced = false, allowEmit = true)
+        at += block
+        assertNotNull(emitted)
+        assertTrue(emitted!!.forced)
+        assertEquals(rate * 8, emitted.length)
+
+        val tail = chunker.finalSlice(at, edges)
+        assertTrue("Quiet release block must not erase preceding 2s of post-cut speech", tail is TailAction.Decode)
+        val tailSlice = (tail as TailAction.Decode).slice
+        assertTrue("Tail voicedSamples should reflect the 2s of un-emitted speech (${tailSlice.voicedSamples})",
+            tailSlice.voicedSamples >= rate * 2 - block)
+    }
+
+    @Test fun chunkerPreservesShortFinalWordAfterPauseFollowingForcedCut() {
+        val chunker = StreamingChunker(rate)
+        val edges = SpeechEdges(rate)
+        var at = 0
+        var lastEmitted: ChunkSlice? = null
+        // 8.0s continuous speech -> forced cut at 8.0s.
+        val blocksToMax = (rate * 8) / block
+        repeat(blocksToMax) {
+            edges.block(at, block, voiced = true)
+            chunker.onBlock(at, block, voiced = true, allowEmit = true)?.let { lastEmitted = it }
+            at += block
+        }
+        assertNotNull(lastEmitted)
+        assertTrue(lastEmitted!!.forced)
+        // 600 ms quiet pause (15 blocks), then 80 ms short final word (2 blocks, >=50ms minVoiced, <120ms SpeechEdges),
+        // then 120 ms trailing silence (3 blocks).
+        repeat(15) {
+            edges.block(at, block, voiced = false)
+            chunker.onBlock(at, block, voiced = false, allowEmit = true)
+            at += block
+        }
+        val wordStart = at
+        repeat(2) {
+            edges.block(at, block, voiced = true)
+            chunker.onBlock(at, block, voiced = true, allowEmit = true)
+            at += block
+        }
+        val wordEnd = at
+        repeat(3) {
+            edges.block(at, block, voiced = false)
+            chunker.onBlock(at, block, voiced = false, allowEmit = true)
+            at += block
+        }
+        val tail = chunker.finalSlice(at, edges)
+        assertTrue("Short final word after pause following forced cut must decode", tail is TailAction.Decode)
+        val tailSlice = (tail as TailAction.Decode).slice
+        assertTrue("Tail must cover the short final word ($wordStart..$wordEnd), got ${tailSlice.from}..${tailSlice.to}",
+            tailSlice.to >= wordEnd)
+    }
+
+    @Test fun resolveSpeechPhaseAndCancelLatestAbortGuard() {
+        assertEquals(SpeechPhase.Transcribing, resolveSpeechPhase(true, activeFinishing = true, SpeechPhase.Transcribing, hasQueued = false))
+        assertEquals(SpeechPhase.Transcribing, resolveSpeechPhase(true, activeFinishing = true, SpeechPhase.Listening, hasQueued = true))
+        assertEquals(SpeechPhase.Listening, resolveSpeechPhase(true, activeFinishing = false, SpeechPhase.Listening, hasQueued = false))
+        assertEquals(SpeechPhase.Opening, resolveSpeechPhase(true, activeFinishing = false, SpeechPhase.Opening, hasQueued = false))
+        assertEquals(SpeechPhase.Transcribing, resolveSpeechPhase(false, activeFinishing = false, SpeechPhase.Idle, hasQueued = true))
+        assertEquals(SpeechPhase.Idle, resolveSpeechPhase(false, activeFinishing = false, SpeechPhase.Transcribing, hasQueued = false))
+
+        assertFalse(shouldAbortOnCancelLatest(decodingJob = null, ticketJob = 2L))
+        assertFalse(shouldAbortOnCancelLatest(decodingJob = 1L, ticketJob = 2L))
+        assertTrue(shouldAbortOnCancelLatest(decodingJob = 2L, ticketJob = 2L))
+    }
+
     @Test fun chunkerReturnsEmptyTailWhenStoppedImmediatelyAfterForcedCut() {
         val chunker = StreamingChunker(rate)
         val edges = SpeechEdges(rate)

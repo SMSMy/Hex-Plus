@@ -51,7 +51,7 @@ internal data class AiToolConfig(
             val hidden = root.arr("hidden")?.mapNotNull { (it as? Json.Str)?.value }?.toSet().orEmpty()
             val prompts = LinkedHashMap<String, String>()
             root.obj("prompts")?.members?.forEach { (k, v) ->
-                if (v is Json.Str && v.value.isNotBlank()) prompts[k] = v.value.take(AiToolCatalog.MAX_PROMPT_LENGTH)
+                if (v is Json.Str && v.value.isNotBlank()) prompts[k] = AiPrompts.truncateSafe(v.value, AiToolCatalog.MAX_PROMPT_LENGTH)
             }
             val custom = ArrayList<CustomAiTool>()
             root.arr("custom")?.forEach { node ->
@@ -167,8 +167,8 @@ internal object AiExamples {
 
     fun add(existing: List<AiExample>, tool: AiTool, input: String, output: String): List<AiExample> {
         if (!tool.learnStyle) return existing
-        val inp = input.trim().take(MAX_CHARS)
-        val out = output.trim().take(MAX_CHARS)
+        val inp = AiPrompts.truncateSafe(input.trim(), MAX_CHARS)
+        val out = AiPrompts.truncateSafe(output.trim(), MAX_CHARS)
         if (inp.isEmpty() || out.isEmpty()) return existing
         val next = existing.filterNot { it.tool == tool.id && it.input == inp && it.output == out } +
             AiExample(tool.id, inp, out)
@@ -183,9 +183,9 @@ internal object AiExamples {
     fun encode(examples: List<AiExample>): String = AiJson.encode(AiJson.obj(
         "examples" to AiJson.arr(examples.takeLast(MAX_TOTAL).map { ex ->
             AiJson.obj(
-                "tool" to AiJson.str(ex.tool.take(40)),
-                "input" to AiJson.str(ex.input.take(MAX_CHARS)),
-                "output" to AiJson.str(ex.output.take(MAX_CHARS)),
+                "tool" to AiJson.str(AiPrompts.truncateSafe(ex.tool, 40)),
+                "input" to AiJson.str(AiPrompts.truncateSafe(ex.input, MAX_CHARS)),
+                "output" to AiJson.str(AiPrompts.truncateSafe(ex.output, MAX_CHARS)),
             )
         }),
     ))
@@ -198,8 +198,8 @@ internal object AiExamples {
         for (node in list) {
             val obj = node as? Json.Obj ?: continue
             val tool = obj.str("tool")?.trim().orEmpty()
-            val inp = obj.str("input")?.trim().orEmpty().take(MAX_CHARS)
-            val outp = obj.str("output")?.trim().orEmpty().take(MAX_CHARS)
+            val inp = AiPrompts.truncateSafe(obj.str("input")?.trim().orEmpty(), MAX_CHARS)
+            val outp = AiPrompts.truncateSafe(obj.str("output")?.trim().orEmpty(), MAX_CHARS)
             if (tool.isNotEmpty() && inp.isNotEmpty() && outp.isNotEmpty()) out += AiExample(tool, inp, outp)
             if (out.size >= MAX_TOTAL) break
         }

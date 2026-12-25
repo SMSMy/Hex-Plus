@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,10 +54,14 @@ import ly.anoma.hex.typing.TypingPreferences
 
 /** Applies validated, whitelisted [SettingChange]s to Hex AR preferences and provides 1-tap undo. */
 internal object HexSettingsAdapter {
+    private val CLIPBOARD_BACKUP_DIR_NAME = ClipboardHistory.UNDO_BACKUP_DIR_NAME
+
     data class AppliedReceipt(
         val changes: List<SettingChange>,
         val previousCustomHeight: Boolean,
         val previousKeyColors: Boolean,
+        val previousKeyColor: KeyColor,
+        val clipboardBackupDir: File? = null,
     )
 
     fun snapshot(
@@ -131,8 +136,18 @@ internal object HexSettingsAdapter {
         typing: TypingPreferences,
         ai: AiPreferences,
     ): AppliedReceipt {
-        val receipt = AppliedReceipt(changes, typing.customHeight, typing.keyColors)
-        applyValues(context, changes.map { it.id to it.to }, speech, typing, ai)
+        val disablingClipboard = changes.any {
+            it.id == SettingId.ClipboardHistory &&
+                it.from == SettingValue.Bool(true) &&
+                it.to == SettingValue.Bool(false)
+        }
+        val backupDir = if (disablingClipboard) {
+            val dir = File(context.applicationContext.noBackupFilesDir, CLIPBOARD_BACKUP_DIR_NAME)
+            if (runCatching { ClipboardHistory.snapshotForUndo(context, dir) }.getOrDefault(false)) dir else null
+        } else null
+        val receipt = AppliedReceipt(changes, typing.customHeight, typing.keyColors, typing.keyColor, backupDir)
+        applyValues(context, changes.map { it.id to it.to }, speech, typing, ai,
+            preserveClipboardBackup = backupDir != null)
         return receipt
     }
 
@@ -143,14 +158,37 @@ internal object HexSettingsAdapter {
         typing: TypingPreferences,
         ai: AiPreferences,
     ) {
-        applyValues(context, receipt.changes.map { it.id to it.from }, speech, typing, ai)
+        val restoreDir = receipt.clipboardBackupDir?.takeIf {
+            receipt.changes.any { change ->
+                change.id == SettingId.ClipboardHistory &&
+                    change.from == SettingValue.Bool(true) &&
+                    change.to == SettingValue.Bool(false)
+            }
+        }
+        applyValues(context, receipt.changes.map { it.id to it.from }, speech, typing, ai, restoreClipboardDir = restoreDir)
         if (receipt.changes.any { it.id == SettingId.KeyboardHeight }) {
             typing.customHeight = receipt.previousCustomHeight
         }
         if (receipt.changes.any { it.id == SettingId.KeyColor }) {
             typing.keyColors = receipt.previousKeyColors
+            typing.keyColor = receipt.previousKeyColor
         }
     }
+
+    fun discardBackup(receipt: AppliedReceipt?) {
+        val dir = receipt?.clipboardBackupDir ?: return
+        runCatching { ClipboardHistory.discardUndoBackup(dir) }
+    }
+
+    /** Whether the natural-language Settings Assistant may send requests: it uses the same selected provider/key/model
+     * as the AI features and requires at least one AI switch (dictation polish or writing assistant) to be on. */
+    fun settingsAssistantReady(
+        aiEnabled: Boolean,
+        aiAssistant: Boolean,
+        hasKey: Boolean,
+        hasBaseUrl: Boolean,
+        model: String,
+    ): Boolean = (aiEnabled || aiAssistant) && hasKey && hasBaseUrl && model.isNotBlank()
 
     private fun applyValues(
         context: Context,
@@ -158,6 +196,8 @@ internal object HexSettingsAdapter {
         speech: SpeechPreferences,
         typing: TypingPreferences,
         ai: AiPreferences,
+        restoreClipboardDir: File? = null,
+        preserveClipboardBackup: Boolean = false,
     ) {
         for ((id, value) in pairs) {
             when (id) {
@@ -209,7 +249,13 @@ internal object HexSettingsAdapter {
                 SettingId.OfferCopied -> (value as? SettingValue.Bool)?.let { typing.offerCopied = it.value }
                 SettingId.ClipboardHistory -> (value as? SettingValue.Bool)?.let { v ->
                     typing.clipboardHistory = v.value
-                    if (v.value) ClipboardHistory.begin(context) else ClipboardHistory.deleteAll(context)
+                    if (v.value) {
+                        val restored = restoreClipboardDir != null &&
+                            runCatching { ClipboardHistory.restoreFromUndo(context, restoreClipboardDir) }.getOrDefault(false)
+                        if (!restored) ClipboardHistory.begin(context)
+                    } else {
+                        ClipboardHistory.deleteAll(context, preserveUndoBackup = preserveClipboardBackup)
+                    }
                 }
                 SettingId.ClipboardRetention -> (value as? SettingValue.Choice)?.let {
                     typing.clipboardRetention = ClipboardRetention.of(it.value)
@@ -351,8 +397,10 @@ internal fun AiSettingsAssistantPage(
     val provider = remember(revision) { ai.provider }
     val model = remember(revision) { ai.model }
     val hasKey = remember(revision) { ai.hasKey }
-    val baseUrl = remember(revision) { ai.baseUrl }
-    val ready = hasKey && baseUrl.isNotBlank() && model.isNotBlank()
+    val hasBaseUrl = remember(revision) { ai.baseUrl.isNotBlank() }
+    val aiEnabled = remember(revision) { ai.enabled }
+    val aiAssistant = remember(revision) { ai.assistant }
+    val ready = HexSettingsAdapter.settingsAssistantReady(aiEnabled, aiAssistant, hasKey, hasBaseUrl, model)
 
     var request by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -364,7 +412,11 @@ internal fun AiSettingsAssistantPage(
     var undone by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
-        onDispose { token?.cancel() }
+        onDispose {
+            token?.cancel()
+            // Never leave clipboard-undo-backup on disk when leaving the page without an active undo path.
+            HexSettingsAdapter.discardBackup(receipt)
+        }
     }
 
     val ink = colorResource(R.color.ink)
@@ -380,7 +432,7 @@ internal fun AiSettingsAssistantPage(
         lastPlan = null; lastErrorRes = null; undone = false
         scope.launch {
             val options = withContext(Dispatchers.IO) { ai.requestOptions() }
-            if (options == null) {
+            if (options == null || !(ai.enabled || ai.assistant)) {
                 sending = false; token = null
                 lastErrorRes = AiErrorKind.NotConfigured.messageRes
                 return@launch
@@ -404,7 +456,7 @@ internal fun AiSettingsAssistantPage(
                 is AiCallResult.Success -> {
                     withContext(Dispatchers.IO) { ai.recordUsage(result.tokensIn, result.tokensOut) }
                     val freshSnapshot = HexSettingsAdapter.snapshot(speech, typing, ai)
-                    lastPlan = AiSettingsAgent.parsePlan(result.text, freshSnapshot)
+                    lastPlan = AiSettingsAgent.parsePlan(result.text, freshSnapshot, customHeightActive = typing.customHeight)
                 }
                 is AiCallResult.Failure -> {
                     if (result.kind != AiErrorKind.Cancelled) {
@@ -519,10 +571,15 @@ internal fun AiSettingsAssistantPage(
                         if (!undone) {
                             Action(stringResource(R.string.ai_settings_agent_undo)) {
                                 HexSettingsAdapter.undo(context, active, speech, typing, ai)
+                                // restoreFromUndo consumes the backup; discard as a safety net for non-clipboard changes.
+                                HexSettingsAdapter.discardBackup(active)
                                 undone = true
                             }
                         } else {
-                            Action(stringResource(R.string.ai_cancel)) { receipt = null; undone = false }
+                            Action(stringResource(R.string.ai_cancel)) {
+                                receipt = null
+                                undone = false
+                            }
                         }
                     }
                 }
@@ -584,6 +641,8 @@ internal fun AiSettingsAssistantPage(
                                     lastPlan = null; request = ""
                                 }
                                 Action(stringResource(R.string.ai_settings_agent_apply)) {
+                                    // Clean up stale backup from a previous un-undone receipt before applying a new one.
+                                    HexSettingsAdapter.discardBackup(receipt)
                                     val applied = HexSettingsAdapter.apply(context, plan.changes, speech, typing, ai)
                                     receipt = applied
                                     undone = false

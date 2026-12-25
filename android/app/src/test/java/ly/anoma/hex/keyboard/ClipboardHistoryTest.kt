@@ -244,9 +244,153 @@ class ClipboardHistoryTest {
 
             assertEquals(listOf("write:hold", "delete"), log.toList())
             assertFalse(target.exists())
+
+            // Strict FIFO barrier: save -> run -> save and delete -> run -> save never reorder tasks ahead of writes/deletes.
+            val fifoStart = CountDownLatch(1)
+            val releaseFifo = CountDownLatch(1)
+            val fifoLog = Collections.synchronizedList(ArrayList<String>())
+            val fifo = ClipboardPersistence<String>(
+                executor = executor,
+                write = { file, snapshot ->
+                    if (snapshot == "gate") {
+                        fifoStart.countDown()
+                        assertTrue(releaseFifo.await(5, TimeUnit.SECONDS))
+                    }
+                    file.writeText(snapshot)
+                    fifoLog.add("write:$snapshot")
+                },
+                remove = { file ->
+                    file.delete()
+                    fifoLog.add("delete")
+                },
+            )
+            fifo.save(target, "gate")
+            assertTrue(fifoStart.await(5, TimeUnit.SECONDS))
+            fifo.save(target, "before1")
+            fifo.save(target, "before2") // coalesces with before1
+            fifo.run { fifoLog.add("task:cleanImages") }
+            fifo.save(target, "afterTask")
+            fifo.delete(target) // coalesces with afterTask (both after task)
+            fifo.run { fifoLog.add("task:deleteDir") }
+            fifo.save(target, "reEnabled")
+            releaseFifo.countDown()
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+
+            assertEquals(
+                listOf("write:gate", "write:before2", "task:cleanImages", "delete", "task:deleteDir", "write:reEnabled"),
+                fifoLog.toList(),
+            )
+            assertEquals("reEnabled", target.readText())
         } finally {
             executor.shutdownNow()
             dir.deleteRecursively()
+        }
+    }
+
+    @Test fun undoBackupRoundTripsMetadataAndSafeImagesAndRejectsTraversal() {
+        val root = Files.createTempDirectory("hex-clipboard-undo").toFile()
+        try {
+            val backupDir = File(root, "undo-backup")
+            val srcImages = File(root, "images").apply { mkdirs() }
+            val restoredImages = File(root, "restored-images")
+            File(srcImages, "clip_1.png").writeBytes(byteArrayOf(1, 2, 3, 4))
+            val secretOutside = File(root, "outside.png").apply { writeBytes(byteArrayOf(9, 9)) }
+            val meta = """{"seen":42,"items":[]}""".toByteArray()
+
+            assertTrue(
+                ClipboardRules.writeUndoBackup(
+                    backupDir = backupDir,
+                    metaFileName = "clipboard-history.json",
+                    imagesDirName = "clipboard-images",
+                    metadataBytes = meta,
+                    sourceImagesDir = srcImages,
+                    imageNames = listOf("clip_1.png", "../outside.png", "bad/name.png"),
+                )
+            )
+            assertEquals("""{"seen":42,"items":[]}""", File(backupDir, "clipboard-history.json").readText())
+            assertTrue(File(backupDir, "clipboard-images/clip_1.png").isFile)
+            assertFalse(File(backupDir, "clipboard-images/outside.png").exists())
+            assertTrue(secretOutside.isFile)
+
+            // Wipe source images (simulating deleteAll) then restore from backup.
+            srcImages.deleteRecursively()
+            ClipboardRules.restoreUndoImages(
+                backupDir = backupDir,
+                imagesDirName = "clipboard-images",
+                targetImagesDir = restoredImages,
+                imageNames = listOf("clip_1.png", "../outside.png"),
+            )
+            assertTrue(File(restoredImages, "clip_1.png").readBytes().contentEquals(byteArrayOf(1, 2, 3, 4)))
+            assertFalse(File(restoredImages, "outside.png").exists())
+
+            // Empty snapshot also succeeds and clears any previous backup contents.
+            assertTrue(
+                ClipboardRules.writeUndoBackup(
+                    backupDir = backupDir,
+                    metaFileName = "clipboard-history.json",
+                    imagesDirName = "clipboard-images",
+                    metadataBytes = """{"seen":0,"items":[]}""".toByteArray(),
+                    sourceImagesDir = srcImages,
+                    imageNames = emptyList(),
+                )
+            )
+            assertFalse(File(backupDir, "clipboard-images").exists())
+            assertTrue(File(backupDir, "clipboard-history.json").isFile)
+
+            ClipboardHistory.discardUndoBackup(backupDir)
+            assertFalse(backupDir.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun disposeCleanupDeletesUndoBackupSoNothingLeaksOnDisk() {
+        val root = Files.createTempDirectory("hex-undo-dispose").toFile()
+        try {
+            val backupDir = File(root, "clipboard-undo-backup")
+            File(backupDir, "clipboard-images").mkdirs()
+            File(backupDir, "clipboard-history.json").writeText("""{"seen":1,"items":[]}""")
+            File(backupDir, "clipboard-images/clip_1.png").writeBytes(byteArrayOf(1, 2, 3))
+            assertTrue(ClipboardHistory.hasPendingUndoBackup(backupDir))
+            ClipboardHistory.discardUndoBackup(backupDir)
+            assertFalse(backupDir.exists())
+            assertFalse(ClipboardHistory.hasPendingUndoBackup(backupDir))
+
+            // Deleting the fixed noBackupFilesDir backup folder also removes nested images and metadata.
+            val fixed = File(root, "clipboard-undo-backup")
+            File(fixed, "clipboard-images").mkdirs()
+            File(fixed, "clipboard-history.json").writeText("{}")
+            assertTrue(ClipboardHistory.deleteUndoBackupIn(root))
+            assertFalse(fixed.exists())
+
+            // Calling cleanup when already absent is safe and idempotent.
+            assertFalse(backupDir.exists())
+            ClipboardHistory.discardUndoBackup(backupDir)
+            assertFalse(ClipboardHistory.hasPendingUndoBackup(backupDir))
+
+            // HexSettingsAdapter.discardBackup removes a receipt's backup directory (used on onDispose and next Apply).
+            val receipt = ly.anoma.hex.HexSettingsAdapter.AppliedReceipt(
+                changes = emptyList(), previousCustomHeight = false, previousKeyColors = false,
+                previousKeyColor = KeyColor.Automatic, clipboardBackupDir = fixed,
+            )
+            File(fixed, "clipboard-images").mkdirs()
+            File(fixed, "clipboard-history.json").writeText("{}")
+            ly.anoma.hex.HexSettingsAdapter.discardBackup(receipt)
+            assertFalse(fixed.exists())
+            // Null receipt is a safe no-op.
+            ly.anoma.hex.HexSettingsAdapter.discardBackup(null)
+            // Privacy wipe deletes the backup folder by default, unless an active Undo snapshot is being preserved.
+            assertTrue(ClipboardHistory.shouldDeleteUndoBackup(preserveBackup = false))
+            assertFalse(ClipboardHistory.shouldDeleteUndoBackup(preserveBackup = true))
+            // Settings Assistant readiness gating: disabled when both AI toggles are off.
+            assertFalse(ly.anoma.hex.HexSettingsAdapter.settingsAssistantReady(
+                aiEnabled = false, aiAssistant = false, hasKey = true, hasBaseUrl = true, model = "deepseek-v4.1-flash",
+            ))
+            assertTrue(ly.anoma.hex.HexSettingsAdapter.settingsAssistantReady(
+                aiEnabled = true, aiAssistant = false, hasKey = true, hasBaseUrl = true, model = "deepseek-v4.1-flash",
+            ))
+        } finally {
+            root.deleteRecursively()
         }
     }
 }

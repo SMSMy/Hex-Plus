@@ -88,4 +88,16 @@ class AiToolsTest {
         assertTrue(AiToolCatalog.isValidCustom("Custom Check", "Prompt", emptyList(), editingId = null, existingBuiltInNames = builtInBoth))
         assertTrue(R.string.ai_tool_fix != 0)
     }
+
+    @Test fun examplesTruncationDoesNotSplitSurrogatePairs() {
+        val fix = AiToolCatalog.byId("fix")!!
+        val longInput = "a".repeat(AiExamples.MAX_CHARS - 1) + "😀"
+        val longOutput = "b".repeat(AiExamples.MAX_CHARS - 1) + "🚀"
+        val added = AiExamples.add(emptyList(), fix, longInput, longOutput)
+        assertEquals(1, added.size)
+        assertFalse(Character.isHighSurrogate(added.first().input.last()))
+        assertFalse(Character.isHighSurrogate(added.first().output.last()))
+        val decoded = AiExamples.decode(AiExamples.encode(added))
+        assertEquals(added, decoded)
+    }
 }

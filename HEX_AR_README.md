@@ -22,7 +22,7 @@
 
 - Package / applicationId: `ly.anoma.hex.plus` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview` و`ly.anoma.hex.ar` القديم)
 - اسم التطبيق: **Hex+**
-- versionName: `0.3.0-plus` (base `0.3.0` + لاحقة `-plus`)، versionCode: 8
+- versionName: `0.3.1-plus` (base `0.3.1` + لاحقة `-plus`)، versionCode: 9
 - الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `hex-ar-icon-emerald.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
 - التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
 - شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
@@ -43,7 +43,7 @@
 ```
 
 الناتج:
-- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.0-plus.apk`)
+- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.1-plus.apk`)
 
 أو يدوياً:
 
@@ -152,7 +152,7 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = '<repo-root>\.keystore-ar\keystore.proper
 - **Translate what I say** مع العربية يستخدم مهمة الترجمة في Whisper (عربي → إنجليزي).
 - **حدود يجب تذكرها:**
   - دقة الإملاء العربي تعتمد على النموذج (small أفضل من tiny) وجودة الصوت.
-  - الكيبورد العربي **للكتابة فقط** حالياً: لا يوجد نموذج كتابة عربي (لا تنبؤات/تصحيح تلقائي/سحب) — كما في الأصل.
+  - الكيبورد العربي يدعم **النص التنبؤي المحلي** واستيراد الكلمات، لكن لا يدعم الكتابة بالسحب (swipe typing) بعد.
   - «تنقيح ما أقوله» (SpokenCleanup) و«علامات الترقيم المنطوقة» و«تنسيق القوائم» لها قواعد إنجليزية فقط؛ مع العربية تمر كما هي (الميزات موجودة وتعمل للإنجليزية).
   - Whisper قد يخرج علامات ترقيم لاتينية `.` `,` في النص العربي؛ هذا متوقع حالياً.
 
@@ -221,6 +221,20 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 4. حدود apksim: لا يشغّل لوحة مفاتيح Hex كلوحة مفاتيح نظام (لا IME)، ولا يختبر الإملاء/الميكروفون الفعلي؛ اختبرهما على هاتف حقيقي. محاكي Pixel_9 على ويندوز (WHPX + x86_64) شغّل النسخة x86_64 لكنه علّق بـ `QEMU2 main loop` عند الانتقال إلى شاشة الاختبار، فلا يُعتمد عليه.
 
 ## سجل التغييرات
+
+### 0.3.1-plus (2026-12-25)
+- **إصلاحات تدقيق الـ Swarm (P1/P2/P3):**
+  - منع تحسين الإملاء بالذكاء الاصطناعي في الحقول الممنوعة من التعلّم (`learnsTyping=false` / incognito) عبر `aiAllowed(secure, learnsTyping)` وتمرير `allowAi` عبر `SpeechOptions` و`HexKeyboard`.
+  - تمرير `learned.displays` عند إعادة تحميل القاموس العربي (`buildArabicPredictor`) للحفاظ على تهجئة المستخدم المحفوظة.
+  - حذف نسخة `clipboard-undo-backup` من `noBackupFilesDir` عند إغلاق/إلغاء تراجع مساعد الإعدادات أو مسح الحافظة.
+  - عدم كتم رسالة فشل فتح الميكروفون بسبب `cancelled` في `MicCapture`.
+  - تمرير `contextBefore` وتتبع `selectionSeq` في `KeyboardEngine.replaceDictation` مع rollback عند فشل `commit`.
+  - حماية تهجئة القاموس الثرية من وزن اللهجة (150) وإصلاح سباق `clear()`/`record()` في `ArabicPredictor`.
+  - منع فتح المتصفح (`ACTION_VIEW` على رابط الإصدار) في `Updates.kt` والاكتفاء بمثبّت Android الأصلي عبر `FileProvider`.
+  - إكمال توافق `src/preview/java/ly/anoma/hex/updates/Updates.kt` مع `src/main` وإصلاح `compilePreviewKotlin`.
+  - تحصين `publish-hex-ar-release.ps1` بفحص `aapt2`/`apksigner` وبصمة `.keystore-ar` وكتابة `latest.json` بعد نجاح النشر.
+  - اشتراط تفعيل الذكاء الاصطناعي (`ai.enabled || ai.assistant`) لمساعد الإعدادات، وإصلاح `extractJsonObject` ومشاركة الأقفال في `OpenCode.kt`.
+  - إصلاح ترويسة RTL لـ Hex+ في `HexSettings.kt`/`MainActivity.kt` وتنظيف تحذيرات `StripView.kt`.
 
 ### 0.3.0-ar (2026-12-24)
 - **Epic A (فلتر هلوسات Whisper):** إضافة `SpeechHallucinations.kt` بفلتر نقي يزيل عبارات الهلوسة العربية/الإنجليزية الشائعة على أطراف النص والمقاطع المحاطة بصمت مع تطبيع التشكيل والهمزات (دون حذف الكلام الحقيقي) وحفظ فشل التفريغ `null` منفصلًا عن «لم يُسمع كلام».

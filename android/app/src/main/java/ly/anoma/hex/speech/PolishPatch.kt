@@ -31,6 +31,7 @@ internal object PolishPatch {
         hasSelection: Boolean,
         textBefore: String?,
         textAfter: String?,
+        contextBefore: String? = null,
     ): PatchDecision {
         if (installed == null) return PatchDecision.KeepRaw
         if (installed.field != incomingField) return PatchDecision.KeepRaw
@@ -39,6 +40,12 @@ internal object PolishPatch {
         if (secure || hasSelection) return PatchDecision.KeepRaw
         if (installed.insertedText.isEmpty()) return PatchDecision.KeepRaw
         if (textBefore != installed.insertedText) return PatchDecision.KeepRaw
+        val expectedBefore = installed.beforeSnapshot
+        if (contextBefore != null && expectedBefore != null) {
+            if (!contextBefore.endsWith(expectedBefore) && !expectedBefore.endsWith(contextBefore)) {
+                return PatchDecision.KeepRaw
+            }
+        }
         val after = textAfter.orEmpty()
         val expected = installed.afterSnapshot
         if (expected.isEmpty()) {

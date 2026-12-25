@@ -91,7 +91,7 @@ internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
                     title = stringResource(titleRes),
                     note = stringResource(detailRes),
                     value = if (mode == retention) "✓" else "",
-                    action = { if (history) typing.clipboardRetention = mode },
+                    action = if (history) ({ typing.clipboardRetention = mode }) else null,
                     titleLines = 2,
                     noteLines = Int.MAX_VALUE,
                 )

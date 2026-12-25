@@ -408,7 +408,7 @@ internal fun AiSettingsPage(
                             testMessage = null
                             scope.launch {
                                 val options = withContext(Dispatchers.IO) { ai.requestOptions() }
-                                if (options == null) {
+                                if (options == null || options.model.isBlank()) {
                                     testing = false; testToken = null
                                     testMessage = context.getString(AiErrorKind.NotConfigured.messageRes)
                                     return@launch
@@ -416,10 +416,9 @@ internal fun AiSettingsPage(
                                 val config = ai.tools
                                 val fix = AiToolCatalog.byId("fix", config) ?: AiToolCatalog.builtIn.first()
                                 val system = AiPrompts.systemPrompt(AiToolCatalog.promptFor(fix, config), fix.source)
-                                val testModel = withContext(Dispatchers.IO) { ai.model.trim() }
                                 val result = withContext(Dispatchers.IO) {
                                     OpenCodeClient.complete(
-                                        ai = options.copy(model = testModel),
+                                        ai = options,
                                         system = system,
                                         user = "Helo, how are yuo today?",
                                         token = token,
@@ -434,7 +433,7 @@ internal fun AiSettingsPage(
                                         withContext(Dispatchers.IO) { ai.recordUsage(result.tokensIn, result.tokensOut) }
                                         testMessage = context.getString(
                                             R.string.ai_test_ok,
-                                            testModel,
+                                            options.model,
                                             formatInt(result.ms),
                                         )
                                     }
@@ -843,6 +842,7 @@ internal fun AiModelsPage(ai: AiPreferences, revision: Int, onPick: () -> Unit) 
         onDispose { token?.cancel() }
     }
     LaunchedEffect(revision) {
+        token?.cancel()
         loading = true; failed = false
         val t = CancelToken()
         token = t

@@ -25,6 +25,9 @@ internal class ClipboardPage(
     private val paste: (String) -> Unit,
     private val pasteImage: (String, String) -> Unit = { _, _ -> },
     private val retentionLabel: () -> String = { "" },
+    private val loadThumbnail: (String, (android.graphics.Bitmap?) -> Unit) -> Unit = { path, onReady ->
+        onReady(ClipboardHistory.decodeImageFileThumbnail(context, path))
+    },
     private val redraw: () -> Unit,
 ) {
     /** The text or image path held for Pin and Delete, and whether Clear is asking. Reset when the page opens. */
@@ -51,7 +54,7 @@ internal class ClipboardPage(
     /** The line above the tiles: retention badge + hint + Clear; while Clear asks, its question instead. */
     private fun header(unpinned: Int) {
         val line = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(40f); setPadding(dp(16f), 0, dp(4f), 0)
+            gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(40f); setPaddingRelative(dp(16f), 0, dp(4f), 0)
         }
         if (clearing && unpinned > 0) {
             line.addView(text(context.resources.getQuantityString(R.plurals.keyboard_clipboard_clear_confirm, unpinned, unpinned),
@@ -110,7 +113,16 @@ internal class ClipboardPage(
                 }
                 clipToOutline = true
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                ClipboardHistory.decodeImageFileThumbnail(context, item.imagePath!!)?.let { setImageBitmap(it) }
+                val imagePath = item.imagePath!!
+                tag = imagePath
+                val cached = ClipboardHistory.cachedImageThumbnail(imagePath)
+                if (cached != null) {
+                    setImageBitmap(cached)
+                } else {
+                    loadThumbnail(imagePath) { bmp ->
+                        if (tag == imagePath && bmp != null) setImageBitmap(bmp)
+                    }
+                }
             }
             face.addView(thumb, LinearLayout.LayoutParams(dp(64f), dp(48f)).apply { marginEnd = dp(10f) })
         }
@@ -119,7 +131,7 @@ internal class ClipboardPage(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (item.pinned) face.addView(text(s(R.string.keyboard_clipboard_pinned), 12f, 500, R.color.quiet).apply {
-            setPadding(dp(10f), 0, 0, 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPaddingRelative(dp(10f), 0, 0, 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
         tile.addView(face, LinearLayout.LayoutParams(-1, -2))
         if (held) {

@@ -187,4 +187,91 @@ class ImportedWordsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun zipBombAndMalformedZipReturnNullBoundedFast() {
+        // 1) Too many entries (> MAX_ZIP_ENTRIES).
+        val manyOut = ByteArrayOutputStream()
+        ZipOutputStream(manyOut).use { z ->
+            for (i in 0 until ImportedWords.MAX_ZIP_ENTRIES + 5) {
+                z.putNextEntry(ZipEntry("f$i.txt"))
+                z.write("hello".toByteArray())
+                z.closeEntry()
+            }
+        }
+        assertNull(ImportedWords.parse(manyOut.toByteArray()))
+
+        // 2) Single oversized .txt entry exceeding MAX_BYTES returns null instead of skipping.
+        val bigOut = ByteArrayOutputStream()
+        ZipOutputStream(bigOut).use { z ->
+            z.putNextEntry(ZipEntry("huge.txt"))
+            val chunk = ByteArray(64 * 1024) { 'a'.code.toByte() }
+            var written = 0
+            while (written <= ImportedWords.MAX_BYTES) {
+                z.write(chunk)
+                written += chunk.size
+            }
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("small.txt"))
+            z.write("validword".toByteArray())
+            z.closeEntry()
+        }
+        assertNull(ImportedWords.parse(bigOut.toByteArray()))
+
+        // 3) Malformed/truncated ZIP returns null instead of throwing.
+        assertNull(ImportedWords.parse(byteArrayOf('P'.code.toByte(), 'K'.code.toByte(), 3, 4, 0, 0)))
+    }
+
+    @Test fun skippedNonTextZipEntriesCountAgainstTotalBudget() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            z.putNextEntry(ZipEntry("junk.bin"))
+            val chunk = ByteArray(64 * 1024)
+            var written = 0
+            while (written <= ImportedWords.MAX_TOTAL_UNZIPPED) {
+                z.write(chunk)
+                written += chunk.size
+            }
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("words.txt"))
+            z.write("hello".toByteArray())
+            z.closeEntry()
+        }
+        assertNull(ImportedWords.parse(out.toByteArray()))
+    }
+
+    @Test fun largeGboardAndRepeatedPlainListParseBoundedFast() {
+        val gboard = buildString(2_000_000) {
+            append("# Gboard Dictionary version:1\n")
+            for (i in 0 until 50_000) {
+                var n = i
+                val w = CharArray(5)
+                for (k in 0 until 5) {
+                    w[k] = 'a' + (n % 26)
+                    n /= 26
+                }
+                append('\t').append(w).append("\ten-US\n")
+            }
+        }
+        val startMs = System.currentTimeMillis()
+        val parsedGboard = ImportedWords.parse(gboard.toByteArray())!!
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertEquals(50_000, parsedGboard.size)
+        assertTrue("50k Gboard TSV took ${elapsedMs}ms", elapsedMs < 5_000)
+
+        // ~15 MiB of repeated "aa " must stream without Regex.split OOM.
+        val repeated = ByteArray(15 * 1024 * 1024) { idx -> if (idx % 3 == 2) ' '.code.toByte() else 'a'.code.toByte() }
+        val parsedPlain = ImportedWords.parse(repeated)
+        assertEquals(listOf("aa"), parsedPlain)
+    }
+
+    @Test fun readStripsUtf8BomFromFirstWord() {
+        val dir = Files.createTempDirectory("hex-imported-bom").toFile()
+        try {
+            val file = File(dir, "imported-words.txt")
+            file.writeText("\uFEFFمرحبا\nالسلام\n")
+            assertEquals(listOf("مرحبا", "السلام"), ImportedWords.read(file))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

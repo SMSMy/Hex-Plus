@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -44,7 +45,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
@@ -329,11 +333,29 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 colorFilter = ColorFilter.tint(colorResource(R.color.ink)))
                         }
                         if (page == Page.Home) {
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(R.drawable.ic_hex_plus_icon), stringResource(R.string.app_name), Modifier.size(34.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Label(stringResource(page.title), size = 26, weight = FontWeight.SemiBold,
-                                    lines = 1, mod = Modifier.semantics { heading() })
+                            // Home's brand header stays LTR in both locales so the Hex+ mark leads and "Hex+" is never
+                            // clipped or split under RTL.
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Image(painterResource(R.drawable.ic_hex_plus_icon), null, Modifier.size(34.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    BasicText(
+                                        stringResource(page.title),
+                                        modifier = Modifier.weight(1f).semantics { heading() },
+                                        style = TextStyle(
+                                            fontFamily = inter,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 26.sp,
+                                            lineHeight = 31.sp,
+                                            color = colorResource(R.color.ink),
+                                            textDirection = TextDirection.Ltr,
+                                            textAlign = TextAlign.Start,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Visible,
+                                    )
+                                }
                             }
                         } else {
                             Label(when {
@@ -357,7 +379,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (steps == 0) Image(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp),
                                 colorFilter = ColorFilter.tint(colorResource(R.color.quiet)))
                             Spacer(Modifier.width(4.dp)); Label(status, muted = true, size = 14)
-                            if (steps > 0) Label("  ›", muted = true)
+                            if (steps > 0) Label("  ${navArrow()}", muted = true)
                         }
                     }
                 }
@@ -417,11 +439,14 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                         Entry(stringResource(dest.title), aiStatus, action = { open(dest) })
                                     }
                                     Page.SettingsAgent -> {
+                                        val aiEnabled = remember(revision) { ai.enabled }
+                                        val aiAssistant = remember(revision) { ai.assistant }
                                         val aiHasKey = remember(revision) { ai.hasKey }
                                         val aiHasUrl = remember(revision) { ai.baseUrl.isNotBlank() }
                                         val aiProv = remember(revision) { ai.provider }
                                         val aiModel = remember(revision) { ai.model }
-                                        val agentStatus = if (aiHasKey && aiHasUrl && aiModel.isNotBlank())
+                                        val agentStatus = if (HexSettingsAdapter.settingsAssistantReady(
+                                                aiEnabled, aiAssistant, aiHasKey, aiHasUrl, aiModel))
                                             stringResource(R.string.ai_settings_agent_home_ready, stringResource(aiProv.labelRes))
                                         else stringResource(R.string.ai_settings_agent_home_setup)
                                         Entry(stringResource(dest.title), agentStatus, action = {
@@ -858,13 +883,17 @@ private fun reflow(lines: List<String>) = buildString {
         if (note != null) Label(note, size = 13, muted = true, lines = noteLines)
     }
 }
+@Composable private fun navArrow(): String =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›"
+
 @Composable internal fun Entry(title: String, note: String? = null, value: String = "›", action: (() -> Unit)? = null,
                                titleLines: Int = 1, noteLines: Int = 2) {
     val click = if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier
+    val displayValue = if (value == "›") navArrow() else value
     Row(Modifier.fillMaxWidth().then(click).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RowTitle(title, note, noteLines, titleLines)
-        if (action != null && value.isNotEmpty()) Label(value, muted = true, size = if (value == "›") 22 else 15)
+        if (displayValue.isNotEmpty() && (action != null || value != "›")) Label(displayValue, muted = true, size = if (value == "›") 22 else 15)
     }
 }
 @Composable internal fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true, noteLines: Int = 2,

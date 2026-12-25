@@ -101,6 +101,24 @@ internal fun Context.speechNote(note: String?) = when (note) {
     else -> note
 }
 
+/** Whether AI post-processing may run in the current field: never in password fields or fields that ask not to
+ * be learned from (incognito / noLearning, [engine.learnsTyping] false). */
+internal fun allowAiForField(secure: Boolean, learnsTyping: Boolean): Boolean = ly.anoma.hex.speech.aiAllowed(secure, learnsTyping)
+
+/** Builds the Arabic predictor from the loaded dictionary plus every learned store, including explicit
+ * learned display spellings ([ArabicLearnedStore.Data.displays]). */
+internal fun buildArabicPredictor(
+    base: List<Pair<String, Int>>,
+    phrases: List<List<String>>,
+    dialects: List<String>,
+    imported: List<String>,
+    personal: List<String>,
+    learned: ArabicLearnedStore.Data,
+): ArabicPredictor = ArabicPredictor(
+    base, phrases, dialects, imported, personal, learned.words, learned.bigrams,
+    learnedDisplays = learned.displays,
+)
+
 class HexKeyboard : InputMethodService() {
     private var view: KeyboardView? = null
     /** Labs › Keyboard › Voice-only mode's bar, in place of the keyboard while the voice subtype is current. */
@@ -193,9 +211,10 @@ class HexKeyboard : InputMethodService() {
     private var arabicEngineGen = 0
     private fun reloadArabicEngine() {
         val gen = ++arabicEngineGen
-        val imported = if (feedback.importedWords) ImportedWords.read(this) else emptyList()
+        val useImported = feedback.importedWords
         words.execute {
             val loaded = runCatching {
+                val imported = if (useImported) ImportedWords.read(this) else emptyList()
                 val base = ArabicPredictor.parseDict(assets.open("arabic/dict_ar.txt").bufferedReader().use { it.readText() })
                 val phrases = ArabicPredictor.parsePhrases(assets.open("arabic/phrases_ar.txt").bufferedReader().use { it.readText() })
                 val dialects = listOf("dialect_common.txt", "dialect_gulf.txt", "dialect_egypt.txt", "dialect_iraq.txt", "dialect_levant.txt")
@@ -205,7 +224,7 @@ class HexKeyboard : InputMethodService() {
                     }
                 val learned = ArabicLearnedStore.read(this)
                 val personal = ArabicPredictor.readUserDictionaryArabic(contentResolver)
-                ArabicPredictor(base, phrases, dialects, imported, personal, learned.words, learned.bigrams)
+                buildArabicPredictor(base, phrases, dialects, imported, personal, learned)
             }.getOrNull()
             main.post {
                 if (gen == arabicEngineGen) {
@@ -557,9 +576,11 @@ class HexKeyboard : InputMethodService() {
     // Direct clipboard suggestion pill above the keyboard (text or image thumbnail), independent of Clipboard history.
     @Volatile private var liveClip: LiveClip? = null
     @Volatile private var liveDismissedAt = 0L
-    @Volatile private var liveThumb: Bitmap? = null
-    @Volatile private var liveThumbUri: Uri? = null
-    private var liveThumbGen = 0
+    private val liveImage = LiveImageSlot<Uri, Bitmap>()
+    private fun clearLiveClipState() {
+        liveClip = null
+        liveImage.clear()
+    }
     private fun watchClipboard() {
         val watch = viewing && (feedback.keyboardTools || feedback.offerCopied) && bar == null
         if (watch == watchingClipboard) return
@@ -570,32 +591,30 @@ class HexKeyboard : InputMethodService() {
             refreshLiveClip()
         } else {
             clipboard?.removePrimaryClipChangedListener(clipboardChanged)
-            liveClip = null
+            clearLiveClipState()
         }
     }
     internal fun refreshLiveClip() {
         if (!feedback.offerCopied || engine.secure || !engine.learnsTyping) {
-            liveClip = null
-            liveThumb = null
-            liveThumbUri = null
+            clearLiveClipState()
             return
         }
         val desc = runCatching { clipboard?.primaryClipDescription }.getOrNull()
         if (desc == null) {
-            liveClip = null
+            clearLiveClipState()
             return
         }
         val now = System.currentTimeMillis()
         val at = desc.timestamp
         if (!LiveClipRules.isFresh(at, now, liveDismissedAt)) {
-            liveClip = null
+            clearLiveClipState()
             return
         }
         val extras = desc.extras
         val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
         val own = ClipboardRules.own { extras?.getBoolean(it) == true }
         if (sensitive || own) {
-            liveClip = null
+            clearLiveClipState()
             return
         }
         val mimes = List(desc.mimeTypeCount) { desc.getMimeType(it) }
@@ -606,28 +625,33 @@ class HexKeyboard : InputMethodService() {
         val text = item?.text?.toString()
         when (val kind = LiveClipRules.classifyClip(mimes, text, uri != null, sensitive, own, engine.secure, !engine.learnsTyping, resolverMime)) {
             is ClipKind.Image -> {
-                val imgUri = uri ?: run { liveClip = null; return }
-                val img = LiveClip.Image(imgUri, kind.mimeType, at)
-                liveClip = img
-                if (liveThumbUri != imgUri) {
-                    val gen = ++liveThumbGen
-                    liveThumb = null
-                    liveThumbUri = imgUri
+                val imgUri = uri ?: run { clearLiveClipState(); return }
+                val selection = liveImage.select(imgUri, at)
+                liveClip = LiveClip.Image(imgUri, kind.mimeType, at, selection.localPath)
+                if (selection.needsDecode) {
                     val appContext = applicationContext
-                    val saveHistory = feedback.clipboardHistory && feedback.clipboardImages
+                    val canCache = feedback.clipboardHistory && feedback.clipboardImages
+                    val clipGen = if (canCache) ClipboardHistory.generation() else 0L
                     words.execute {
-                        val cached = ClipboardHistory.cacheCopiedImage(appContext, imgUri, kind.mimeType, at)
-                        val localPath = cached?.first
-                        val bmp = if (localPath != null) ClipboardHistory.decodeImageFileThumbnail(appContext, localPath)
-                        else decodeClipThumbnail(appContext, imgUri)
-                        if (localPath != null && saveHistory) {
-                            ClipboardHistory.addCachedImage(appContext, localPath, cached.second, at)
+                        val cached = if (canCache && feedback.clipboardHistory && feedback.clipboardImages &&
+                            ClipboardHistory.generation() == clipGen) {
+                            ClipboardHistory.cacheCopiedImage(appContext, imgUri, kind.mimeType, at)
+                        } else null
+                        val savedPath = if (cached != null && feedback.clipboardHistory && feedback.clipboardImages) {
+                            if (ClipboardHistory.addCachedImage(appContext, cached.first, cached.second, at, clipGen)) {
+                                cached.first
+                            } else null
+                        } else {
+                            if (cached != null) ClipboardHistory.imageFile(appContext, cached.first)?.delete()
+                            null
                         }
+                        val bmp = if (savedPath != null) ClipboardHistory.decodeImageFileThumbnail(appContext, savedPath)
+                        else decodeClipThumbnail(appContext, imgUri)
                         main.post {
-                            if (gen == liveThumbGen && liveThumbUri == imgUri) {
-                                liveThumb = bmp
-                                if (localPath != null && liveClip is LiveClip.Image && liveClip?.copiedAt == at) {
-                                    liveClip = LiveClip.Image(imgUri, kind.mimeType, at, localPath)
+                            if (liveImage.complete(selection.generation, imgUri, at, bmp, savedPath)) {
+                                val cur = liveClip
+                                if (savedPath != null && cur is LiveClip.Image && cur.uri == imgUri && cur.copiedAt == at) {
+                                    liveClip = LiveClip.Image(imgUri, kind.mimeType, at, savedPath)
                                 }
                                 view?.toolsChanged()
                             }
@@ -636,12 +660,11 @@ class HexKeyboard : InputMethodService() {
                 }
             }
             is ClipKind.Text -> {
+                liveImage.clear()
                 liveClip = LiveClip.Text(kind.text, at)
-                liveThumb = null
-                liveThumbUri = null
             }
             ClipKind.None -> {
-                liveClip = null
+                clearLiveClipState()
             }
         }
     }
@@ -649,15 +672,21 @@ class HexKeyboard : InputMethodService() {
         feedback.offerCopied && !engine.secure && engine.learnsTyping &&
             LiveClipRules.isFresh(it.copiedAt, System.currentTimeMillis(), liveDismissedAt)
     }
-    internal fun liveClipThumbnail(uri: Uri): Bitmap? = if (liveThumbUri == uri) liveThumb else null
-    internal fun dismissLiveClip(copiedAt: Long) {
+    internal fun liveClipThumbnail(uri: Uri, copiedAt: Long): Bitmap? = liveImage.thumbnailFor(uri, copiedAt)
+    internal fun loadClipboardThumbnail(imagePath: String, onReady: (Bitmap?) -> Unit) {
+        ClipboardHistory.cachedImageThumbnail(imagePath)?.let { onReady(it); return }
+        val app = applicationContext
+        words.execute {
+            val bmp = ClipboardHistory.decodeImageFileThumbnail(app, imagePath)
+            main.post { onReady(bmp) }
+        }
+    }
+    internal fun dismissLiveClip(copiedAt: Long, notify: Boolean = true) {
         liveDismissedAt = maxOf(liveDismissedAt, copiedAt)
         ClipboardHistory.offered(copiedAt)
         ClipboardHistory.otpDismissed(copiedAt)
-        liveClip = null
-        liveThumb = null
-        liveThumbUri = null
-        view?.toolsChanged()
+        clearLiveClipState()
+        if (notify) view?.toolsChanged()
     }
     private var imageNotice: StripNotice? = null
     private val clearImageNotice = Runnable { if (imageNotice != null) { imageNotice = null; view?.notice(null) } }
@@ -678,7 +707,12 @@ class HexKeyboard : InputMethodService() {
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo ?: return
         val contentUri = when {
-            localImagePath != null -> runCatching { ClipboardHistory.imageContentUri(this, localImagePath) }.getOrNull() ?: uri
+            localImagePath != null -> {
+                val localFile = ClipboardHistory.imageFile(this, localImagePath)
+                if (localFile?.isFile == true) {
+                    runCatching { ClipboardHistory.imageContentUri(this, localImagePath) }.getOrNull() ?: uri
+                } else uri
+            }
             else -> uri
         } ?: return
         val content = InputContentInfoCompat(contentUri, ClipDescription("Copied image", arrayOf(mimeType)), null)
@@ -715,31 +749,44 @@ class HexKeyboard : InputMethodService() {
     /** A field is open: copies made in a password field, or one that asks not to be learned from, are not kept. */
     private var inField = false
     private fun keepClip() {
-        val desc = clipboard.primaryClipDescription
+        val desc = clipboard.primaryClipDescription ?: return
+        val at = ClipboardHistory.unseenTimestamp(this, desc) ?: return
+        val extras = desc.extras
+        val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
+        val own = ClipboardRules.own { extras?.getBoolean(it) == true }
         val secureField = inField && engine.secure
         val noLearning = inField && !engine.learnsTyping
-        if (feedback.clipboardImages && desc != null && !secureField && !noLearning) {
-            val extras = desc.extras
-            val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
-            val own = ClipboardRules.own { extras?.getBoolean(it) == true }
+        if (sensitive || own || secureField || noLearning) {
+            ClipboardHistory.markSeen(this, at)
+            return
+        }
+        val clip = runCatching { clipboard.primaryClip }.getOrNull()
+        if (feedback.clipboardImages) {
             val mimes = List(desc.mimeTypeCount) { desc.getMimeType(it) }
-            val clip = runCatching { clipboard.primaryClip }.getOrNull()
             val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
             val uri = item?.uri?.takeIf { it.scheme == "content" }
             val resolverMime = uri?.let { runCatching { contentResolver.getType(it) }.getOrNull() }
             val imageMime = if (uri != null) LiveClipRules.resolveImageMime(mimes, resolverMime) else null
             if (ClipboardRules.keepsImage(imageMime, uri != null, sensitive, own, secureField, noLearning) && uri != null && imageMime != null) {
-                val at = desc.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
+                ClipboardHistory.markSeen(this, at)
                 val app = applicationContext
+                val clipGen = ClipboardHistory.generation()
                 words.execute {
+                    if (!feedback.clipboardHistory || !feedback.clipboardImages ||
+                        ClipboardHistory.generation() != clipGen) return@execute
                     ClipboardHistory.cacheCopiedImage(app, uri, imageMime, at)?.let { (fileName, savedMime) ->
-                        ClipboardHistory.addCachedImage(app, fileName, savedMime, at)
+                        if (!feedback.clipboardHistory || !feedback.clipboardImages ||
+                            !ClipboardHistory.addCachedImage(app, fileName, savedMime, at, clipGen)) {
+                            ClipboardHistory.imageFile(app, fileName)?.delete()
+                            return@execute
+                        }
                         main.post { refreshLiveClip(); view?.toolsChanged() }
                     }
                 }
+                return
             }
         }
-        ClipboardHistory.copied(this, desc, { clipboard.primaryClip }, secureField = secureField, noLearning = noLearning)
+        ClipboardHistory.copied(this, desc, { clip }, secureField = secureField, noLearning = noLearning)
     }
     // Expired texts leave the file when they expire, not when someone next looks: a timer for the earliest expiry while
     // this process lives (none while nothing unpinned is kept), and a purge as the keyboard starts and each time it
@@ -783,12 +830,8 @@ class HexKeyboard : InputMethodService() {
         }
     }
     internal fun dismissUpdateBadge() {
-        val code = (Updates.state.value as? ly.anoma.hex.updates.Updates.State.Available)?.release?.code
-            ?: activeUpdateBadgeCode
-            ?: return
-        Updates.dismissKeyboardBadge(this, code)
+        Updates.dismissKeyboardBadge(this)
     }
-    private var activeUpdateBadgeCode: Long? = null
 
     /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
     internal fun pasteCopied(text: String) {
@@ -837,6 +880,7 @@ class HexKeyboard : InputMethodService() {
         setInputView(inputView())
         if (!isInputViewShown) return
         engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
+        Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
         viewing = true; watchClipboard()
     }
 
@@ -909,6 +953,7 @@ class HexKeyboard : InputMethodService() {
         if (!isInputViewShown) return
         val voice = bar
         if (voice != null) {
+            Updates.keyboardHidden()
             if (voice.collapsed) { voice.status(capture.phase, barText(capture.phase)); viewing = true; watchClipboard() }
             else beginVoice()
         } else {
@@ -938,6 +983,7 @@ class HexKeyboard : InputMethodService() {
         setInputView(inputView())
         if (!isInputViewShown) return
         engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
+        Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
         viewing = true; watchClipboard()
     }
 
@@ -978,12 +1024,14 @@ class HexKeyboard : InputMethodService() {
         val kind = barKind()
         if (kind != bar?.collapsed || (kind == null && view == null)) setInputView(inputView())
         bar?.takeIf { it.collapsed }?.let {
+            Updates.keyboardHidden()
             // The collapsed bar stays idle in a new field until its Hex key is tapped.
             it.status(capture.phase, barText(capture.phase))
             viewing = true; watchClipboard()
             return
         }
         if (bar != null) {
+            Updates.keyboardHidden()
             // A restart after the bar asked to leave (text inserted, or Android's picker standing in for a
             // switch) keeps it idle instead of recording the same field again.
             if (VoiceOnly.startsOnShow(restarting, left)) beginVoice()
@@ -1111,7 +1159,10 @@ class HexKeyboard : InputMethodService() {
         if (old.sized(feedback.heightShare) || capture.phase != SpeechPhase.Idle) return
         old.cancelGestures(); old.reset()
         setInputView(inputView())
-        if (isInputViewShown) { engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint()) }
+        if (!isInputViewShown) return
+        engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
+        Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
+        viewing = true; watchClipboard()
     }
 
     internal fun nextIme() {
@@ -1165,7 +1216,7 @@ class HexKeyboard : InputMethodService() {
         cancelAutoCheck(clearHistory = false)
         view?.closeAssistant()
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish), field.current)
+        capture.start(preferences.options(nextEnglish, allowAi = allowAiForField(engine.secure, engine.learnsTyping)), field.current)
         nextEnglish = null
         return true
     }
@@ -1195,7 +1246,7 @@ class HexKeyboard : InputMethodService() {
         }
         if (blocked != null) { voice.status(SpeechPhase.Idle, blocked); return }
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish), field.current)
+        capture.start(preferences.options(nextEnglish, allowAi = allowAiForField(engine.secure, engine.learnsTyping)), field.current)
         nextEnglish = null
     }
     /** The bar's ✓: finish the dictation, or start one again after a blocked or failed start. */
@@ -1290,7 +1341,8 @@ class HexKeyboard : InputMethodService() {
         options: SpeechOptions,
         spokenIn: Int,
     ) {
-        if (engine.secure || !field.takes(spokenIn, currentInputConnection != null, engine.secure)) return
+        if (!allowAiForField(engine.secure, engine.learnsTyping) ||
+            !field.takes(spokenIn, currentInputConnection != null, engine.secure)) return
         engine.replaceDictation(spokenIn, requestId, polishedBody)
     }
     private fun insertSpoken(
@@ -1484,7 +1536,10 @@ class HexKeyboard : InputMethodService() {
     // (Android 14+ delivers TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND rather than RUNNING_*).
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW) SpeechModel.releaseSoon()
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            ClipboardHistory.trimThumbCache()
+            SpeechModel.releaseSoon()
+        }
     }
     override fun onDestroy() {
         Updates.keyboardHidden()

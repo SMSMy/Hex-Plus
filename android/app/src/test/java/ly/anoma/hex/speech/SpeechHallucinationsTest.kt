@@ -115,6 +115,9 @@ class SpeechHallucinationsTest {
             "اشتركوا في القناة ثم سنبدأ",
             "subtitles bypass the filter",
             "Subtitles by " + "a".repeat(70),
+            "Subtitles by default are turned off.",
+            "Subtitles by the way are out of sync.",
+            "Subtitles by Amara, let's fix the audio.",
             "أولًا. شكرًا على المشاهدة. ثانيًا.",
             "...",
         )

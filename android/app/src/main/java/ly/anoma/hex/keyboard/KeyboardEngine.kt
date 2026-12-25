@@ -235,6 +235,12 @@ internal class KeyboardEngine(
     private data class Dictated(val text: String, val after: String)
     private var dictated: Dictated? = null
     private var pendingPolish: InstalledDictation? = null
+    // Selection state recorded with pendingPolish: benign selection echoes at the insertion caret keep the
+    // patch eligible, while any actual cursor move rejects it even if text later matches elsewhere.
+    private var pendingPolishSelectionSeq = -1
+    private var pendingPolishCaret = -1
+    private var pendingPolishMoved = false
+    private var replacingDictation = false
     private val dropDictation = Runnable { offerUndo(null) }
     private val continuation = DictationContinuation()
     // Labs › Learn from my fixes: the dictation just inserted, followed by anchors until it settles (60 s, a new
@@ -262,6 +268,17 @@ internal class KeyboardEngine(
     /** The strip already said, in this field, that its swipes can't be read. */
     private var toldSwipe = false
 
+    private fun recallPendingPolish() {
+        pendingPolish = null
+        pendingPolishSelectionSeq = -1
+        pendingPolishCaret = -1
+        pendingPolishMoved = false
+    }
+
+    private fun clearPendingPolishOnlyIf(id: Long) {
+        if (pendingPolish?.requestId == id) recallPendingPolish()
+    }
+
     @JvmOverloads
     fun startInput(attribute: EditorInfo, keepState: Boolean = false) {
         if (keepState) {
@@ -270,7 +287,7 @@ internal class KeyboardEngine(
             return
         }
         tracker.finish()
-        pendingPolish = null
+        recallPendingPolish()
         edited()
         // The previous field's word, composing region and all, is gone with it.
         composing = false; composingStart = -1; hangul.reset()
@@ -293,9 +310,28 @@ internal class KeyboardEngine(
     }
 
     fun updateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
-        tracker.observe()
+        if (!replacingDictation) tracker.observe()
         selectionSeq++
         selStart = newSelStart; selEnd = newSelEnd
+        if (pendingPolish != null && !replacingDictation) {
+            if (pendingPolishMoved) {
+                // Already moved once; keep flag set for replaceDictation.
+            } else if (pendingPolishCaret < 0) {
+                // Editor did not report a caret at insertion (initialSelStart/End = -1).
+                // Accept the first cursor report as the baseline; later movement will lock the patch.
+                if (selStart == selEnd && selStart >= 0) {
+                    pendingPolishCaret = selStart
+                    pendingPolishSelectionSeq = selectionSeq
+                } else {
+                    pendingPolishMoved = true
+                }
+            } else if (selStart == pendingPolishCaret && selEnd == pendingPolishCaret) {
+                // Benign echo at the same insertion caret.
+                pendingPolishSelectionSeq = selectionSeq
+            } else {
+                pendingPolishMoved = true
+            }
+        }
         dictated?.let { if (!undoable(it)) offerUndo(null) }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
             if (expectedCaret >= 0) {
@@ -587,7 +623,6 @@ internal class KeyboardEngine(
         } else null
         showPlane()
         showSuggestions(word)
-        if (word == null) showArabicSuggestions()
     }
 
     /** Arabic predictive strip (when predictiveText is on and the layout is Arabic without a typing model):
@@ -624,7 +659,13 @@ internal class KeyboardEngine(
             showStrip(emptyList())
             return
         }
-        val (prev2, prev1) = ArabicPredictor.previousWords(b + if (b.isNotEmpty() && !b.last().isWhitespace()) " " else "")
+        val bWithSpace = b + if (b.isNotEmpty() && !b.last().isWhitespace()) " " else ""
+        val (prev2, prev1) = ArabicPredictor.previousWords(bWithSpace)
+        // Avoid showing Arabic sentence starters mid-text after non-Arabic tokens (English/digits/mid-sentence marks).
+        if (prev1 == null && b.isNotBlank() && !TypingWord.startsSentence(bWithSpace)) {
+            showStrip(emptyList())
+            return
+        }
         val next = engineAr.nextWords(prev1, prev2, limit = 3)
         showStrip(next.map { Suggestion(it, Suggestion.Kind.Next) })
     }
@@ -933,6 +974,12 @@ internal class KeyboardEngine(
         val partial = ArabicPredictor.trailingWord(b)
         val holds = SpaceRules.separates(afterOnce())
         clearSpaces()
+        fun showAfterPick(after: String) {
+            // With holds=true, "after" ends in the chosen word without a space; passing it as-is to
+            // showArabicSuggestions re-offers its completions. A trailing space switches to next-word
+            // predictions (and does not alter the field or heldAnchor).
+            showArabicSuggestions(if (holds) "$after " else after)
+        }
         if (partial.isNotEmpty()) {
             val beforePartial = b.dropLast(partial.length)
             val prev1 = ArabicPredictor.previousWords(beforePartial + if (beforePartial.isNotEmpty() && !beforePartial.last().isWhitespace()) " " else "").second
@@ -942,27 +989,27 @@ internal class KeyboardEngine(
                 resetTyping()
                 val after = advanceBefore(b, partial.length, inserted)
                 if (holds) heldAnchor = after else pickedAnchor = after
-                showArabicSuggestions(after)
+                showAfterPick(after)
                 inputDone()
             }
         } else {
             val (_, prev1) = ArabicPredictor.previousWords(b)
-            val prefix = if (b.isNotEmpty() && !b.last().isWhitespace() && b.last() !in ",.;:?!،؛؟") " " else ""
+            val prefix = if (b.isNotEmpty() && !b.last().isWhitespace()) " " else ""
             val inserted = prefix + if (holds) text else "$text "
             if (commitToTarget(inserted)) {
                 learnArabicWord(text, prev1)
                 resetTyping()
                 val after = advanceBefore(b, 0, inserted)
                 if (holds) heldAnchor = after else pickedAnchor = after
-                showArabicSuggestions(after)
+                showAfterPick(after)
                 inputDone()
             }
         }
     }
 
-    private fun refreshIdleStrip() {
+    private fun refreshIdleStrip(beforeOverride: String? = null) {
         if (literalLayout && layoutLanguage() == Spoken.Arabic && feedback.predictiveText && wordField && !symbols && !secure && !keyEventEditor && !queryActive) {
-            showArabicSuggestions()
+            showArabicSuggestions(beforeOverride)
         } else {
             showStrip(emptyList())
         }
@@ -1129,13 +1176,16 @@ internal class KeyboardEngine(
             }
         }
         teachEnd(b); learnKept(b)
-        val arabicWord = if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !secure && !keyEventEditor)
-            ArabicPredictor.trailingWord(b).takeIf { ArabicPredictor.isArabicWord(it) } else null
-        val arabicPrev = arabicWord?.let { ArabicPredictor.previousWords(b).second }
+        val arabicContext = if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !secure && !keyEventEditor) {
+            val trimmed = b.trimEnd { it in ",.;:?!،؛؟\"'»”)]}" }
+            ArabicPredictor.trailingWord(trimmed).takeIf { ArabicPredictor.isArabicWord(it) }?.let { w ->
+                w to ArabicPredictor.previousWords(trimmed).second
+            }
+        } else null
         val ok = commitToTarget(" ")
         resetTyping()
         if (ok) {
-            if (arabicWord != null) learnArabicWord(arabicWord, arabicPrev)
+            if (arabicContext != null) learnArabicWord(arabicContext.first, arabicContext.second)
             afterSpace(now, advanceBefore(b, 0, " "))
         } else inputDone()
     }
@@ -1322,7 +1372,10 @@ internal class KeyboardEngine(
             info?.imeOptions ?: 0, info?.actionLabel, info?.actionId ?: 0)) {
             EnterPress.Action -> tracker.sent()
             EnterPress.LineBreak -> {
-                if (commitToTarget("\n") && word != null) showPredictions(advanceBefore(afterSwap, 0, "\n"))
+                if (commitToTarget("\n")) {
+                    val after = advanceBefore(afterSwap, 0, "\n")
+                    if (word != null) showPredictions(after) else refreshIdleStrip(after)
+                }
                 inputDone()
             }
             EnterPress.Key -> if (!keyEventEditor) {
@@ -1334,6 +1387,7 @@ internal class KeyboardEngine(
     /** A space-bar slide starts moving the cursor: the word in progress stays as typed. A field whose text
      * isn't there to read, a password or a TYPE_NULL editor, steps with arrow keys instead. */
     fun cursorSlide(): CursorSlide {
+        recallPendingPolish()
         adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
         return CursorSlide(target, minOf(selStart, selEnd), maxOf(selStart, selEnd),
             readable = !secure && !keyEventEditor)
@@ -1370,14 +1424,14 @@ internal class KeyboardEngine(
      * one stand alone, so its continuation is kept. The dictation before is judged now, before this one's text
      * reaches the field. */
     fun clearForDictation() {
-        pendingPolish = null
+        recallPendingPolish()
         tracker.settle(); scheduleDictationCheck()
         offerUndo(null); adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
     }
 
     /** The editor or the keyboard went away: forget the word, never carry it to the next field. */
     fun leave() {
-        pendingPolish = null
+        recallPendingPolish()
         tracker.finish(); main?.removeCallbacks(checkDictation)
         adaptive?.forget(); adaptive?.save()
         shift.reset()
@@ -1428,7 +1482,7 @@ internal class KeyboardEngine(
         signatureText: String = "",
         signatureSameLine: Boolean = false,
     ): InstalledDictation? {
-        pendingPolish = null
+        recallPendingPolish()
         if (!target.connected) return null
         endComposing()
         val before = if (secure) null else target.before(maxOf(64, continuation.reach))
@@ -1463,7 +1517,12 @@ internal class KeyboardEngine(
                 signatureSameLine = signatureSameLine,
                 heard = heard,
                 learn = learn && !signature && heard != null && wordField && !keyEventEditor && learnsTyping,
-            ).also { pendingPolish = it } else null
+            ).also {
+                pendingPolish = it
+                pendingPolishSelectionSeq = selectionSeq
+                pendingPolishCaret = if (selStart == selEnd) selStart else -1
+                pendingPolishMoved = false
+            } else null
             scheduleDictationCheck()
             return installed
         }
@@ -1474,12 +1533,17 @@ internal class KeyboardEngine(
     fun replaceDictation(field: Int, requestId: Long, polishedBody: String): Boolean {
         val installed = pendingPolish ?: return false
         if (!target.connected || polishedBody.isBlank()) {
-            if (installed.requestId == requestId) pendingPolish = null
+            clearPendingPolishOnlyIf(requestId)
             return false
         }
-        val textBefore = if (secure) null else target.before(installed.insertedText.length)
+        // Read a window long enough for both the inserted text and its live prefix context, so an
+        // identical phrase elsewhere in the field cannot match after the cursor moved.
+        val contextLength = maxOf(96, installed.insertedText.length + (installed.beforeSnapshot?.length ?: 0) + 32)
+        val windowBefore = if (secure) null else target.before(contextLength)
+        val textBefore = windowBefore?.takeLast(installed.insertedText.length)
+        val contextBefore = windowBefore?.removeSuffix(installed.insertedText)
         val textAfter = if (secure) null else target.after(maxOf(16, installed.afterSnapshot.length))
-        val decision = PolishPatch.decide(
+        val decision = if (pendingPolishMoved || pendingPolishSelectionSeq != selectionSeq) PatchDecision.KeepRaw else PolishPatch.decide(
             installed = installed,
             incomingField = field,
             incomingRequestId = requestId,
@@ -1488,9 +1552,12 @@ internal class KeyboardEngine(
             hasSelection = hasSelection(),
             textBefore = textBefore,
             textAfter = textAfter,
+            contextBefore = contextBefore,
         )
-        if (installed.requestId == requestId) pendingPolish = null
-        if (decision != PatchDecision.Replace) return false
+        if (decision != PatchDecision.Replace) {
+            clearPendingPolishOnlyIf(requestId)
+            return false
+        }
         val signedBody = if (installed.signed) {
             Signature.append(polishedBody, installed.signatureText, enabled = true, sameLine = installed.signatureSameLine)
                 ?: polishedBody
@@ -1503,17 +1570,36 @@ internal class KeyboardEngine(
             language = installed.language,
             signature = installed.signed,
         )
-        if (polishedResult.isEmpty() || polishedResult == installed.insertedText) return false
-        // Drop tracker before replacing so programmatic replacement never registers as a user edit.
-        tracker.discard()
+        if (polishedResult.isEmpty() || polishedResult == installed.insertedText) {
+            clearPendingPolishOnlyIf(requestId)
+            return false
+        }
+        var deleted = false
+        var committed = false
+        replacingDictation = true
         target.beginBatch()
-        val replaced = try {
+        try {
             endComposing()
-            deleteBeforeTarget(installed.insertedText.length) && commitToTarget(polishedResult)
+            deleted = deleteBeforeTarget(installed.insertedText.length)
+            if (deleted) committed = commitToTarget(polishedResult)
+            if (deleted && !committed) {
+                // Restore the raw dictation when the polished commit fails, keeping tracking pending for retry.
+                if (commitToTarget(installed.insertedText)) {
+                    pendingPolishSelectionSeq = selectionSeq
+                    pendingPolishCaret = if (selStart == selEnd) selStart else -1
+                    pendingPolishMoved = false
+                } else {
+                    recallPendingPolish()
+                }
+            }
         } finally {
             target.endBatch()
+            replacingDictation = false
         }
-        if (!replaced) return false
+        if (!committed) return false
+        recallPendingPolish()
+        // Drop tracker only after the full replacement succeeds so a failure cannot lose raw tracking.
+        tracker.discard()
         edits++
         adaptive?.forget()
         resetTyping(); clearSpaces(); showStrip(emptyList())
@@ -1574,7 +1660,7 @@ internal class KeyboardEngine(
     /** Undo dictation: the last dictation goes, if it is still right before the cursor with nothing selected. */
     fun undoDictation() {
         val d = dictated ?: return
-        pendingPolish = null
+        recallPendingPolish()
         offerUndo(null)
         if (undoable(d) && replace(d.text, "")) {
             tracker.undone()
@@ -1598,7 +1684,7 @@ internal class KeyboardEngine(
     private fun edited() {
         afterRead = false
         edits++
-        pendingPolish = null
+        recallPendingPolish()
         if (dictated != null) offerUndo(null); continuation.clear(); forgetSwipe(); retries.forget()
     }
 
@@ -1624,7 +1710,7 @@ internal class KeyboardEngine(
             if (swipeUnreadable && !toldSwipe) { toldSwipe = true; swipeUnavailable() }
             return null
         }
-        pendingPolish = null
+        recallPendingPolish()
         val w = word ?: return null
         // A word delete took back stays remembered for this swipe; anything else ends the Undo dictation offer.
         if (dictated != null) offerUndo(null)

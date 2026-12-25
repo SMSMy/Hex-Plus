@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -14,6 +16,7 @@ import java.security.KeyStore
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
@@ -39,12 +42,61 @@ internal data class AiOptions(
     val instruction: String,
     val sessionId: String,
     val provider: AiProvider = AiProvider.OpenCode,
-)
+) {
+    override fun toString(): String =
+        "AiOptions(apiKey=<redacted>, baseUrl=$baseUrl, modelsUrl=$modelsUrl, model=$model, " +
+            "instruction=<${instruction.length} chars>, sessionId=$sessionId, provider=$provider)"
+}
 
 /** Labs › OpenCode AI preferences. The API key is encrypted with an Android Keystore AES/GCM key. */
-internal class AiPreferences(context: Context) {
-    private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("ai", Context.MODE_PRIVATE)
+internal class AiPreferences internal constructor(
+    private val prefs: SharedPreferences,
+    private val encrypt: (String) -> String? = SecretStore::encrypt,
+    private val decrypt: (String) -> String? = SecretStore::decrypt,
+) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences("ai", Context.MODE_PRIVATE))
+
+    @Volatile private var migrated = false
+
+    init {
+        migrateLegacyIfNeeded()
+    }
+
+    /** Migrates pre-multi-provider `apiKey`/`model` slots once when `provider` is absent so OpenCode and OpenCodeGo
+     * never share or erase each other's credentials/models. */
+    private fun migrateLegacyIfNeeded() {
+        if (migrated) return
+        synchronized(migrationLock) {
+            if (migrated) return
+            if (!prefs.contains(KEY_PROVIDER)) {
+                val hasLegacy = prefs.contains("apiKey") || prefs.contains("model") || prefs.contains("useGo")
+                if (hasLegacy) {
+                    val resolved = if (prefs.getBoolean("useGo", false)) AiProvider.OpenCodeGo else AiProvider.OpenCode
+                    val editor = prefs.edit()
+                    if (prefs.contains("apiKey")) {
+                        val legacyKey = prefs.getString("apiKey", null)
+                        val targetKey = "apiKey_${resolved.id}"
+                        if (!prefs.contains(targetKey) && !legacyKey.isNullOrBlank()) {
+                            editor.putString(targetKey, legacyKey)
+                        }
+                        editor.remove("apiKey")
+                    }
+                    if (prefs.contains("model")) {
+                        val legacyModel = prefs.getString("model", null)
+                        val targetModel = "model_${resolved.id}"
+                        if (!prefs.contains(targetModel) && !legacyModel.isNullOrBlank()) {
+                            editor.putString(targetModel, legacyModel)
+                        }
+                        editor.remove("model")
+                    }
+                    editor.putString(KEY_PROVIDER, resolved.id)
+                        .putBoolean("useGo", resolved == AiProvider.OpenCodeGo)
+                        .apply()
+                }
+            }
+            migrated = true
+        }
+    }
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
@@ -73,11 +125,13 @@ internal class AiPreferences(context: Context) {
     /** Selected AI provider; migrates legacy `useGo` seamlessly to OpenCodeGo. */
     var provider: AiProvider
         get() {
+            migrateLegacyIfNeeded()
             val saved = prefs.getString(KEY_PROVIDER, null)
             if (saved != null) return AiProvider.of(saved)
             return if (prefs.getBoolean("useGo", false)) AiProvider.OpenCodeGo else AiProvider.OpenCode
         }
         set(value) {
+            migrateLegacyIfNeeded()
             prefs.edit().putString(KEY_PROVIDER, value.id).putBoolean("useGo", value == AiProvider.OpenCodeGo).apply()
         }
 
@@ -91,15 +145,13 @@ internal class AiPreferences(context: Context) {
         set(value) { prefs.edit().putString(KEY_CUSTOM_BASE_URL, value.trim()).apply() }
 
     private fun keySlot(p: AiProvider): String {
-        val slot = "apiKey_${p.id}"
-        if (prefs.contains(slot)) return slot
-        return if (p.isOpenCode && prefs.contains("apiKey")) "apiKey" else slot
+        migrateLegacyIfNeeded()
+        return "apiKey_${p.id}"
     }
 
     private fun modelSlot(p: AiProvider): String {
-        val slot = "model_${p.id}"
-        if (prefs.contains(slot)) return slot
-        return if (p.isOpenCode && prefs.contains("model")) "model" else slot
+        migrateLegacyIfNeeded()
+        return "model_${p.id}"
     }
 
     var model: String
@@ -132,21 +184,18 @@ internal class AiPreferences(context: Context) {
 
     /** Encrypts and stores the key for the current provider; false when the Keystore could not encrypt it. */
     fun saveKey(value: String): Boolean {
+        migrateLegacyIfNeeded()
         val trimmed = value.trim()
         if (trimmed.isEmpty()) return false
-        val stored = SecretStore.encrypt(trimmed) ?: return false
+        val stored = encrypt(trimmed) ?: return false
         val p = provider
-        return prefs.edit().putString("apiKey_${p.id}", stored).apply {
-            if (p.isOpenCode) putString("apiKey", stored)
-        }.commit()
+        return prefs.edit().putString("apiKey_${p.id}", stored).commit()
     }
 
     fun clearKey() {
+        migrateLegacyIfNeeded()
         val p = provider
-        prefs.edit().apply {
-            remove("apiKey_${p.id}")
-            if (p.isOpenCode) remove("apiKey")
-        }.apply()
+        prefs.edit().remove("apiKey_${p.id}").apply()
     }
 
     private val sessionId: String
@@ -158,7 +207,7 @@ internal class AiPreferences(context: Context) {
     fun requestOptions(): AiOptions? {
         val p = provider
         val stored = prefs.getString(keySlot(p), null) ?: return null
-        val key = SecretStore.decrypt(stored)?.takeIf { it.isNotBlank() }
+        val key = decrypt(stored)?.takeIf { it.isNotBlank() }
         if (key == null) {
             aiDiag("stored key could not be read provider=${p.id}")
             return null
@@ -174,23 +223,23 @@ internal class AiPreferences(context: Context) {
     /** Options for the writing assistant: null when assistant is off, key missing/unreadable, or no model selected. */
     fun assistantOptions(): AiOptions? = if (!assistant) null else requestOptions()?.takeIf { it.model.isNotBlank() }
 
-    fun usage(month: String = AiUsageStore.currentMonth()): AiUsage {
+    fun usage(month: String = AiUsageStore.currentMonth()): AiUsage = synchronized(usageLock) {
         val stored = AiUsage(
             prefs.getString("useMonth", null).orEmpty(),
             prefs.getInt("useRequests", 0),
             prefs.getLong("useIn", 0L),
             prefs.getLong("useOut", 0L),
         )
-        return AiUsageStore.normalize(stored, month)
+        AiUsageStore.normalize(stored, month)
     }
 
-    fun recordUsage(tokensIn: Long, tokensOut: Long, month: String = AiUsageStore.currentMonth()): AiUsage {
+    fun recordUsage(tokensIn: Long, tokensOut: Long, month: String = AiUsageStore.currentMonth()): AiUsage = synchronized(usageLock) {
         val next = AiUsageStore.record(usage(month), month, tokensIn, tokensOut)
         saveUsage(next)
-        return next
+        next
     }
 
-    fun resetUsage(month: String = AiUsageStore.currentMonth()) {
+    fun resetUsage(month: String = AiUsageStore.currentMonth()) = synchronized(usageLock) {
         saveUsage(AiUsageStore.reset(month))
     }
 
@@ -204,6 +253,10 @@ internal class AiPreferences(context: Context) {
     }
 
     companion object {
+        /** Shared across every AiPreferences instance over the same SharedPreferences("ai") so concurrent
+         * migration and usage read-modify-write cycles cannot race between keyboard, Home and background threads. */
+        internal val migrationLock = Any()
+        internal val usageLock = Any()
         const val BASE_URL = "https://opencode.ai/inference/openai/v1"
         const val GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
         const val MODELS_URL = "https://opencode.ai/inference/v1/models"
@@ -258,8 +311,9 @@ private object SecretStore {
     }.onFailure { aiDiag("key decrypt failed: ${it.javaClass.simpleName}") }.getOrNull()
 }
 
-/** Per-request cancellation token: isolates cancellation to its own [HttpURLConnection] and wakes retry waits
- * immediately, without touching pooled connections already returned to keep-alive. */
+/** Per-request cancellation token: isolates cancellation to its own [HttpURLConnection], disconnects asynchronously
+ * off the caller thread (safe to call from Android's main thread), and wakes retry waits immediately, without
+ * touching pooled connections already returned to keep-alive. */
 internal class CancelToken {
     private val cancelled = AtomicBoolean(false)
     private val latch = CountDownLatch(1)
@@ -271,8 +325,10 @@ internal class CancelToken {
     fun cancel() {
         if (!cancelled.compareAndSet(false, true)) return
         val active = synchronized(lock) { connection.also { connection = null } }
-        active?.let { runCatching { it.disconnect() } }
         latch.countDown()
+        if (active != null) {
+            disconnectExecutor.execute { runCatching { active.disconnect() } }
+        }
     }
 
     /** Binds [conn] to this token; returns false when already cancelled. */
@@ -282,9 +338,13 @@ internal class CancelToken {
         true
     }
 
-    /** Clears the reference before returning [conn] to the keep-alive pool, so a later [cancel] never touches a reused socket. */
-    fun detach(conn: HttpURLConnection) {
-        synchronized(lock) { if (connection === conn) connection = null }
+    /** Clears the reference before returning [conn] to the keep-alive pool, so a later [cancel] never touches a reused socket.
+     * Returns true if this caller still owned the connection (i.e. [cancel] has not taken ownership to disconnect it). */
+    fun detach(conn: HttpURLConnection): Boolean = synchronized(lock) {
+        if (connection === conn) {
+            connection = null
+            true
+        } else false
     }
 
     /** Waits up to [ms] for cancellation; returns true when cancelled so callers skip backoff and follow-up work. */
@@ -292,6 +352,12 @@ internal class CancelToken {
         if (cancelled.get()) return true
         latch.await(ms.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
         return cancelled.get()
+    }
+
+    companion object {
+        private val disconnectExecutor = Executors.newSingleThreadExecutor {
+            Thread(it, "Hex AI disconnect").apply { isDaemon = true }
+        }
     }
 }
 
@@ -303,9 +369,14 @@ internal object OpenCodeClient {
     const val WARM_COOLDOWN_MS = 30_000L
     private const val RETRY_DELAY_MS = 1_000L
     private const val MAX_TOTAL_MS = 25_000L
+    internal const val MAX_RESPONSE_BYTES = 512 * 1024
+    internal const val MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val FAST_EFFORT = "none"
     private val BUSY_CODES = setOf(500, 502, 503, 504)
     private val SAFE_TAG = Regex("^[a-zA-Z0-9_.-]{1,40}$")
+
+    private class ResponseTooLargeException : IOException("response too large")
+    private class CancelledReadException : IOException("request cancelled")
 
     private val warmLock = Any()
     private var lastActiveAt: Long? = null
@@ -359,6 +430,7 @@ internal object OpenCodeClient {
     }
 
     private fun errorKind(code: Int): AiErrorKind = when (code) {
+        in 300..399 -> AiErrorKind.BadRequest
         400, 422 -> AiErrorKind.BadRequest
         401, 403 -> AiErrorKind.Auth
         404 -> AiErrorKind.NotFound
@@ -419,19 +491,23 @@ internal object OpenCodeClient {
                 put("reasoning_effort", AiJson.str(FAST_EFFORT))
             })
         } else baseBody
+        val deadlineMs = started + maxTotalMs
         val url = "${ai.baseUrl}/chat/completions"
-        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs)
+        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, deadlineMs = deadlineMs)
         var withoutEffort = false
         if (ai.provider.supportsReasoningEffort && reply.failure == null && (reply.code == 400 || reply.code == 422) && !token.isCancelled) {
-            withoutEffort = true
-            reply = request(url, "POST", ai, AiJson.encode(baseBody), token, readTimeoutMs)
+            val remaining = maxTotalMs - elapsed()
+            if (remaining > 0L) {
+                withoutEffort = true
+                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), deadlineMs = deadlineMs)
+            }
         } else if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining <= 0L || token.await(minOf(retryDelayMs, remaining))) {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left))
+                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -464,18 +540,22 @@ internal object OpenCodeClient {
             putAll(baseBody.members)
             put("generationConfig", AiJson.obj("thinkingConfig" to AiJson.obj("thinkingBudget" to Json.Num("0"))))
         })
-        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs)
+        val deadlineMs = started + maxTotalMs
+        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, deadlineMs = deadlineMs)
         var withoutEffort = false
         if (reply.failure == null && (reply.code == 400 || reply.code == 422) && !token.isCancelled) {
-            withoutEffort = true
-            reply = request(url, "POST", ai, AiJson.encode(baseBody), token, readTimeoutMs)
+            val remaining = maxTotalMs - elapsed()
+            if (remaining > 0L) {
+                withoutEffort = true
+                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), deadlineMs = deadlineMs)
+            }
         } else if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining <= 0L || token.await(minOf(retryDelayMs, remaining))) {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left))
+                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -505,14 +585,15 @@ internal object OpenCodeClient {
             "system" to AiJson.str(system),
             "messages" to AiJson.arr(listOf(AiJson.obj("role" to AiJson.str("user"), "content" to AiJson.str(user)))),
         )
-        var reply = request(url, "POST", ai, AiJson.encode(body), token, readTimeoutMs)
+        val deadlineMs = started + maxTotalMs
+        var reply = request(url, "POST", ai, AiJson.encode(body), token, readTimeoutMs, deadlineMs = deadlineMs)
         if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining <= 0L || token.await(minOf(retryDelayMs, remaining))) {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(body), token, minOf(readTimeoutMs, left))
+                reply = request(url, "POST", ai, AiJson.encode(body), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -575,7 +656,7 @@ internal object OpenCodeClient {
         val outcome = chatCompletion(
             ai,
             systemPrompt(language, ai.instruction, vocabulary),
-            "<transcript>\n$text\n</transcript>",
+            "<transcript>\n${AiPrompts.neutralizeTag(text, "transcript")}\n</transcript>",
             token,
             retryBusy = true,
             readTimeoutMs = READ_TIMEOUT_MS,
@@ -637,7 +718,7 @@ internal object OpenCodeClient {
 
     /** Fetches chat-completions models for the selected AI provider. */
     fun fetchModels(ai: AiOptions, token: CancelToken = CancelToken()): Result<List<AiModel>> = runCatching {
-        val reply = request(ai.modelsUrl, "GET", ai, null, token, READ_TIMEOUT_MS)
+        val reply = request(ai.modelsUrl, "GET", ai, null, token, READ_TIMEOUT_MS, maxResponseBytes = MAX_MODELS_RESPONSE_BYTES)
         reply.failure?.let { throw IOException("AI request failed: ${it.name}") }
         if (reply.code !in 200..299) throw IOException("AI HTTP ${reply.code}${reply.errorTag?.let { " ($it)" } ?: ""}")
         val root = AiJson.parseObject(reply.body) ?: throw IOException("Models response missing")
@@ -786,6 +867,24 @@ internal object OpenCodeClient {
         return "\n\nVocabulary (spell these exactly when the speaker means them): " + terms.joinToString("; ")
     }
 
+    private fun readBounded(stream: InputStream, maxBytes: Int, deadlineMs: Long, token: CancelToken): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            if (token.isCancelled) throw CancelledReadException()
+            if (nowMs() > deadlineMs) throw SocketTimeoutException("Response read deadline exceeded")
+            val n = stream.read(buf)
+            if (n < 0) break
+            if (n > 0) {
+                total += n
+                if (total > maxBytes) throw ResponseTooLargeException()
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     private fun request(
         url: String,
         method: String,
@@ -795,12 +894,17 @@ internal object OpenCodeClient {
         readTimeoutMs: Int,
         connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
         includeAuth: Boolean = true,
+        maxResponseBytes: Int = MAX_RESPONSE_BYTES,
+        deadlineMs: Long = nowMs() + maxOf(readTimeoutMs.toLong() + connectTimeoutMs.toLong(), MAX_TOTAL_MS),
     ): Reply {
         if (token.isCancelled) return Reply(0, "", failure = AiErrorKind.Cancelled)
         var connection: HttpURLConnection? = null
+        var attached = false
         var drained = false
         try {
             connection = URL(url).openConnection() as HttpURLConnection
+            // Never auto-follow redirects: prevents forwarding credentials cross-host or downgrading HTTPS -> HTTP.
+            connection.instanceFollowRedirects = false
             connection.requestMethod = method
             connection.connectTimeout = connectTimeoutMs
             connection.readTimeout = readTimeoutMs
@@ -821,20 +925,56 @@ internal object OpenCodeClient {
             }
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "HexAR-Android/${BuildConfig.VERSION_NAME}")
-            if (!token.attach(connection)) return Reply(0, "", failure = AiErrorKind.Cancelled)
+            attached = token.attach(connection)
+            if (!attached) return Reply(0, "", failure = AiErrorKind.Cancelled)
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
             val code = connection.responseCode
+            if (code in 300..399) {
+                aiDiag("HTTP $code (redirect_blocked) method=$method")
+                return Reply(code, "", errorTag = "redirect_blocked")
+            }
+            val contentLength = connection.contentLengthLong
+            if (method != "HEAD" && contentLength > maxResponseBytes) {
+                aiDiag("request failed: ResponseTooLarge method=$method")
+                return if (code in 200..299) Reply(0, "", failure = AiErrorKind.Network) else Reply(code, "")
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            drained = true
+            val response = if (stream != null) {
+                try {
+                    val text = readBounded(stream, maxResponseBytes, deadlineMs, token)
+                    drained = true
+                    // Detach BEFORE closing the stream returns the socket to the keep-alive pool.
+                    token.detach(connection)
+                    text
+                } catch (e: ResponseTooLargeException) {
+                    aiDiag("request failed: ResponseTooLarge method=$method")
+                    return if (code in 200..299) Reply(0, "", failure = AiErrorKind.Network) else Reply(code, "")
+                } catch (_: SocketTimeoutException) {
+                    if (token.isCancelled) return Reply(0, "", failure = AiErrorKind.Cancelled)
+                    if (code !in 200..299) {
+                        aiDiag("HTTP $code (error_body_timeout) method=$method")
+                        return Reply(code, "")
+                    }
+                    aiDiag("request failed: Timeout method=$method")
+                    return Reply(0, "", failure = AiErrorKind.Timeout)
+                } finally {
+                    runCatching { stream.close() }
+                }
+            } else {
+                drained = true
+                token.detach(connection)
+                ""
+            }
             if (code in 200..299 && method != "HEAD") markActive(nowMs())
             val tag = if (code !in 200..299) safeErrorTag(response) else null
             if (code !in 200..299) aiDiag("HTTP $code${tag?.let { " ($it)" } ?: ""} method=$method")
             return Reply(code, response, errorTag = tag)
+        } catch (_: CancelledReadException) {
+            return Reply(0, "", failure = AiErrorKind.Cancelled)
         } catch (_: SocketTimeoutException) {
             if (token.isCancelled) return Reply(0, "", failure = AiErrorKind.Cancelled)
             aiDiag("request failed: Timeout method=$method")
@@ -845,9 +985,9 @@ internal object OpenCodeClient {
             return Reply(0, "", failure = AiErrorKind.Network)
         } finally {
             connection?.let { conn ->
-                token.detach(conn)
-                // Keep-alive: only disconnect when the response wasn't fully drained or the request was cancelled.
-                if (!drained || token.isCancelled) runCatching { conn.disconnect() }
+                val owned = token.detach(conn)
+                // Keep-alive: only disconnect when response wasn't fully drained and cancel() hasn't already scheduled disconnect.
+                if (!drained && (!attached || owned)) runCatching { conn.disconnect() }
             }
         }
     }

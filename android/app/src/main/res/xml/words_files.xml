@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the exported words file's folder is ever shared (Settings › Custom vocabulary › Words file › Share…). -->
+<!-- Only Hex's exported words files (words-out/), verified update APKs (updates/), and cached clipboard images (clipboard-images/) are shared via FileProvider. -->
 <paths>
     <cache-path name="words" path="words-out/" />
     <cache-path name="updates" path="updates/" />

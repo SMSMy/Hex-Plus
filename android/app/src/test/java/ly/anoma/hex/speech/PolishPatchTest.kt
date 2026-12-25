@@ -48,6 +48,10 @@ class PolishPatchTest {
         assertEquals(PatchDecision.Replace, PolishPatch.decide(base.copy(afterSnapshot = " next"), 7, 42L, 3, false, false, " hello wrld", " nex"))
         assertEquals(PatchDecision.Replace, PolishPatch.decide(base.copy(afterSnapshot = " nex"), 7, 42L, 3, false, false, " hello wrld", " next"))
         assertEquals(PatchDecision.KeepRaw, PolishPatch.decide(base.copy(insertedText = ""), 7, 42L, 3, false, false, "", ""))
+        // Optional contextBefore guard prevents replacing an earlier identical phrase when caret moved.
+        assertEquals(PatchDecision.Replace, PolishPatch.decide(base, 7, 42L, 3, false, false, " hello wrld", "", contextBefore = "Hi"))
+        assertEquals(PatchDecision.KeepRaw, PolishPatch.decide(base, 7, 42L, 3, false, false, " hello wrld", "", contextBefore = "Bye"))
+        assertEquals(PatchDecision.KeepRaw, PolishPatch.decide(base.copy(insertedText = " ok", beforeSnapshot = "first,", afterSnapshot = ", ok,"), 7, 42L, 3, false, false, " ok", ",", contextBefore = "second,"))
     }
 
     private class Field(var text: String = "", var cursor: Int = 0) : KeyboardTextTarget {
@@ -255,6 +259,131 @@ class PolishPatchTest {
         eng2.insertDictation("hello wrld", "en", field = 6, requestId = 60L)
         assertTrue(eng2.replaceDictation(6, 60L, "Hello, world."))
         assertEquals("Hello, world.", unknown.text) // commit went in at cursor 0 without raising error
+    }
+
+    @Test fun replaceIsRejectedAfterCursorMovesToEarlierIdenticalPhraseOrEchoMoves() {
+        // Field contains two identical raw phrases. Insert at the end, then move the cursor back to the
+        // earlier phrase while polish is in flight: replaceDictation must refuse and keep both phrases intact.
+        val target = Field("hello wrld more ", 16)
+        val eng = engine(target)
+        eng.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = 16
+            initialSelEnd = 16
+        })
+        eng.configureTyping()
+        val installed = eng.insertDictation("hello wrld", "en", field = 7, requestId = 70L)
+        assertTrue(installed != null)
+        assertEquals("hello wrld", installed?.insertedText)
+        assertEquals("hello wrld more hello wrld", target.text)
+
+        // Move caret to after the first "hello wrld" (the earlier matching phrase).
+        target.setCursor(10)
+        eng.updateSelection(28, 28, 10, 10)
+        assertFalse(eng.replaceDictation(7, 70L, "Hello, world."))
+        assertEquals("hello wrld more hello wrld", target.text)
+
+        // Even returning to the insertion caret cannot reuse a patch after the cursor visibly moved.
+        val t2 = Field("hello wrld more ", 16)
+        val e2 = engine(t2)
+        e2.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = 16
+            initialSelEnd = 16
+        })
+        e2.configureTyping()
+        e2.insertDictation("hello wrld", "en", field = 8, requestId = 71L)
+        assertEquals("hello wrld more hello wrld", t2.text)
+        e2.updateSelection(28, 28, 0, 0)
+        e2.updateSelection(0, 0, 28, 28)
+        assertFalse(e2.replaceDictation(8, 71L, "Hello, world."))
+        assertEquals("hello wrld more hello wrld", t2.text)
+    }
+
+    @Test fun failedCommitAfterDeleteRestoresRawDictationAndAllowsRetry() {
+        class FailingCommitField(var text: String = "", var cursor: Int = 0) : KeyboardTextTarget {
+            var failText: String? = null
+            override val connected = true
+            override fun before(length: Int) = text.substring(maxOf(0, cursor - length), cursor)
+            override fun after(length: Int) = text.substring(cursor, minOf(text.length, cursor + length))
+            override fun selected() = ""
+            override fun capsMode(mask: Int) = 0
+            override fun commit(value: String): Boolean {
+                if (value == failText) return false
+                text = text.substring(0, cursor) + value + text.substring(cursor)
+                cursor += value.length
+                return true
+            }
+            override fun deleteBefore(length: Int): Boolean {
+                val n = minOf(length, cursor)
+                text = text.substring(0, cursor - n) + text.substring(cursor)
+                cursor -= n
+                return true
+            }
+            override fun deleteCodePointsBefore(count: Int) = deleteBefore(count)
+            override fun beginBatch() {}
+            override fun endBatch() {}
+            override fun setSelection(start: Int, end: Int): Boolean { cursor = start.coerceIn(0, text.length); return true }
+            override fun performEditorAction(id: Int) = true
+            override fun defaultEditorAction() = true
+            override fun sendKey(code: Int) {}
+        }
+
+        val target = FailingCommitField("Hello", 5)
+        val eng = engine(target)
+        eng.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = 5
+            initialSelEnd = 5
+        })
+        eng.configureTyping()
+        val installed = eng.insertDictation("World", "en", field = 9, requestId = 77L)
+        assertEquals(" world", installed?.insertedText)
+        assertEquals("Hello world", target.text)
+
+        // Delete succeeds, polished commit fails -> raw insertion must be restored and pending kept for retry.
+        target.failText = " world."
+        assertFalse(eng.replaceDictation(9, 77L, "World."))
+        assertEquals("Hello world", target.text)
+
+        target.failText = null
+        assertTrue(eng.replaceDictation(9, 77L, "World."))
+        assertEquals("Hello world.", target.text)
+    }
+
+    @Test fun unknownInitialCaretAllowsFirstSelectionReportThenLocksLaterMoves() {
+        val target = Field("", 0)
+        val eng = engine(target)
+        eng.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = -1
+            initialSelEnd = -1
+        })
+        eng.configureTyping()
+        val installed = eng.insertDictation("hello wrld", "en", field = 11, requestId = 81L)
+        assertEquals("hello wrld", installed?.insertedText)
+        assertEquals("hello wrld", target.text)
+        // First cursor report arriving after insertion establishes the caret baseline.
+        target.setCursor(10)
+        eng.updateSelection(-1, -1, 10, 10)
+        assertTrue("First cursor report must not reject polishing", eng.replaceDictation(11, 81L, "Hello, world."))
+        assertEquals("Hello, world.", target.text)
+
+        // Same unknown-caret start, but a later cursor move after baseline rejects polishing.
+        val t2 = Field("", 0)
+        val e2 = engine(t2)
+        e2.startInput(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = -1
+            initialSelEnd = -1
+        })
+        e2.configureTyping()
+        e2.insertDictation("hello wrld", "en", field = 12, requestId = 82L)
+        assertEquals("hello wrld", t2.text)
+        e2.updateSelection(-1, -1, 10, 10) // baseline
+        e2.updateSelection(10, 10, 4, 4) // actual move after baseline
+        assertFalse("Move after first baseline must reject polishing", e2.replaceDictation(12, 82L, "Hello, world."))
+        assertEquals("hello wrld", t2.text)
     }
 
     @Test fun trackerDiscardSuppressesFalseEditForProgrammaticRewriteAndStillTracksUserEdits() {

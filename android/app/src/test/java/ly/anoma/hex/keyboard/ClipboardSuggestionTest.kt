@@ -95,10 +95,101 @@ class ClipboardSuggestionTest {
         assertEquals("image/webp", LiveClipRules.firstImageMime(listOf("text/plain", "image/webp")))
     }
 
-    @Test fun thumbnailSampleSizeKeepsPowerOfTwoAndMinimumSide() {
+    @Test fun thumbnailSampleSizeKeepsPowerOfTwoAndBoundsLongSide() {
         assertEquals(1, LiveClipRules.sampleSize(200, 200, 256))
         assertEquals(2, LiveClipRules.sampleSize(1000, 1000, 256))
         assertEquals(8, LiveClipRules.sampleSize(4000, 3000, 256))
         assertEquals(1, LiveClipRules.sampleSize(0, 0, 256))
+        // Tall scrolling screenshot (1080x12000) samples down by max dimension so it never decodes a huge bitmap.
+        assertEquals(32, LiveClipRules.sampleSize(1080, 12000, 256))
+    }
+
+    @Test fun liveImageSlotPreservesLocalPathOnSameKeyAndInvalidatesOnNewTimestampOrClear() {
+        val slot = LiveImageSlot<String, String>()
+        val first = slot.select("content://img/1", 100L)
+        assertTrue(first.needsDecode)
+        assertNull(first.localPath)
+        assertTrue(slot.complete(first.generation, "content://img/1", 100L, "bmp1", "clip_100.jpg"))
+        assertEquals("bmp1", slot.thumbnailFor("content://img/1", 100L))
+
+        // Re-entering for the same (uri, copiedAt) preserves localPath and avoids re-decoding.
+        val repeat = slot.select("content://img/1", 100L)
+        assertFalse(repeat.needsDecode)
+        assertEquals("clip_100.jpg", repeat.localPath)
+        assertEquals("bmp1", repeat.thumb)
+
+        // Same URI with a newer timestamp invalidates old thumbnail and localPath.
+        val reused = slot.select("content://img/1", 200L)
+        assertTrue(reused.needsDecode)
+        assertNull(reused.localPath)
+        assertNull(slot.thumbnailFor("content://img/1", 100L))
+        // Stale completion from previous generation is rejected.
+        assertFalse(slot.complete(first.generation, "content://img/1", 100L, "stale", "stale.jpg"))
+
+        // Clear invalidates in-flight completion for the new generation.
+        slot.clear()
+        assertFalse(slot.complete(reused.generation, "content://img/1", 200L, "bmp2", "clip_200.jpg"))
+        assertNull(slot.thumbnailFor("content://img/1", 200L))
+    }
+
+    @Test fun stripButtonVisibilityExcludesChipsNoticesToolsAndClipKeys() {
+        assertTrue(
+            showUpdateButton(
+                hasBadge = true, idle = true, choosing = false, compact = false, secure = false,
+                showSuggestions = false, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = true,
+            )
+        )
+        assertFalse(
+            showUpdateButton(
+                hasBadge = true, idle = true, choosing = false, compact = false, secure = false,
+                showSuggestions = false, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = false, clipKeysEmpty = true,
+            )
+        )
+        assertFalse(
+            showUpdateButton(
+                hasBadge = true, idle = true, choosing = false, compact = false, secure = false,
+                showSuggestions = false, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = false,
+            )
+        )
+        assertFalse(
+            showUpdateButton(
+                hasBadge = false, idle = true, choosing = false, compact = false, secure = false,
+                showSuggestions = false, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = true,
+            )
+        )
+
+        assertTrue(
+            showAssistantButton(
+                assistantReady = true, secure = false, learnsTyping = true, compact = false,
+                idle = true, choosing = false, recording = false, clipKeysEmpty = true,
+                autoCheck = false, freshOtp = false, live = false, chips = false, noted = false,
+            )
+        )
+        assertFalse(
+            showAssistantButton(
+                assistantReady = true, secure = false, learnsTyping = true, compact = false,
+                idle = true, choosing = false, recording = false, clipKeysEmpty = true,
+                autoCheck = false, freshOtp = false, live = false, chips = true, noted = false,
+            )
+        )
+        assertFalse(
+            showAssistantButton(
+                assistantReady = true, secure = false, learnsTyping = true, compact = false,
+                idle = true, choosing = false, recording = false, clipKeysEmpty = true,
+                autoCheck = false, freshOtp = false, live = false, chips = false, noted = true,
+            )
+        )
+        // Incognito / no-learning fields must never show the AI assistant button.
+        assertFalse(
+            showAssistantButton(
+                assistantReady = true, secure = false, learnsTyping = false, compact = false,
+                idle = true, choosing = false, recording = false, clipKeysEmpty = true,
+                autoCheck = false, freshOtp = false, live = false, chips = false, noted = false,
+            )
+        )
     }
 }

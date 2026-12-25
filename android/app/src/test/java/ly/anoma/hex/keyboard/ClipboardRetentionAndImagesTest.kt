@@ -97,4 +97,45 @@ class ClipboardRetentionAndImagesTest {
         )
         assertEquals(ClipKind.Image("image/png"), kind)
     }
+
+    @Test fun safeImageNameAndCanonicalContainmentRejectTraversalAndBadChars() {
+        assertTrue(ClipboardRules.isSafeImageName("clip_1735000000_0123456789abcdef.jpg"))
+        assertTrue(ClipboardRules.isSafeImageName("img-1.png"))
+        assertFalse(ClipboardRules.isSafeImageName(null))
+        assertFalse(ClipboardRules.isSafeImageName(""))
+        assertFalse(ClipboardRules.isSafeImageName("   "))
+        assertFalse(ClipboardRules.isSafeImageName("."))
+        assertFalse(ClipboardRules.isSafeImageName(".."))
+        assertFalse(ClipboardRules.isSafeImageName("../secret.png"))
+        assertFalse(ClipboardRules.isSafeImageName("sub/img.png"))
+        assertFalse(ClipboardRules.isSafeImageName("sub\\img.png"))
+        assertFalse(ClipboardRules.isSafeImageName("clip\u0000.png"))
+        assertFalse(ClipboardRules.isSafeImageName("clip name.png"))
+
+        val root = java.nio.file.Files.createTempDirectory("hex-clip-root").toFile()
+        try {
+            assertNotNull(ClipboardRules.resolveSafeChild(root, "clip_1.png"))
+            assertNull(ClipboardRules.resolveSafeChild(root, "../escape.png"))
+            assertNull(ClipboardRules.resolveSafeChild(root, "nested/file.png"))
+            assertNull(ClipboardRules.resolveSafeChild(root, "bad\u0000.png"))
+            assertNull(ClipboardRules.resolveSafeChild(root, ".."))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun orphanTrackingIncludesImmediatelyDroppedNewImagesAndGenerationGuard() {
+        val before = listOf(CopiedText("old.png", 100L, imagePath = "old.png", mimeType = "image/png"))
+        val droppedNew = CopiedText("future.png", 9_999L, imagePath = "future.png", mimeType = "image/png")
+        val items = listOf(droppedNew) + before
+        // Suppose retention drops future.png immediately because clock moved back.
+        val next = ClipboardRules.current(items, now = 200L, lifetimeMs = hour)
+        assertEquals(listOf("old.png"), next.mapNotNull { it.imagePath })
+        // Checking only `before` would miss future.png; checking `before + items` catches it.
+        assertEquals(listOf("future.png"), ClipboardRules.orphanedImages(before + items, next))
+
+        assertTrue(ClipboardHistory.canCommitImage(expectedGeneration = null, currentGeneration = 5L))
+        assertTrue(ClipboardHistory.canCommitImage(expectedGeneration = 5L, currentGeneration = 5L))
+        assertFalse(ClipboardHistory.canCommitImage(expectedGeneration = 4L, currentGeneration = 5L))
+    }
 }

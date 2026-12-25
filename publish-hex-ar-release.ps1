@@ -1,7 +1,8 @@
-﻿# Publishes a Hex+ release: verifies the built APK, generates latest.json with SHA-256, and creates the GitHub Release.
+﻿# Publishes a Hex+ release: verifies the built APK (package id, versionCode/versionName, signing certificate),
+# generates latest.json with SHA-256, and creates the GitHub Release.
 # Usage:
-#   .\publish-hex-ar-release.ps1                 # generate latest.json + create GitHub Release & upload APK
-#   .\publish-hex-ar-release.ps1 -DryRun         # only regenerate latest.json and print the release command
+#   .\publish-hex-ar-release.ps1                 # verify APK + regenerate latest.json + create GitHub Release & upload APK
+#   .\publish-hex-ar-release.ps1 -DryRun         # verify APK and print what would be published (never writes latest.json)
 param(
     [string]$Repo = 'SMSMy/Hex-Plus',
     [string]$Branch = 'main',
@@ -16,10 +17,104 @@ $baseVersion = ([regex]::Match($content, 'versionName\s*=\s*"([^"]+)"')).Groups[
 $code = [int]([regex]::Match($content, 'versionCode\s*=\s*(\d+)')).Groups[1].Value
 if (-not $baseVersion -or $code -le 0) { throw 'Could not read versionName/versionCode from android/app/build.gradle.kts' }
 $version = "$baseVersion-plus"
+$expectedPackage = 'ly.anoma.hex.plus'
+$keystoreProps = Join-Path $root '.keystore-ar\keystore.properties'
 $tag = "v$version"
 $apkName = "Hex-Plus-$version.apk"
 $apkPath = Join-Path $root "dist\$apkName"
 if (-not (Test-Path $apkPath)) { throw "Missing APK: $apkPath (run .\build-hex-ar.ps1 first)" }
+
+# Fail closed on the built APK before hashing or publishing it.
+if (-not (Test-Path $keystoreProps)) { throw "Missing keystore properties: $keystoreProps" }
+$keystoreValues = @{}
+foreach ($line in Get-Content $keystoreProps) {
+    if ($line -match '^\s*([^#=:]+?)\s*[=:]\s*(.*?)\s*$') { $keystoreValues[$Matches[1]] = $Matches[2] }
+}
+$storeFile = $keystoreValues['storeFile']
+if (-not $storeFile) { throw "storeFile is missing from $keystoreProps" }
+$keystorePath = if ([System.IO.Path]::IsPathRooted($storeFile)) { $storeFile } else { Join-Path (Split-Path -Parent $keystoreProps) $storeFile }
+$keyAlias = $keystoreValues['keyAlias']
+$storePass = $keystoreValues['storePassword']
+if (-not (Test-Path $keystorePath) -or -not $keyAlias -or -not $storePass) {
+    throw "Keystore properties in $keystoreProps are incomplete or the keystore is missing."
+}
+
+function Find-AndroidBuildTool([string]$name) {
+    $candidates = @()
+    $sdkRoots = @()
+    if ($env:ANDROID_HOME) { $sdkRoots += $env:ANDROID_HOME }
+    if ($env:ANDROID_SDK_ROOT) { $sdkRoots += $env:ANDROID_SDK_ROOT }
+    $sdkRoots += (Join-Path $env:LOCALAPPDATA 'Android\Sdk')
+    $localProps = Join-Path $root 'android\local.properties'
+    if (Test-Path $localProps) {
+        $sdkDir = ((Get-Content $localProps) | Where-Object { $_ -match '^sdk\.dir=(.+)$' } | Select-Object -First 1)
+        if ($sdkDir) {
+            $rawPath = $sdkDir -replace '^sdk\.dir=', ''
+            $sdkRoots += $rawPath.Replace('\:', ':').Replace('\\', '\')
+        }
+    }
+    foreach ($sdkRoot in ($sdkRoots | Where-Object { $_ } | Select-Object -Unique)) {
+        $buildTools = Join-Path $sdkRoot 'build-tools'
+        if (Test-Path $buildTools) {
+            Get-ChildItem $buildTools -Directory | Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending | ForEach-Object {
+                $exe = Join-Path $_.FullName "$name.exe"
+                $bat = Join-Path $_.FullName "$name.bat"
+                if (Test-Path $exe) { $candidates += $exe } elseif (Test-Path $bat) { $candidates += $bat }
+            }
+        }
+    }
+    if ($candidates.Count -gt 0) { return $candidates[0] }
+    $onPath = Get-Command $name -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath.Source }
+    return $null
+}
+
+$aapt2 = Find-AndroidBuildTool 'aapt2'
+if (-not $aapt2) { throw 'Android SDK build-tools (aapt2) not found; set ANDROID_HOME or android/local.properties before publishing.' }
+$badging = & $aapt2 dump badging $apkPath 2>&1
+if ($LASTEXITCODE -ne 0) { throw "aapt2 dump badging failed for $apkPath ($LASTEXITCODE): $badging" }
+$badgingText = $badging -join "`n"
+$pkgMatch = [regex]::Match($badgingText, "package:\s+name='([^']+)'\s+versionCode='(\d+)'\s+versionName='([^']+)'")
+if (-not $pkgMatch.Success) { throw "Could not read package/version from APK badging: $apkPath" }
+$actualPackage = $pkgMatch.Groups[1].Value
+$actualCode = [int]$pkgMatch.Groups[2].Value
+$actualName = $pkgMatch.Groups[3].Value
+if ($actualPackage -ne $expectedPackage) {
+    throw "APK package mismatch: expected '$expectedPackage', got '$actualPackage' ($apkPath)"
+}
+if ($actualCode -ne $code) {
+    throw "APK versionCode mismatch: expected $code from build.gradle.kts, got $actualCode ($apkPath)"
+}
+if ($actualName -ne $version) {
+    throw "APK versionName mismatch: expected '$version', got '$actualName' ($apkPath)"
+}
+
+$apksigner = Find-AndroidBuildTool 'apksigner'
+if (-not $apksigner) { throw 'Android SDK build-tools (apksigner) not found; set ANDROID_HOME or android/local.properties before publishing.' }
+$keytool = if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\keytool.exe'))) {
+    Join-Path $env:JAVA_HOME 'bin\keytool.exe'
+} else {
+    $kt = Get-Command keytool -ErrorAction SilentlyContinue
+    if ($kt) { $kt.Source } else { $null }
+}
+if (-not $keytool) { throw 'keytool not found; install a JDK or set JAVA_HOME before publishing.' }
+
+$keytoolOut = & $keytool -list -v -keystore $keystorePath -alias $keyAlias -storepass $storePass 2>&1
+if ($LASTEXITCODE -ne 0) { throw "keytool could not read $keystorePath ($LASTEXITCODE): $keytoolOut" }
+$keytoolText = $keytoolOut -join "`n"
+$expectedShaMatch = [regex]::Match($keytoolText, 'SHA256:\s*([0-9A-Fa-f:]{95})')
+if (-not $expectedShaMatch.Success) { throw "Could not read keystore certificate SHA-256 from keytool output: $keytoolOut" }
+$expectedSha = ($expectedShaMatch.Groups[1].Value -replace ':', '').ToLowerInvariant()
+
+$actualCerts = & $apksigner verify --print-certs $apkPath 2>&1
+if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed for $apkPath ($LASTEXITCODE): $actualCerts" }
+$actualText = $actualCerts -join "`n"
+$actualSha = ([regex]::Match($actualText, 'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})')).Groups[1].Value.ToLowerInvariant()
+if (-not $actualSha) { throw "Could not read APK signing certificate SHA-256 from apksigner output: $actualCerts" }
+if ($actualSha -ne $expectedSha) {
+    throw "APK signing certificate mismatch: expected keystore SHA-256 $expectedSha, got $actualSha ($apkPath)"
+}
+Write-Host "Verified APK: package=$actualPackage versionCode=$actualCode versionName=$actualName signerSHA256=$actualSha"
 
 $item = Get-Item $apkPath
 $sha256 = (Get-FileHash $apkPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -44,10 +139,9 @@ $latest = [ordered]@{
         sha256 = $sha256
     }
 } | ConvertTo-Json -Depth 5
-Set-Content -Path (Join-Path $root 'latest.json') -Value $latest -Encoding UTF8
-Write-Host "Wrote latest.json (version=$version, code=$code, size=$($item.Length), sha256=$sha256)"
 
 if ($DryRun) {
+    Write-Host "DryRun: APK verified (version=$version, code=$code, size=$($item.Length), sha256=$sha256); latest.json was not modified."
     Write-Host "DryRun: run 'gh release create $tag $apkPath --repo $Repo --target $Branch' after pushing latest.json."
     exit 0
 }
@@ -57,8 +151,9 @@ $releaseNotes = if ($Notes) { $Notes } else {
 ## Hex+ $version (build $code)
 
 - Direct in-app updates (HTTPS + SHA-256 verification + native Android installer) and a compact update pill directly in the keyboard strip.
-- Distinct emerald & gold Hex+ Hex+ launcher icon.
+- Distinct emerald & gold Hex+ launcher icon.
 - Arabic predictive text, clipboard manager (text + images + permanent/temporary retention), 9 AI providers, and AI Settings Assistant.
+- Swarm audit fixes: privacy/AI polish gating, Arabic predictor displays & dialect spelling, dictation context selection, installer-only updates, RTL header, and hardened release checks.
 
 **SHA-256:** ``$sha256``
 "@
@@ -66,4 +161,6 @@ $releaseNotes = if ($Notes) { $Notes } else {
 
 gh release create $tag $apkPath --repo $Repo --target $Branch --title "Hex+ $version" --notes $releaseNotes
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+[System.IO.File]::WriteAllText((Join-Path $root 'latest.json'), $latest, [System.Text.UTF8Encoding]::new($false))
+Write-Host "Wrote latest.json (version=$version, code=$code, size=$($item.Length), sha256=$sha256)"
 Write-Host "Release published: https://github.com/$Repo/releases/tag/$tag"

@@ -107,16 +107,54 @@ internal enum class AiProvider(
     companion object {
         fun of(id: String?): AiProvider = entries.firstOrNull { it.id == id } ?: OpenCode
 
-        /** Validates a custom HTTPS OpenAI-compatible base URL, rejecting non-HTTPS schemes or whitespace. */
+        /** Validates a custom HTTPS OpenAI-compatible base URL using [java.net.URI], rejecting non-HTTPS schemes,
+         * whitespace, userinfo, query/fragment, empty host, or invalid ports (while allowing self-hosted HTTPS hosts). */
         fun normalizeCustomBaseUrl(raw: String): String? {
             val trimmed = raw.trim()
-            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
-            val lower = trimmed.lowercase()
-            if (!lower.startsWith("https://")) return null
-            val withoutTrailing = trimmed.trimEnd('/')
-            val base = withoutTrailing.removeSuffix("/chat/completions").trimEnd('/')
-            if (!base.startsWith("https://", ignoreCase = true) || base.length <= "https://".length) return null
-            return base
+            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it < ' ' }) return null
+            if (!trimmed.startsWith("https://", ignoreCase = true)) return null
+            val uri = try {
+                java.net.URI(trimmed)
+            } catch (_: java.net.URISyntaxException) {
+                return null
+            }
+            if (!uri.scheme.equals("https", ignoreCase = true)) return null
+            if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
+            val authority = uri.rawAuthority ?: return null
+            if (authority.isEmpty() || authority.contains('@')) return null
+            val host: String
+            val portPart: String?
+            if (authority.startsWith("[")) {
+                val close = authority.indexOf(']')
+                if (close <= 1) return null
+                host = authority.substring(0, close + 1)
+                val rest = authority.substring(close + 1)
+                when {
+                    rest.isEmpty() -> portPart = null
+                    rest.startsWith(":") -> portPart = rest.substring(1)
+                    else -> return null
+                }
+            } else {
+                val colon = authority.lastIndexOf(':')
+                if (colon >= 0) {
+                    host = authority.substring(0, colon)
+                    portPart = authority.substring(colon + 1)
+                } else {
+                    host = authority
+                    portPart = null
+                }
+                if (host.isEmpty() || host.contains(':')) return null
+            }
+            if (host.isBlank()) return null
+            val port = if (portPart == null) -1 else {
+                if (portPart.isEmpty() || portPart.length > 5 || portPart.any { it !in '0'..'9' }) return null
+                val parsed = portPart.toIntOrNull() ?: return null
+                if (parsed !in 1..65535) return null
+                parsed
+            }
+            val rawPath = uri.rawPath.orEmpty().trimEnd('/').removeSuffix("/chat/completions").trimEnd('/')
+            val portSuffix = if (port != -1) ":$port" else ""
+            return "https://$host$portSuffix$rawPath"
         }
 
         private val NON_CHAT_MARKERS = listOf(

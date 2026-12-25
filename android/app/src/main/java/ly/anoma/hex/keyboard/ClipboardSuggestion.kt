@@ -80,13 +80,61 @@ internal object LiveClipRules {
         return JustCopied.label(raw)
     }
 
-    /** Power-of-two bitmap inSampleSize so neither dimension falls below [targetPx]. */
+    /** Power-of-two bitmap inSampleSize bounding the longer side so tall scrolling screenshots never decode huge bitmaps. */
     fun sampleSize(width: Int, height: Int, targetPx: Int): Int {
         if (width <= 0 || height <= 0 || targetPx <= 0) return 1
         var sample = 1
-        val minSide = minOf(width, height)
-        while (minSide / (sample * 2) >= targetPx) sample *= 2
+        val maxSide = maxOf(width, height)
+        while (maxSide / (sample * 2) >= targetPx) sample *= 2
         return sample
+    }
+}
+
+/** Pure JVM state machine for the active live-image preview and its cached local path.
+ * Keyed by (uri, copiedAt) so a reused URI with a newer timestamp invalidates stale thumbnails,
+ * while re-entry for the same (uri, copiedAt) preserves [localPath] without re-decoding. */
+internal class LiveImageSlot<U, B> {
+    data class Selection<B>(
+        val needsDecode: Boolean,
+        val generation: Int,
+        val thumb: B?,
+        val localPath: String?,
+    )
+
+    private var uri: U? = null
+    private var copiedAt: Long = 0L
+    private var thumb: B? = null
+    private var localPath: String? = null
+    private var generation: Int = 0
+
+    @Synchronized fun select(nextUri: U, nextCopiedAt: Long): Selection<B> {
+        if (uri == nextUri && copiedAt == nextCopiedAt) {
+            return Selection(needsDecode = false, generation = generation, thumb = thumb, localPath = localPath)
+        }
+        generation++
+        uri = nextUri
+        copiedAt = nextCopiedAt
+        thumb = null
+        localPath = null
+        return Selection(needsDecode = true, generation = generation, thumb = null, localPath = null)
+    }
+
+    @Synchronized fun complete(gen: Int, doneUri: U, doneCopiedAt: Long, nextThumb: B?, nextLocalPath: String?): Boolean {
+        if (gen != generation || uri != doneUri || copiedAt != doneCopiedAt) return false
+        thumb = nextThumb
+        localPath = nextLocalPath
+        return true
+    }
+
+    @Synchronized fun thumbnailFor(queryUri: U, queryCopiedAt: Long): B? =
+        if (uri == queryUri && copiedAt == queryCopiedAt) thumb else null
+
+    @Synchronized fun clear() {
+        generation++
+        uri = null
+        copiedAt = 0L
+        thumb = null
+        localPath = null
     }
 }
 

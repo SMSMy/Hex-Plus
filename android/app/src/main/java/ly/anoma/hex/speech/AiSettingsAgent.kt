@@ -243,21 +243,43 @@ internal object AiSettingsAgent {
     }
 
     fun userPrompt(request: String): String {
-        val clean = request.trim().take(MAX_REQUEST_CHARS)
+        val clean = AiPrompts.neutralizeTag(AiPrompts.truncateSafe(request.trim(), MAX_REQUEST_CHARS), "user_request")
         return "<user_request>\n$clean\n</user_request>"
     }
 
-    /** Extracts the first balanced JSON object `{...}` from [raw], ignoring code fences and braces inside JSON strings. */
+    /** Extracts the best balanced JSON object `{...}` from [raw], ignoring code fences, braces inside JSON strings,
+     * and prose braces preceding a valid JSON plan object. */
     fun extractJsonObject(raw: String): String? {
         val text = raw.trim().removePrefix("```json").removePrefix("```JSON").removePrefix("```").trim()
-        var start = -1
-        for (i in text.indices) {
-            if (text[i] == '{') {
-                start = i
-                break
+        var firstBalanced: String? = null
+        var firstParsed: String? = null
+        var searchFrom = 0
+        var attempts = 0
+        val maxAttempts = 32
+        while (searchFrom < text.length && attempts < maxAttempts) {
+            val start = text.indexOf('{', searchFrom)
+            if (start < 0) break
+            attempts++
+            val end = findBalancedObjectEnd(text, start)
+            if (end < 0) {
+                searchFrom = start + 1
+                continue
+            }
+            val candidate = text.substring(start, end + 1)
+            if (firstBalanced == null) firstBalanced = candidate
+            val parsed = AiJson.parseObject(candidate)
+            if (parsed != null) {
+                if (parsed.has("status") || parsed.has("changes")) return candidate
+                if (firstParsed == null) firstParsed = candidate
+                searchFrom = end + 1
+            } else {
+                searchFrom = start + 1
             }
         }
-        if (start < 0) return null
+        return firstParsed ?: firstBalanced
+    }
+
+    private fun findBalancedObjectEnd(text: String, start: Int): Int {
         var depth = 0
         var inString = false
         var escaped = false
@@ -277,24 +299,29 @@ internal object AiSettingsAgent {
                     '{' -> depth++
                     '}' -> {
                         depth--
-                        if (depth == 0) return text.substring(start, i + 1)
+                        if (depth == 0) return i
                     }
                 }
             }
         }
-        return null
+        return -1
     }
 
-    fun parsePlan(rawReply: String, current: Map<SettingId, SettingValue>): SettingsPlanResult {
+    fun parsePlan(
+        rawReply: String,
+        current: Map<SettingId, SettingValue>,
+        customHeightActive: Boolean = false,
+    ): SettingsPlanResult {
         val jsonText = extractJsonObject(rawReply) ?: return SettingsPlanResult.ParseError
         val root = AiJson.parseObject(jsonText) ?: return SettingsPlanResult.ParseError
         val rawStatus = root.str("status")?.trim()?.lowercase(Locale.ROOT)
-        val rawReply = root.str("reply")?.trim().orEmpty()
-        if (rawStatus == null && rawReply.isEmpty() && !root.has("changes")) return SettingsPlanResult.ParseError
+        val replyText = root.str("reply")?.trim().orEmpty()
+        if (rawStatus == null && replyText.isEmpty() && !root.has("changes")) return SettingsPlanResult.ParseError
 
         var rejectedCount = 0
         var hadValidNoOp = false
-        val parsedByEnum = LinkedHashMap<SettingId, SettingChange>()
+        // Preserve first-seen order while ensuring the last value per id always wins (including when a later duplicate is a no-op).
+        val latestByEnum = LinkedHashMap<SettingId, SettingValue>()
         val rawChanges = root.arr("changes")
         if (rawChanges != null) {
             for (item in rawChanges) {
@@ -314,39 +341,62 @@ internal object AiSettingsAgent {
                     rejectedCount++
                     continue
                 }
-                val from = current[spec.id]
-                if (from != null && from == value) {
-                    hadValidNoOp = true
-                    continue
-                }
-                parsedByEnum.remove(spec.id)
-                if (parsedByEnum.size < MAX_CHANGES) {
-                    val resolvedFrom = from ?: defaultValue(spec.kind)
-                    parsedByEnum[spec.id] = SettingChange(spec.id, resolvedFrom, value)
-                } else {
-                    rejectedCount++
-                }
+                latestByEnum[spec.id] = value
             }
         }
 
-        // Dependency expansion: enabling ai_auto_check while ai_assistant is off also enables ai_assistant.
-        if (parsedByEnum[SettingId.AiAutoCheck]?.to == SettingValue.Bool(true) &&
-            current[SettingId.AiAssistant] == SettingValue.Bool(false) &&
-            SettingId.AiAssistant !in parsedByEnum
-        ) {
-            val dep = SettingChange(SettingId.AiAssistant, SettingValue.Bool(false), SettingValue.Bool(true))
-            val expanded = LinkedHashMap<SettingId, SettingChange>()
-            expanded[SettingId.AiAssistant] = dep
-            parsedByEnum.values.take(MAX_CHANGES - 1).forEach { expanded[it.id] = it }
-            parsedByEnum.clear()
-            parsedByEnum.putAll(expanded)
+        // Enforce ai_auto_check -> ai_assistant consistency deterministically:
+        // - If the plan explicitly sets ai_assistant=false AND ai_auto_check=true, drop the contradictory ai_auto_check=true
+        //   (never override an explicit disable of ai_assistant) and count it as rejected.
+        // - If the plan sets ai_auto_check=true while current ai_assistant=false (and ai_assistant isn't in the plan),
+        //   expand with ai_assistant=true.
+        val explicitAssistant = latestByEnum[SettingId.AiAssistant]
+        val explicitAutoCheck = latestByEnum[SettingId.AiAutoCheck]
+        var needsAssistantDep = false
+        if (explicitAutoCheck == SettingValue.Bool(true)) {
+            if (explicitAssistant == SettingValue.Bool(false)) {
+                latestByEnum.remove(SettingId.AiAutoCheck)
+                rejectedCount++
+            } else if (explicitAssistant == null && current[SettingId.AiAssistant] == SettingValue.Bool(false)) {
+                needsAssistantDep = true
+            }
         }
 
-        // Split actionable changes from no-ops (already equal to current snapshot).
-        val actionable = mutableListOf<SettingChange>()
-        for (change in parsedByEnum.values) {
-            if (change.to == change.from) hadValidNoOp = true
-            else actionable.add(change)
+        // Build actionable changes, filtering no-ops (except KeyboardHeight while customHeight is active, since apply clears customHeight).
+        val actionableAll = ArrayList<SettingChange>(latestByEnum.size)
+        for ((id, value) in latestByEnum) {
+            val spec = SettingsCatalog.byEnum.getValue(id)
+            val from = current[id]
+            val isCustomHeightReset = id == SettingId.KeyboardHeight && customHeightActive
+            if (from != null && from == value && !isCustomHeightReset) {
+                hadValidNoOp = true
+                continue
+            }
+            val resolvedFrom = from ?: defaultValue(spec.kind)
+            actionableAll += SettingChange(id, resolvedFrom, value)
+        }
+
+        val actionable: List<SettingChange> = if (needsAssistantDep) {
+            val dep = SettingChange(SettingId.AiAssistant, SettingValue.Bool(false), SettingValue.Bool(true))
+            val autoCheckChange = actionableAll.firstOrNull { it.id == SettingId.AiAutoCheck }
+            val maxOthers = MAX_CHANGES - 1
+            val keptOthers = if (actionableAll.size <= maxOthers) {
+                actionableAll
+            } else {
+                rejectedCount += actionableAll.size - maxOthers
+                if (autoCheckChange != null) {
+                    val beforeAuto = actionableAll.filter { it.id != SettingId.AiAutoCheck }.take(maxOthers - 1)
+                    beforeAuto + autoCheckChange
+                } else {
+                    actionableAll.take(maxOthers)
+                }
+            }
+            listOf(dep) + keptOthers
+        } else if (actionableAll.size > MAX_CHANGES) {
+            rejectedCount += actionableAll.size - MAX_CHANGES
+            actionableAll.take(MAX_CHANGES)
+        } else {
+            actionableAll
         }
 
         val status = when {
@@ -355,7 +405,7 @@ internal object AiSettingsAgent {
             rawStatus == "clarify" -> SettingsPlanStatus.Clarify
             else -> SettingsPlanStatus.Unsupported
         }
-        return SettingsPlanResult.Valid(status, rawReply, actionable, rejectedCount)
+        return SettingsPlanResult.Valid(status, replyText, actionable, rejectedCount)
     }
 
     private fun parseValue(kind: SettingKind, raw: Json?): SettingValue? = when (kind) {

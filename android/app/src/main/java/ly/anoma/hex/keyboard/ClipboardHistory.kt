@@ -113,6 +113,82 @@ internal object ClipboardRules {
         return before.mapNotNull { it.imagePath }.filter { it !in kept }.distinct()
     }
 
+    private val safeImageNameRegex = Regex("^[A-Za-z0-9._-]+$")
+
+    /** Validates a cached clipboard image file name against path traversal and control/separator characters. */
+    fun isSafeImageName(name: String?): Boolean =
+        !name.isNullOrBlank() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('\u0000') &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            safeImageNameRegex.matches(name)
+
+    /** Resolves [name] strictly as a direct child of [root] after canonicalization, or null if unsafe. */
+    fun resolveSafeChild(root: File, name: String): File? {
+        if (!isSafeImageName(name)) return null
+        return runCatching {
+            val canonicalRoot = root.canonicalFile
+            val canonicalTarget = File(canonicalRoot, name).canonicalFile
+            canonicalTarget.takeIf { it.parentFile == canonicalRoot }
+        }.getOrNull()
+    }
+
+    /** Writes clipboard metadata bytes and any referenced safe image files into [backupDir].
+     * Clears any previous contents of [backupDir] first; returns false (and cleans partial files) on failure. */
+    fun writeUndoBackup(
+        backupDir: File,
+        metaFileName: String,
+        imagesDirName: String,
+        metadataBytes: ByteArray,
+        sourceImagesDir: File,
+        imageNames: Collection<String>,
+    ): Boolean = runCatching {
+        if (backupDir.exists() && !backupDir.deleteRecursively()) return@runCatching false
+        if (!backupDir.mkdirs()) return@runCatching false
+        File(backupDir, metaFileName).writeBytes(metadataBytes)
+        val safeNames = imageNames.filter { isSafeImageName(it) }.distinct()
+        if (safeNames.isNotEmpty() && sourceImagesDir.isDirectory) {
+            val backupImages = File(backupDir, imagesDirName)
+            var createdDir = false
+            for (name in safeNames) {
+                val src = resolveSafeChild(sourceImagesDir, name) ?: continue
+                if (!src.isFile) continue
+                if (!createdDir) {
+                    if (!backupImages.mkdirs()) return@runCatching false
+                    createdDir = true
+                }
+                val dst = resolveSafeChild(backupImages, name) ?: continue
+                src.copyTo(dst, overwrite = true)
+            }
+        }
+        true
+    }.getOrElse {
+        runCatching { backupDir.deleteRecursively() }
+        false
+    }
+
+    /** Copies referenced safe image files from [backupDir]/[imagesDirName] back into [targetImagesDir]. */
+    fun restoreUndoImages(
+        backupDir: File,
+        imagesDirName: String,
+        targetImagesDir: File,
+        imageNames: Collection<String>,
+    ) {
+        val safeNames = imageNames.filter { isSafeImageName(it) }.distinct()
+        if (safeNames.isEmpty()) return
+        val backupImages = File(backupDir, imagesDirName)
+        if (!backupImages.isDirectory) return
+        if (!targetImagesDir.isDirectory && !targetImagesDir.mkdirs()) return
+        for (name in safeNames) {
+            val src = resolveSafeChild(backupImages, name) ?: continue
+            if (!src.isFile) continue
+            val dst = resolveSafeChild(targetImagesDir, name) ?: continue
+            runCatching { src.copyTo(dst, overwrite = true) }
+        }
+    }
+
     private fun ordered(items: List<CopiedText>): List<CopiedText> {
         val (pinned, recent) = items.partition { it.pinned }
         return pinned.sortedByDescending { it.copiedAt }.take(PINNED) + recent.sortedByDescending { it.copiedAt }.take(RECENT)
@@ -171,27 +247,29 @@ internal class ClipboardPersistence<T>(
     }
 
     private val lock = Any()
-    private var pending: Action<T>? = null
-    private val tasks = ArrayDeque<Action<T>>()
+    private val queue = ArrayDeque<Action<T>>()
     private var running = false
 
     fun save(file: File, snapshot: T) = enqueue(Action.Write(file, snapshot))
     fun delete(file: File) = enqueue(Action.Delete(file))
-    /** Runs [block] on the persistence thread after any queued write/delete. */
+    /** Runs [block] on the persistence thread strictly after any earlier queued write/delete, and before any later one. */
     fun run(block: () -> Unit) = enqueue(Action.Task(block))
 
     private fun enqueue(action: Action<T>) {
         val start: Boolean
         synchronized(lock) {
             if (action is Action.Write || action is Action.Delete) {
-                pending = action
-                start = !running
-                if (start) running = true
+                val last = queue.lastOrNull()
+                if (last is Action.Write || last is Action.Delete) {
+                    queue[queue.lastIndex] = action
+                } else {
+                    queue.addLast(action)
+                }
             } else {
-                tasks.addLast(action)
-                start = !running
-                if (start) running = true
+                queue.addLast(action)
             }
+            start = !running
+            if (start) running = true
         }
         if (start) executor.execute(::drain)
     }
@@ -200,8 +278,7 @@ internal class ClipboardPersistence<T>(
         try {
             while (true) {
                 val next: Action<T> = synchronized(lock) {
-                    val task = tasks.removeFirstOrNull()
-                    val chosen = task ?: pending?.also { pending = null }
+                    val chosen = queue.removeFirstOrNull()
                     if (chosen == null) { running = false; return }
                     chosen
                 }
@@ -225,8 +302,9 @@ internal class ClipboardPersistence<T>(
 internal object ClipboardHistory {
     private const val FILE = "clipboard-history.json"
     private const val IMAGES_DIR = "clipboard-images"
+    internal const val UNDO_BACKUP_DIR_NAME = "clipboard-undo-backup"
     private const val MAX_STORED_IMAGE_DIM = 1600
-    private const val THUMB_CACHE_LIMIT = 24
+    private const val THUMB_CACHE_LIMIT = 40
 
     private data class Snapshot(val seen: Long, val items: List<CopiedText>)
 
@@ -234,6 +312,11 @@ internal object ClipboardHistory {
     /** The newest copy already looked at: reopening the keyboard never brings back a deleted text, and turning it
      * on keeps only what is copied after. */
     private var seen = 0L
+    /** Incremented on every [deleteAll] so in-flight background image decodes never resurrect wiped history. */
+    @Volatile private var deleteGeneration = 0L
+    private var undoRestoreSeq = 0L
+
+    fun generation(): Long = deleteGeneration
 
     private val persistence = ClipboardPersistence<Snapshot>(
         executor = Executors.newSingleThreadExecutor { Thread(it, "Hex clipboard history").apply { isDaemon = true } },
@@ -253,15 +336,14 @@ internal object ClipboardHistory {
 
     fun imagesDir(context: Context) = File(context.applicationContext.filesDir, IMAGES_DIR)
 
-    fun imageFile(context: Context, imagePath: String) = File(imagesDir(context), imagePath)
+    fun imageFile(context: Context, imagePath: String): File? =
+        ClipboardRules.resolveSafeChild(imagesDir(context), imagePath)
 
     /** A grantable content:// URI for inserting a locally cached clipboard image via commitContent. */
     fun imageContentUri(context: Context, imagePath: String): Uri {
         val app = context.applicationContext
-        val target = File(imagesDir(app), imagePath)
-        val root = imagesDir(app).canonicalFile
-        val canonical = target.canonicalFile
-        require(canonical.parentFile == root) { "Invalid clipboard image path" }
+        val canonical = ClipboardRules.resolveSafeChild(imagesDir(app), imagePath)
+            ?: throw IllegalArgumentException("Invalid clipboard image path")
         return FileProvider.getUriForFile(app, "${app.packageName}.words", canonical)
     }
 
@@ -277,8 +359,9 @@ internal object ClipboardHistory {
         val changed = loaded == null && current != all || loaded != null && current != loaded
         loaded = current
         if (changed) {
-            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
+            // Write metadata before deleting orphaned files so a crash never leaves dangling JSON references.
             write(context)
+            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
         }
         return ClipboardRules.nextExpiry(current, now, ms)
     }
@@ -291,10 +374,26 @@ internal object ClipboardHistory {
         val changed = loaded == null && current != all || loaded != null && current != loaded
         loaded = current
         if (changed) {
-            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
             write(context)
+            if (orphaned.isNotEmpty()) deleteImageFiles(context, orphaned)
         }
         return current
+    }
+
+    /** Returns the clip timestamp to inspect if newer than [seen], or null if already seen. */
+    @Synchronized fun unseenTimestamp(context: Context, description: ClipDescription?): Long? {
+        description ?: return null
+        items(context)
+        val at = description.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
+        return if (at > seen) at else null
+    }
+
+    /** Advances [seen] to [at] without reading clip content (used for skipped sensitive/own/image clips). */
+    @Synchronized fun markSeen(context: Context, at: Long) {
+        items(context)
+        if (at <= seen) return
+        seen = at
+        write(context)
     }
 
     /** Turning Clipboard history on: only copies made from now on are kept. */
@@ -354,10 +453,17 @@ internal object ClipboardHistory {
             }
             val hash = sha256Hex("$uri:$copiedAt").take(16)
             val fileName = "clip_${copiedAt}_$hash.$ext"
-            val target = File(dir, fileName)
+            val target = ClipboardRules.resolveSafeChild(dir, fileName) ?: return@runCatching null
             if (target.isFile && target.length() > 0L) return@runCatching fileName to outMime
-            FileOutputStream(target).use { out ->
-                if (!bitmap.compress(compressFmt, 92, out)) return@runCatching null
+            val ok = try {
+                FileOutputStream(target).use { out -> bitmap.compress(compressFmt, 92, out) }
+            } catch (t: Throwable) {
+                target.delete()
+                throw t
+            }
+            if (!ok) {
+                target.delete()
+                return@runCatching null
             }
             fileName to outMime
         } finally {
@@ -365,27 +471,52 @@ internal object ClipboardHistory {
         }
     }.getOrNull()
 
-    /** Adds an already-cached image file to Clipboard history (cleans orphaned image files & notifies keyboard). */
-    @Synchronized fun addCachedImage(context: Context, fileName: String, mimeType: String, copiedAt: Long) {
+    /** Pure JVM-testable guard: whether an in-flight image add captured at [expectedGeneration] may commit. */
+    fun canCommitImage(expectedGeneration: Long?, currentGeneration: Long): Boolean =
+        expectedGeneration == null || expectedGeneration == currentGeneration
+
+    /** Adds an already-cached image file to Clipboard history (cleans orphaned image files & notifies keyboard).
+     * Returns false and deletes [fileName] if [deleteAll] ran since [expectedGeneration] was captured. */
+    @Synchronized fun addCachedImage(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        copiedAt: Long,
+        expectedGeneration: Long? = null,
+    ): Boolean {
+        if (!ClipboardRules.isSafeImageName(fileName)) return false
+        if (!canCommitImage(expectedGeneration, deleteGeneration)) {
+            deleteImageFiles(context.applicationContext, listOf(fileName))
+            return false
+        }
         val items = items(context)
         update(context, ClipboardRules.addImage(items, fileName, mimeType, copiedAt))
+        return true
     }
 
-    /** Decodes a small rounded preview bitmap from a cached clipboard image file, with a 24-item LRU cache. */
+    /** Fast-path in-memory thumbnail lookup (no disk I/O; safe on the IME main thread). */
+    fun cachedImageThumbnail(imagePath: String): Bitmap? =
+        synchronized(thumbLock) { thumbCache[imagePath] }
+
+    /** Clears cached preview bitmaps on memory pressure (does not recycle bitmaps that may still be drawn). */
+    fun trimThumbCache() {
+        synchronized(thumbLock) { thumbCache.clear() }
+    }
+
+    /** Decodes a small preview bitmap from a cached clipboard image file, with a 40-item LRU cache. */
     fun decodeImageFileThumbnail(context: Context, imagePath: String, maxDimPx: Int = 220): Bitmap? {
         synchronized(thumbLock) { thumbCache[imagePath]?.let { return it } }
-        val file = imageFile(context, imagePath)
+        val file = imageFile(context, imagePath) ?: return null
         if (!file.isFile) return null
+        val targetPx = maxDimPx.coerceAtLeast(64)
         val decoded = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             val w = bounds.outWidth
             val h = bounds.outHeight
             if (w <= 0 || h <= 0) return@runCatching null
-            var sample = 1
-            while (maxOf(w, h) / sample > maxDimPx.coerceAtLeast(64)) sample *= 2
             val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
+                inSampleSize = LiveClipRules.sampleSize(w, h, targetPx)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeFile(file.path, opts)
@@ -423,58 +554,153 @@ internal object ClipboardHistory {
 
     @Synchronized fun clearUnpinned(context: Context) = update(context, ClipboardRules.clear(items(context)))
 
-    /** Clipboard history turned off: every kept item and cached image goes from memory and from the phone. */
-    @Synchronized fun deleteAll(context: Context) {
+    /** Clipboard history turned off: every kept item and cached image goes from memory and from the phone.
+     * [preserveUndoBackup] is true only while the Settings Assistant has just captured a backup for 1-tap Undo. */
+    @Synchronized fun deleteAll(context: Context, preserveUndoBackup: Boolean = false) {
+        deleteGeneration++
         loaded = emptyList(); seen = 0L; offered = 0L; otpOffered = 0L
         synchronized(thumbLock) { thumbCache.clear() }
         val app = context.applicationContext
         persistence.delete(targetFile(app))
         persistence.run { imagesDir(app).deleteRecursively() }
+        if (shouldDeleteUndoBackup(preserveUndoBackup)) {
+            persistence.run {
+                // Deleting clipboard history entirely is the privacy wipe: never leave an undo backup behind either.
+                deleteUndoBackupIn(app.noBackupFilesDir)
+            }
+        }
         changed?.invoke()
     }
+
+    /** Captures the current clipboard items (including an empty state) and referenced cached image files into
+     * [backupDir] so disabling Clipboard history can be undone cleanly without losing history. */
+    @Synchronized fun snapshotForUndo(context: Context, backupDir: File): Boolean {
+        val app = context.applicationContext
+        val currentItems = items(app)
+        val snapshot = Snapshot(seen, currentItems.toList())
+        val bytes = encodeSnapshot(snapshot) ?: return false
+        return ClipboardRules.writeUndoBackup(
+            backupDir = backupDir,
+            metaFileName = FILE,
+            imagesDirName = IMAGES_DIR,
+            metadataBytes = bytes,
+            sourceImagesDir = imagesDir(app),
+            imageNames = snapshot.items.mapNotNull { it.imagePath },
+        )
+    }
+
+    /** Restores a snapshot previously captured by [snapshotForUndo], ordered strictly after any queued [deleteAll]
+     * on the persistence executor. Atomically moves [backupDir] aside so immediate subsequent snapshots/discards
+     * cannot race with background restoration. */
+    @Synchronized fun restoreFromUndo(context: Context, backupDir: File): Boolean {
+        val metaFile = File(backupDir, FILE)
+        if (!metaFile.isFile) return false
+        val snapshot = runCatching { decodeSnapshot(metaFile.readBytes()) }.getOrNull() ?: return false
+        val app = context.applicationContext
+        val parent = backupDir.parentFile
+        val stagedDir = if (parent != null) {
+            val candidate = File(parent, "${backupDir.name}.restoring-${++undoRestoreSeq}")
+            if (backupDir.renameTo(candidate)) candidate else null
+        } else null
+        val restoreSource = stagedDir ?: backupDir
+
+        deleteGeneration++
+        loaded = snapshot.items
+        seen = snapshot.seen
+        offered = 0L
+        otpOffered = 0L
+        synchronized(thumbLock) { thumbCache.clear() }
+
+        val target = targetFile(app)
+        val targetImages = imagesDir(app)
+        persistence.run {
+            try {
+                ClipboardRules.restoreUndoImages(
+                    backupDir = restoreSource,
+                    imagesDirName = IMAGES_DIR,
+                    targetImagesDir = targetImages,
+                    imageNames = snapshot.items.mapNotNull { it.imagePath },
+                )
+                writeSnapshot(target, snapshot)
+            } finally {
+                if (stagedDir != null) {
+                    runCatching { stagedDir.deleteRecursively() }
+                }
+            }
+        }
+        changed?.invoke()
+        return true
+    }
+
+    /** Removes an unused undo backup directory. */
+    fun discardUndoBackup(backupDir: File) {
+        runCatching { backupDir.deleteRecursively() }
+    }
+
+    /** Whether a backup directory still exists (unit-testable cleanup helper). */
+    internal fun hasPendingUndoBackup(backupDir: File): Boolean = backupDir.exists()
+
+    /** Deletes the fixed-named clipboard undo backup folder inside [noBackupDir], if any. */
+    internal fun deleteUndoBackupIn(noBackupDir: File): Boolean =
+        runCatching { File(noBackupDir, UNDO_BACKUP_DIR_NAME).deleteRecursively() }.getOrDefault(false)
+
+    /** Pure decision used when deleting Clipboard history: [preserveBackup] keeps an in-flight Undo backup, otherwise the
+     * backup folder name is also removed so no snapshot leaks on disk. */
+    internal fun shouldDeleteUndoBackup(preserveBackup: Boolean): Boolean = !preserveBackup
 
     private fun update(context: Context, items: List<CopiedText>) {
         val app = context.applicationContext
         val ms = retentionMs(app)
         val before = loaded.orEmpty()
         val next = ClipboardRules.current(items, System.currentTimeMillis(), ms)
-        val orphaned = ClipboardRules.orphanedImages(before, next)
+        val orphaned = ClipboardRules.orphanedImages(before + items, next)
         loaded = next
-        if (orphaned.isNotEmpty()) deleteImageFiles(app, orphaned)
+        // Write metadata before deleting orphaned files so a crash never leaves dangling JSON references.
         write(app)
+        if (orphaned.isNotEmpty()) deleteImageFiles(app, orphaned)
         changed?.invoke()
     }
 
     private fun deleteImageFiles(context: Context, names: Collection<String>) {
         val dir = imagesDir(context)
-        synchronized(thumbLock) { names.forEach { thumbCache.remove(it) } }
-        persistence.run { names.forEach { File(dir, it).delete() } }
+        val safeNames = names.filter { ClipboardRules.isSafeImageName(it) }
+        if (safeNames.isEmpty()) return
+        synchronized(thumbLock) { safeNames.forEach { thumbCache.remove(it) } }
+        persistence.run {
+            safeNames.forEach { name -> ClipboardRules.resolveSafeChild(dir, name)?.delete() }
+        }
     }
 
     private fun read(context: Context): List<CopiedText> = runCatching {
-        val json = JSONObject(String(file(context).readFully()))
-        seen = json.optLong("seen")
+        val snapshot = decodeSnapshot(file(context).readFully()) ?: return@runCatching emptyList()
+        seen = snapshot.seen
+        snapshot.items
+    }.getOrDefault(emptyList())
+
+    private fun decodeSnapshot(bytes: ByteArray): Snapshot? {
+        val json = JSONObject(String(bytes))
+        val parsedSeen = json.optLong("seen")
         val list = json.getJSONArray("items")
-        List(list.length()) { i ->
-            list.getJSONObject(i).let { o ->
-                CopiedText(
-                    text = o.getString("text"),
-                    copiedAt = o.getLong("at"),
-                    pinned = o.optBoolean("pinned"),
-                    imagePath = if (o.has("imagePath")) o.getString("imagePath") else null,
-                    mimeType = if (o.has("mimeType")) o.getString("mimeType") else null,
+        val items = buildList(list.length()) {
+            for (i in 0 until list.length()) {
+                val o = list.getJSONObject(i)
+                val imgPath = if (o.has("imagePath")) o.getString("imagePath") else null
+                if (imgPath != null && !ClipboardRules.isSafeImageName(imgPath)) continue
+                add(
+                    CopiedText(
+                        text = o.getString("text"),
+                        copiedAt = o.getLong("at"),
+                        pinned = o.optBoolean("pinned"),
+                        imagePath = imgPath,
+                        mimeType = if (o.has("mimeType")) o.getString("mimeType") else null,
+                    )
                 )
             }
         }
-    }.getOrDefault(emptyList())
-
-    private fun write(context: Context) {
-        val app = context.applicationContext
-        // Flush owned images before writing metadata so a persisted image entry always has its file on disk.
-        persistence.save(targetFile(app), Snapshot(seen, loaded.orEmpty().toList()))
+        return Snapshot(parsedSeen, items)
     }
 
-    private fun writeSnapshot(target: File, snapshot: Snapshot) {
+    private fun encodeSnapshot(snapshot: Snapshot): ByteArray? = runCatching {
         val json = JSONObject().put("seen", snapshot.seen).put("items", JSONArray().apply {
             snapshot.items.forEach {
                 val obj = JSONObject()
@@ -486,7 +712,17 @@ internal object ClipboardHistory {
                 put(obj)
             }
         })
-        val bytes = json.toString().toByteArray()
+        json.toString().toByteArray()
+    }.getOrNull()
+
+    private fun write(context: Context) {
+        val app = context.applicationContext
+        // Flush owned images before writing metadata so a persisted image entry always has its file on disk.
+        persistence.save(targetFile(app), Snapshot(seen, loaded.orEmpty().toList()))
+    }
+
+    private fun writeSnapshot(target: File, snapshot: Snapshot) {
+        val bytes = encodeSnapshot(snapshot) ?: return
         val f = AtomicFile(target)
         runCatching {
             val out = f.startWrite()

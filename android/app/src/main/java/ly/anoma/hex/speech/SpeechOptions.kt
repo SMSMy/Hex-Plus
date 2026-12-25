@@ -169,10 +169,23 @@ internal fun recognitionHints(terms: List<String>, learned: List<DictationFix>, 
  * learned word ("there") is a hint, never a spelling, so it cannot rewrite another word that sounds the same. */
 internal fun forcedSpellings(terms: List<String>, learned: List<DictationFix>, learning: Boolean, translated: Boolean) =
     if (!learning || translated) terms else terms + DictationFixes.spellings(learned)
-internal class SpeechPreferences(private val context: Context) {
-    private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
-    private val fixes by lazy { DictationFixStore(context) }
-    private val ai by lazy { AiPreferences(context) }
+internal class SpeechPreferences internal constructor(
+    private val context: Context?,
+    private val prefs: android.content.SharedPreferences,
+    private val typing: android.content.SharedPreferences,
+    private val languagesProvider: () -> List<String>,
+    private val aiProvider: () -> AiPreferences,
+) {
+    constructor(context: Context) : this(
+        context = context,
+        prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE),
+        typing = context.getSharedPreferences("typing", Context.MODE_PRIVATE),
+        languagesProvider = { systemLocales(context).map { it.language } },
+        aiProvider = { AiPreferences(context) },
+    ) { }
+
+    private val fixes by lazy { DictationFixStore(context ?: error("Android context required")) }
+    private val ai by lazy { aiProvider() }
     var style: Style
         get() = Style.entries.firstOrNull { it.name == prefs.getString("style", null) } ?: Style.Polished
         set(value) { prefs.edit().putString("style", value.name).apply() }
@@ -192,8 +205,7 @@ internal class SpeechPreferences(private val context: Context) {
             .mapNotNull { DictationLanguage.matching(it) }.distinct().take(DictationLanguage.RECENT_LIMIT)
         set(value) { prefs.edit().putString("recentLanguages", value.joinToString(",") { it.code }).apply() }
     // Keyboard › Keyboard layout when chosen there (null while the layout follows dictation).
-    private val typing = context.getSharedPreferences("typing", Context.MODE_PRIVATE)
-    private fun phoneLanguages() = systemLocales(context).map { it.language }
+    private fun phoneLanguages() = languagesProvider()
     /** The language Automatic dictates in without listening: the keyboard's layout's, else the phone's. */
     val automaticLanguage: DictationLanguage
         get() = DictationLanguage.automatic(Spoken.matching(typing.getString("layout", null)), phoneLanguages())
@@ -201,7 +213,8 @@ internal class SpeechPreferences(private val context: Context) {
         get() = language ?: automaticLanguage
     /** What setup's Language row says: what Automatic dictates in and why, from the same languages. */
     val phoneLanguage: PhoneLanguage
-        get() = phoneLanguage(language, Spoken.matching(typing.getString("layout", null)), systemLocales(context))
+        get() = phoneLanguage(language, Spoken.matching(typing.getString("layout", null)),
+            if (context != null) systemLocales(context) else emptyList())
             .copy(listensAmong = candidates.takeIf { it.size > 1 } ?: emptyList())
     // Labs › Automatic listens for the language, on by default unless Faster English dictation is on.
     var listenForLanguage: Boolean
@@ -288,7 +301,7 @@ internal class SpeechPreferences(private val context: Context) {
     var soundSet: SoundSet
         get() = SoundSet.matching(prefs.getString("soundSet", null))
         set(value) { prefs.edit().putString("soundSet", value.name).apply() }
-    fun options(nextEnglish: Boolean?): SpeechOptions {
+    fun options(nextEnglish: Boolean?, allowAi: Boolean = true): SpeechOptions {
         val translated = translation && translatable && (nextEnglish ?: true)
         // A translated dictation is English the model wrote: nothing learned applies to it, and it hints nothing.
         val learned = if (learnFixes && !translated) fixes.active() else emptyList()
@@ -298,6 +311,16 @@ internal class SpeechPreferences(private val context: Context) {
         val vocabulary = forcedSpellings(terms, learned, learnFixes, translated)
         return SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
             vocabulary, fastEnglish, learned, learnFixes, recognitionHints(terms, learned, learnFixes, translated),
-            if (customVocabulary) wordReplacements else emptyList(), candidates, ai.polishOptions())
+            if (customVocabulary) wordReplacements else emptyList(), candidates,
+            gatedPolishOptions(allowAi) { ai.polishOptions() })
     }
 }
+
+/** Returns [polishOptions] only when AI processing is allowed for the current field; password and
+ * no-learning/incognito fields ([allowAi] false) never consult the provider and get no AI polish options. */
+internal fun gatedPolishOptions(allowAi: Boolean, polishOptions: () -> AiOptions?): AiOptions? =
+    if (allowAi) polishOptions() else null
+
+/** Whether dictation may send text to a remote AI provider in the current field: never in password or
+ * no-learning/incognito fields. Used by both keyboard dictation and Home to gate AI polish options. */
+internal fun aiAllowed(secure: Boolean, learnsTyping: Boolean): Boolean = !secure && learnsTyping

@@ -652,7 +652,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
             return before.substring(start).takeIf { it.first().isLetter() }
         }
         /** Marks that close a word and correct it as space does. */
-        fun endsWord(c: Char) = c in ",.!?;:)\"\u201D"
+        fun endsWord(c: Char) = c in ",.!?;:)\"\u201D\u060C\u061B\u061F"
         // A period after these makes an abbreviation ("approx.", "etc."), never a typo.
         private val abbreviations = ("approx appt apt assn asst ave blvd cf co corp dept dr eg est etc fig govt ie inc jr lb " +
             "lbs ltd misc mr mrs ms mt no nr oz pp prof pt rd sr st vol vs wk yr").split(' ').toSet()
@@ -666,7 +666,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
             val written = rest.lastOrNull() ?: return true
             if (written == '\n') return true
             rest = rest.trimEnd { it in "\"')]\u201D\u2019" }
-            return rest.lastOrNull()?.let { it in ".!?" } ?: false
+            return rest.lastOrNull()?.let { it in ".!?\u061F" } ?: false
         }
         // After these German writes the noun with a capital ("das Haus", "im Haus", "mein Haus"), so
         // a word the books write both ways is a noun here (iOS GermanCapitals.determiners).

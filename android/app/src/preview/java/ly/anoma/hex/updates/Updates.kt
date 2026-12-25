@@ -39,18 +39,27 @@ import java.time.format.FormatStyle
 import java.util.concurrent.Executors
 
 /** Hex Preview's update check, from its channel on GitHub (Play builds have none: src/play). It looks when the
- * app opens and at most once a day from the keyboard. Hex Preview installs nothing itself: Update opens the
- * release's APK on GitHub in the browser, which downloads it, and Android's own installer takes it from there,
- * asking the person and accepting only an APK signed with Hex Preview's key. */
+ * app opens and at most once a day from the keyboard. Hex Preview installs nothing itself: it opens the release
+ * APK URL in the browser, where Android's own installer handles it using Hex Preview's signing key. */
 internal object Updates {
-    enum class Problem { Connection, Server }
+    enum class Problem { Connection, Server, Verify }
     sealed interface State {
         data object Idle : State
         data object Checking : State
         data object Current : State
         data class CheckFailed(val problem: Problem) : State
         data class Available(val release: Release) : State
+        data class Downloading(val release: Release, val percent: Int) : State
+        data class ReadyToInstall(val release: Release, val apkFile: File) : State
+        data class DownloadFailed(val release: Release, val problem: Problem) : State
     }
+    data class KeyboardBadge(
+        val releaseCode: Long,
+        val label: String,
+        val downloading: Boolean,
+        val readyToInstall: Boolean,
+    )
+    private var keyboardBadge: ((KeyboardBadge?) -> Unit)? = null
     private val flow = MutableStateFlow<State>(State.Idle)
     val state = flow.asStateFlow()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Hex Preview updates") }
@@ -83,13 +92,40 @@ internal object Updates {
         if (automatic(c) && (!checkedThisRun || System.currentTimeMillis() - prefs(c).getLong("checked", 0) > HOUR)) check(c, false)
     }
 
-    fun keyboardShown(context: Context, secure: Boolean, show: (StripNotice?) -> Unit) {
-        if (secure) { keyboard = null; show(null); return }
+    fun keyboardShown(context: Context, secure: Boolean, onBadge: (KeyboardBadge?) -> Unit) {
+        if (secure) {
+            keyboardBadge = null
+            onBadge(null)
+            return
+        }
         val c = context.applicationContext
         load(c)
-        keyboard = show
-        show(notice(c))
+        keyboardBadge = onBadge
+        onBadge(badge(c))
         if (automatic(c) && System.currentTimeMillis() - prefs(c).getLong("checked", 0) >= DAY) check(c, false)
+    }
+
+    fun keyboardHidden() {
+        keyboard = null
+        keyboardBadge = null
+    }
+
+    fun dismissKeyboardBadge(context: Context) = Unit
+
+    fun dismissKeyboardBadge(context: Context, releaseCode: Long) = Unit
+
+    fun downloadAndInstall(context: Context) = openHome(context)
+
+    fun installIfReadyOrFallback(context: Context) = openHome(context)
+
+    fun openHome(context: Context) {
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    }
+
+    private fun badge(c: Context): KeyboardBadge? {
+        val r = (flow.value as? State.Available)?.release ?: return null
+        return KeyboardBadge(r.code, c.getString(R.string.updates_ready), downloading = false, readyToInstall = false)
     }
 
     private fun notice(c: Context): StripNotice? {
@@ -101,6 +137,8 @@ internal object Updates {
             c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }, dismiss = gone)
     }
+
+
 
     fun checkNow(context: Context) = check(context.applicationContext, true)
 
@@ -171,7 +209,8 @@ internal object Updates {
                     State.Current -> stringResource(R.string.updates_current)
                     is State.CheckFailed -> stringResource(R.string.updates_check_failed)
                     State.Idle -> ""
-                    is State.Available -> stringResource(R.string.updates_ready)
+                    is State.Available, is State.Downloading, is State.ReadyToInstall, is State.DownloadFailed ->
+                        stringResource(R.string.updates_ready)
                 }, { checkNow(c) })
         }
     }

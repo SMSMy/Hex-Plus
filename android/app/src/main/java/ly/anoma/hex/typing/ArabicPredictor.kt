@@ -21,8 +21,9 @@ internal class ArabicPredictor(
     personalWords: List<String> = emptyList(),
     learnedWords: Map<String, Int> = emptyMap(),
     initialLearnedBigrams: Map<String, Map<String, Int>> = emptyMap(),
+    learnedDisplays: Map<String, String> = emptyMap(),
 ) {
-    private class Entry(val norm: String, val display: String, val weight: Int)
+    private class Entry(val norm: String, val display: String, val weight: Int, val baseLen: Int)
 
     private data class PhraseToken(val display: String, val norm: String, val priority: Int)
 
@@ -32,32 +33,39 @@ internal class ArabicPredictor(
     private val oneWordNext = HashMap<String, MutableList<PhraseToken>>()
     private val phraseFirstWords = HashMap<String, Int>()
     private val learnedBigrams = HashMap<String, LinkedHashMap<String, Int>>()
+    private var totalLearnedBigrams = 0
     private val extraWords = LinkedHashMap<String, Int>() // norm -> weight (for live learned words)
     private val extraDisplay = HashMap<String, String>() // norm -> display
     private val recentPicks = HashMap<String, Long>() // norm -> timestamp ms
 
     init {
         val merged = LinkedHashMap<String, Entry>()
-        fun putWord(raw: String, weight: Int, preferExistingSpelling: Boolean = false) {
+        fun putWord(
+            raw: String,
+            weight: Int,
+            preferExistingSpelling: Boolean = false,
+            keepRichDisplayOnNormalized: Boolean = false,
+        ) {
             val display = raw.trim().replace("\u0640", "").trim()
             if (!isArabicWord(display)) return
             val norm = normalize(display)
             if (norm.length < 2) return
             val current = merged[norm]
             if (current == null) {
-                merged[norm] = Entry(norm, display, weight)
+                merged[norm] = Entry(norm, display, weight, baseLength(display))
             } else {
                 val bestDisplay = when {
                     preferExistingSpelling -> display
-                    current.display == norm && display != norm -> display
-                    display == norm && current.display != norm -> current.display
+                    keepRichDisplayOnNormalized && display == norm && current.display != norm -> current.display
+                    weight > current.weight -> display
+                    weight == current.weight && current.display == norm && display != norm -> display
                     else -> current.display
                 }
-                merged[norm] = Entry(norm, bestDisplay, maxOf(current.weight, weight))
+                merged[norm] = Entry(norm, bestDisplay, maxOf(current.weight, weight), baseLength(bestDisplay))
             }
         }
         for ((w, f) in baseDict) putWord(w, f.coerceIn(1, 255))
-        for (w in dialectWords) putWord(w, 150)
+        for (w in dialectWords) putWord(w, 150, keepRichDisplayOnNormalized = true)
         for (w in importedWords) {
             if (isArabicWord(w)) {
                 val norm = normalize(w)
@@ -76,9 +84,17 @@ internal class ArabicPredictor(
         for ((w, count) in learnedWords) {
             if (isArabicWord(w) && count > 0) {
                 val norm = normalize(w)
+                val savedDisplay = learnedDisplays[norm]?.takeIf { isArabicWord(it) }
+                val wordForDisplay = (savedDisplay ?: w).trim().replace("\u0640", "").trim()
                 val existing = merged[norm]?.weight ?: 0
                 val boost = minOf(count * 20, 260)
-                putWord(w, maxOf(existing + boost, 200 + boost), preferExistingSpelling = true)
+                val hasExplicitSpelling = wordForDisplay != norm
+                putWord(
+                    wordForDisplay,
+                    maxOf(existing + boost, 200 + boost),
+                    preferExistingSpelling = hasExplicitSpelling,
+                    keepRichDisplayOnNormalized = !hasExplicitSpelling,
+                )
             }
         }
         entries = merged.values.sortedWith { a, b ->
@@ -122,14 +138,24 @@ internal class ArabicPredictor(
                 val nNorm = normalize(nxt)
                 if (nNorm.isNotEmpty() && c > 0) {
                     copy[nNorm] = c
-                    if (!extraDisplay.containsKey(nNorm)) extraDisplay[nNorm] = nxt
+                    val cleanNxt = (learnedDisplays[nNorm]?.takeIf { isArabicWord(it) } ?: nxt)
+                        .trim().replace("\u0640", "").trim()
+                    if (cleanNxt.isNotEmpty() && !extraDisplay.containsKey(nNorm)) {
+                        if (cleanNxt != nNorm || !byNorm.containsKey(nNorm)) {
+                            extraDisplay[nNorm] = cleanNxt
+                        }
+                    }
                 }
             }
-            if (copy.isNotEmpty()) learnedBigrams[pNorm] = copy
+            if (copy.isNotEmpty()) {
+                learnedBigrams[pNorm] = copy
+                totalLearnedBigrams += copy.size
+            }
         }
     }
 
-    /** Prefix completions ranked by frequency/personal boost/phrase continuation/recent pick. O(log N) binary search. */
+    /** Prefix completions ranked by frequency/personal boost/phrase continuation/recent pick. O(log N) binary search
+     * with bounded top-K selection (no per-match Pair allocation or full sort). */
     @JvmOverloads
     fun completions(
         prefix: String,
@@ -139,14 +165,64 @@ internal class ArabicPredictor(
         nowMs: Long = System.currentTimeMillis(),
     ): List<String> {
         if (limit <= 0) return emptyList()
-        val cleanPrefix = prefix.trim()
+        val cleanPrefix = prefix.trim().replace("\u0640", "").trim()
         if (cleanPrefix.isEmpty()) return emptyList()
         val normPrefix = normalize(cleanPrefix)
-        if (normPrefix.length < 1) return emptyList()
+        if (normPrefix.isEmpty()) return emptyList()
 
         val phraseSet = phraseNextSet(prev1, prev2)
         val hasExplicitSpelling = cleanPrefix != normPrefix
-        val scored = ArrayList<Pair<Int, String>>(8)
+        val cleanPrefixBaseLen = baseLength(cleanPrefix)
+        val hasRecent = recentPicks.isNotEmpty()
+
+        val useTopK = limit <= 64
+        val topScores = if (useTopK) IntArray(limit) else IntArray(0)
+        val topWords = if (useTopK) arrayOfNulls<String>(limit) else emptyArray()
+        var topCount = 0
+        val allScored = if (useTopK) null else ArrayList<Pair<Int, String>>(64)
+
+        fun isBetter(s1: Int, w1: String, s2: Int, w2: String): Boolean {
+            if (s1 != s2) return s1 > s2
+            if (w1.length != w2.length) return w1.length < w2.length
+            return w1 < w2
+        }
+
+        fun offerCandidate(score: Int, word: String) {
+            if (allScored != null) {
+                allScored.add(score to word)
+                return
+            }
+            if (topCount == limit && !isBetter(score, word, topScores[limit - 1], topWords[limit - 1]!!)) {
+                return
+            }
+            var dupIdx = -1
+            for (idx in 0 until topCount) {
+                if (topWords[idx] == word) {
+                    dupIdx = idx
+                    break
+                }
+            }
+            if (dupIdx >= 0) {
+                if (score <= topScores[dupIdx]) return
+                var pos = dupIdx
+                while (pos > 0 && isBetter(score, word, topScores[pos - 1], topWords[pos - 1]!!)) {
+                    topScores[pos] = topScores[pos - 1]
+                    topWords[pos] = topWords[pos - 1]
+                    pos--
+                }
+                topScores[pos] = score
+                topWords[pos] = word
+                return
+            }
+            var insertAt = if (topCount < limit) topCount++ else limit - 1
+            while (insertAt > 0 && isBetter(score, word, topScores[insertAt - 1], topWords[insertAt - 1]!!)) {
+                topScores[insertAt] = topScores[insertAt - 1]
+                topWords[insertAt] = topWords[insertAt - 1]
+                insertAt--
+            }
+            topScores[insertAt] = score
+            topWords[insertAt] = word
+        }
 
         // 1) Binary search sorted normalized entries for [lo, hi) starting with normPrefix.
         var lo = 0
@@ -156,26 +232,22 @@ internal class ArabicPredictor(
             if (entries[mid].norm < normPrefix) lo = mid + 1 else hi = mid
         }
         var i = lo
-        val maxScan = 25_000
-        var scanned = 0
-        while (i < entries.size && scanned < maxScan) {
+        while (i < entries.size) {
             val e = entries[i]
             if (!e.norm.startsWith(normPrefix)) break
-            if (e.display != cleanPrefix) {
-                // Avoid offering a single-char word unless the prefix was explicit spelling.
-                if (e.display.length >= 2) {
-                    var score = e.weight
-                    if (hasExplicitSpelling && e.display.startsWith(cleanPrefix)) score += 40
+            if (e.display != cleanPrefix && e.display.length >= 2) {
+                var score = e.weight
+                if (hasExplicitSpelling && e.display.startsWith(cleanPrefix)) score += 40
+                if (hasRecent) {
                     val recentAt = recentPicks[e.norm]
                     if (recentAt != null && nowMs - recentAt in 0L..RECENT_BOOST_MS) score += 30
-                    if (phraseSet != null && e.norm in phraseSet) score += 90
-                    if (cleanPrefix.length == 1) score = (score * (if (e.norm.length in 2..4) 12 else 8)) / 10
-                    val lengthPenalty = (e.display.length - cleanPrefix.length).coerceAtLeast(0) * 2
-                    scored.add((score - lengthPenalty) to e.display)
                 }
+                if (phraseSet != null && e.norm in phraseSet) score += 90
+                if (cleanPrefixBaseLen == 1) score = (score * (if (e.norm.length in 2..4) 12 else 8)) / 10
+                val lengthPenalty = (e.baseLen - cleanPrefixBaseLen).coerceAtLeast(0) * 2
+                offerCandidate(score - lengthPenalty, e.display)
             }
             i++
-            scanned++
         }
 
         // 2) Small live-learned extra words map.
@@ -186,21 +258,30 @@ internal class ArabicPredictor(
                 // Live-learned words get a strong boost so newly typed words surface immediately.
                 var score = 1000 + weight
                 if (hasExplicitSpelling && display.startsWith(cleanPrefix)) score += 40
-                val recentAt = recentPicks[norm]
-                if (recentAt != null && nowMs - recentAt in 0L..RECENT_BOOST_MS) score += 30
+                if (hasRecent) {
+                    val recentAt = recentPicks[norm]
+                    if (recentAt != null && nowMs - recentAt in 0L..RECENT_BOOST_MS) score += 30
+                }
                 if (phraseSet != null && norm in phraseSet) score += 90
-                val lengthPenalty = (display.length - cleanPrefix.length).coerceAtLeast(0) * 2
-                scored.add((score - lengthPenalty) to display)
+                val lengthPenalty = (baseLength(display) - cleanPrefixBaseLen).coerceAtLeast(0) * 2
+                offerCandidate(score - lengthPenalty, display)
             }
         }
 
-        if (scored.isEmpty()) return emptyList()
-        scored.sortWith(compareByDescending<Pair<Int, String>> { it.first }
+        if (allScored == null) {
+            if (topCount == 0) return emptyList()
+            val out = ArrayList<String>(topCount)
+            for (idx in 0 until topCount) out.add(topWords[idx]!!)
+            return out
+        }
+
+        if (allScored.isEmpty()) return emptyList()
+        allScored.sortWith(compareByDescending<Pair<Int, String>> { it.first }
             .thenBy { it.second.length }
             .thenBy { it.second })
-        val out = ArrayList<String>(limit)
+        val out = ArrayList<String>(minOf(limit, allScored.size))
         val seen = HashSet<String>()
-        for ((_, word) in scored) {
+        for ((_, word) in allScored) {
             if (seen.add(word)) {
                 out.add(word)
                 if (out.size >= limit) break
@@ -279,19 +360,67 @@ internal class ArabicPredictor(
 
     /** Records a typed/picked Arabic word and its previous word in memory for immediate predictions. */
     fun recordWord(word: String, prev1: String?, nowMs: Long = System.currentTimeMillis()) {
-        val clean = word.trim()
+        val clean = word.trim().replace("\u0640", "").trim()
         if (!isArabicWord(clean)) return
         val norm = normalize(clean)
         if (norm.length < 2) return
         recentPicks[norm] = nowMs
+        if (recentPicks.size > MAX_RECENT_PICKS) {
+            val it = recentPicks.entries.iterator()
+            while (it.hasNext()) {
+                val at = it.next().value
+                if (nowMs - at !in 0L..RECENT_BOOST_MS) it.remove()
+            }
+            if (recentPicks.size > MAX_RECENT_PICKS) {
+                val drop = recentPicks.entries.sortedBy { it.value }.take(recentPicks.size - MAX_RECENT_PICKS)
+                for (entry in drop) recentPicks.remove(entry.key)
+            }
+        }
         if (byNorm[norm] == null) {
             extraWords[norm] = (extraWords[norm] ?: 0) + 15
             extraDisplay[norm] = clean
+            if (extraWords.size > MAX_EXTRA_WORDS) {
+                val keep = extraWords.entries.sortedByDescending { it.value }.take(MAX_EXTRA_WORDS)
+                val keepKeys = HashSet<String>(keep.size * 2)
+                extraWords.clear()
+                for ((k, v) in keep) {
+                    extraWords[k] = v
+                    keepKeys.add(k)
+                }
+                val bigramTargets = HashSet<String>()
+                for (m in learnedBigrams.values) bigramTargets.addAll(m.keys)
+                extraDisplay.keys.retainAll { it in keepKeys || it in bigramTargets }
+            }
         }
         val p1 = prev1?.trim()?.takeIf { isArabicWord(it) }?.let(::normalize)
         if (!p1.isNullOrEmpty()) {
             val map = learnedBigrams.getOrPut(p1) { LinkedHashMap() }
+            val existed = map.containsKey(norm)
             map[norm] = (map[norm] ?: 0) + 1
+            if (!existed) totalLearnedBigrams++
+            if (map.size > MAX_BIGRAMS_PER_WORD) {
+                val removed = map.size - MAX_BIGRAMS_PER_WORD
+                val keep = map.entries.sortedByDescending { it.value }.take(MAX_BIGRAMS_PER_WORD)
+                map.clear()
+                for ((k, v) in keep) map[k] = v
+                totalLearnedBigrams -= removed
+            }
+            if (totalLearnedBigrams > MAX_TOTAL_BIGRAMS) {
+                val all = ArrayList<Triple<String, String, Int>>(totalLearnedBigrams)
+                for ((p, m) in learnedBigrams) {
+                    for ((n, c) in m) all.add(Triple(p, n, c))
+                }
+                all.sortByDescending { it.third }
+                val keep = all.take(MAX_TOTAL_BIGRAMS)
+                learnedBigrams.clear()
+                for ((p, n, c) in keep) {
+                    learnedBigrams.getOrPut(p) { LinkedHashMap() }[n] = c
+                }
+                totalLearnedBigrams = keep.size
+                val bigramTargets = HashSet<String>()
+                for (m in learnedBigrams.values) bigramTargets.addAll(m.keys)
+                extraDisplay.keys.retainAll { it in extraWords.keys || it in bigramTargets }
+            }
         }
     }
 
@@ -321,8 +450,20 @@ internal class ArabicPredictor(
 
     companion object {
         const val RECENT_BOOST_MS = 20 * 60 * 1000L
+        const val MAX_EXTRA_WORDS = 4_000
+        const val MAX_BIGRAMS_PER_WORD = 16
+        const val MAX_TOTAL_BIGRAMS = 8_000
+        const val MAX_RECENT_PICKS = 1_000
         val COMMON_NEXT = listOf("في", "من", "على", "إلى", "أن", "ما")
         val COMMON_STARTERS = listOf("السلام", "مرحبًا", "شكرًا", "إن", "في", "من")
+
+        private fun baseLength(text: String): Int {
+            var count = 0
+            for (c in text) {
+                if (!isArabicDiacritic(c) && c != '\u0640') count++
+            }
+            return count
+        }
 
         /** Normalizes Arabic text for matching: strips diacritics & tatweel and unifies hamza/teh marbuta/alef maqsura. */
         fun normalize(text: String): String {
@@ -463,17 +604,23 @@ internal object ArabicLearnedStore {
     data class Data(
         val words: Map<String, Int>,
         val bigrams: Map<String, Map<String, Int>>,
+        val displays: Map<String, String> = emptyMap(),
     ) {
         val totalEntries: Int get() = words.size + bigrams.values.sumOf { it.size }
     }
 
     private val executor: Executor = Executors.newSingleThreadExecutor { Thread(it, "Hex Arabic learning").apply { isDaemon = true } }
     @Volatile private var cache: Data? = null
+    private val clearGen = java.util.concurrent.atomic.AtomicLong(0L)
     private val lock = Any()
+    /** Test seams: deterministic executor, temporary directory, and a hook fired inside [lock] just before cache commit. */
+    internal var testExecutor: Executor? = null
+    internal var testDir: File? = null
+    internal var onBeforeCacheSet: (() -> Unit)? = null
 
-    private fun file(context: Context) = File(context.applicationContext.noBackupFilesDir, FILE)
+    private fun file(context: Context?) = File(testDir ?: context!!.applicationContext.noBackupFilesDir, FILE)
 
-    private fun load(context: Context): Data {
+    private fun load(context: Context?): Data {
         cache?.let { return it }
         val loaded = runCatching {
             val f = file(context)
@@ -507,65 +654,108 @@ internal object ArabicLearnedStore {
                     if (p.isNotEmpty() && map.isNotEmpty()) bigrams[p] = map
                 }
             }
-            Data(words, bigrams)
+            val displays = LinkedHashMap<String, String>()
+            root.optJSONObject("displays")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val n = ArabicPredictor.normalize(k)
+                    val v = obj.optString(k, "").trim().replace("\u0640", "").trim()
+                    if (n.length >= 2 && v != n && ArabicPredictor.isArabicWord(v)) displays[n] = v
+                }
+            }
+            Data(words, bigrams, displays)
         }.getOrDefault(Data(emptyMap(), emptyMap()))
         cache = loaded
         return loaded
     }
 
-    fun read(context: Context): Data = synchronized(lock) { load(context) }
+    fun read(context: Context?): Data {
+        cache?.let { return it }
+        return synchronized(lock) { load(context) }
+    }
 
-    fun count(context: Context): Int = read(context).totalEntries
+    fun count(context: Context?): Int = read(context).totalEntries
 
-    /** Records [word] following [prev1] (if any) off the main thread, updating in-memory state immediately. */
-    fun record(context: Context, word: String, prev1: String?) {
-        val wNorm = ArabicPredictor.normalize(word.trim())
+    /** Records [word] following [prev1] (if any) entirely off the main thread. */
+    fun record(context: Context?, word: String, prev1: String?) {
+        val cleanDisplay = word.trim().replace("\u0640", "").trim()
+        if (!ArabicPredictor.isArabicWord(cleanDisplay)) return
+        val wNorm = ArabicPredictor.normalize(cleanDisplay)
         if (wNorm.length < 2) return
         val pNorm = prev1?.trim()?.takeIf(ArabicPredictor::isArabicWord)?.let(ArabicPredictor::normalize)?.takeIf { it.isNotEmpty() }
-        val app = context.applicationContext
-        synchronized(lock) {
-            val cur = load(app)
-            val words = LinkedHashMap(cur.words)
-            words[wNorm] = (words[wNorm] ?: 0) + 1
-            val trimmedWords = if (words.size > MAX_UNIGRAMS) {
-                LinkedHashMap<String, Int>().apply {
-                    words.entries.sortedByDescending { it.value }.take(MAX_UNIGRAMS).forEach { put(it.key, it.value) }
-                }
-            } else words
+        val app = context?.applicationContext
+        val gen = clearGen.get()
+        (testExecutor ?: executor).execute {
+            if (gen != clearGen.get()) return@execute
+            val next = synchronized(lock) {
+                if (gen != clearGen.get()) return@execute
+                val cur = load(app)
+                val words = LinkedHashMap(cur.words)
+                words[wNorm] = (words[wNorm] ?: 0) + 1
+                val trimmedWords = if (words.size > MAX_UNIGRAMS) {
+                    LinkedHashMap<String, Int>().apply {
+                        words.entries.sortedByDescending { it.value }.take(MAX_UNIGRAMS).forEach { put(it.key, it.value) }
+                    }
+                } else words
 
-            val bigrams = LinkedHashMap<String, MutableMap<String, Int>>()
-            cur.bigrams.forEach { (k, v) -> bigrams[k] = LinkedHashMap(v) }
-            if (pNorm != null) {
-                val inner = bigrams.getOrPut(pNorm) { LinkedHashMap() }
-                inner[wNorm] = (inner[wNorm] ?: 0) + 1
-                if (inner.size > MAX_BIGRAMS_PER_WORD) {
-                    val trimmed = inner.entries.sortedByDescending { it.value }.take(MAX_BIGRAMS_PER_WORD)
-                    inner.clear(); trimmed.forEach { inner[it.key] = it.value }
+                val bigrams = LinkedHashMap<String, MutableMap<String, Int>>()
+                var totalBigrams = 0
+                cur.bigrams.forEach { (k, v) ->
+                    val copy = LinkedHashMap(v)
+                    bigrams[k] = copy
+                    totalBigrams += copy.size
                 }
-                val total = bigrams.values.sumOf { it.size }
-                if (total > MAX_TOTAL_BIGRAMS) {
-                    // Drop rarest pairs globally to stay bounded.
-                    val all = bigrams.flatMap { (p, m) -> m.map { (n, c) -> Triple(p, n, c) } }
-                        .sortedByDescending { it.third }.take(MAX_TOTAL_BIGRAMS)
-                    bigrams.clear()
-                    for ((p, n, c) in all) bigrams.getOrPut(p) { LinkedHashMap() }[n] = c
+                if (pNorm != null) {
+                    val inner = bigrams.getOrPut(pNorm) { LinkedHashMap() }
+                    val existed = inner.containsKey(wNorm)
+                    inner[wNorm] = (inner[wNorm] ?: 0) + 1
+                    if (!existed) totalBigrams++
+                    if (inner.size > MAX_BIGRAMS_PER_WORD) {
+                        val removed = inner.size - MAX_BIGRAMS_PER_WORD
+                        val trimmed = inner.entries.sortedByDescending { it.value }.take(MAX_BIGRAMS_PER_WORD)
+                        inner.clear(); trimmed.forEach { inner[it.key] = it.value }
+                        totalBigrams -= removed
+                    }
+                    if (totalBigrams > MAX_TOTAL_BIGRAMS) {
+                        // Drop rarest pairs globally to stay bounded.
+                        val all = bigrams.flatMap { (p, m) -> m.map { (n, c) -> Triple(p, n, c) } }
+                            .sortedByDescending { it.third }.take(MAX_TOTAL_BIGRAMS)
+                        bigrams.clear()
+                        for ((p, n, c) in all) bigrams.getOrPut(p) { LinkedHashMap() }[n] = c
+                    }
+                }
+                val displays = LinkedHashMap(cur.displays)
+                if (cleanDisplay != wNorm) displays[wNorm] = cleanDisplay
+                if (displays.size > MAX_UNIGRAMS) {
+                    val bigramTargets = HashSet<String>()
+                    for (m in bigrams.values) bigramTargets.addAll(m.keys)
+                    displays.keys.retainAll { it in trimmedWords.keys || it in bigramTargets }
+                }
+                val data = Data(trimmedWords, bigrams, displays)
+                onBeforeCacheSet?.invoke()
+                if (gen != clearGen.get()) return@execute
+                cache = data
+                data
+            }
+            if (gen == clearGen.get()) runCatching { writeSnapshot(app, next) }
+        }
+    }
+
+    fun clear(context: Context?) {
+        val app = context?.applicationContext
+        val gen = clearGen.incrementAndGet()
+        synchronized(lock) { cache = Data(emptyMap(), emptyMap()) }
+        (testExecutor ?: executor).execute {
+            if (gen == clearGen.get()) {
+                synchronized(lock) {
+                    if (gen == clearGen.get()) runCatching { file(app).delete() }
                 }
             }
-            val next = Data(trimmedWords, bigrams)
-            cache = next
-            executor.execute { runCatching { writeSnapshot(app, next) } }
         }
     }
 
-    fun clear(context: Context) {
-        val app = context.applicationContext
-        synchronized(lock) {
-            cache = Data(emptyMap(), emptyMap())
-            executor.execute { runCatching { file(app).delete() } }
-        }
-    }
-
-    private fun writeSnapshot(context: Context, data: Data) {
+    private fun writeSnapshot(context: Context?, data: Data) {
         if (data.totalEntries == 0) {
             file(context).delete()
             return
@@ -578,7 +768,13 @@ internal object ArabicLearnedStore {
             for ((k, v) in inner) o.put(k, v)
             bigramsObj.put(p, o)
         }
-        val json = JSONObject().put("words", wordsObj).put("bigrams", bigramsObj).toString()
+        val root = JSONObject().put("words", wordsObj).put("bigrams", bigramsObj)
+        if (data.displays.isNotEmpty()) {
+            val displaysObj = JSONObject()
+            for ((k, v) in data.displays) displaysObj.put(k, v)
+            root.put("displays", displaysObj)
+        }
+        val json = root.toString()
         val f = AtomicFile(file(context))
         val out = f.startWrite()
         try {
