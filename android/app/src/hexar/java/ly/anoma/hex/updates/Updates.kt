@@ -65,6 +65,13 @@ internal object Updates {
         val readyToInstall: Boolean,
     )
 
+    data class MenuInfo(
+        val version: String,
+        val label: String,
+        val downloading: Boolean,
+        val readyToInstall: Boolean,
+    )
+
     private val flow = MutableStateFlow<State>(State.Idle)
     val state = flow.asStateFlow()
     private val checkFeedbackFlow = MutableStateFlow(UpdateLogic.CheckFeedback.None)
@@ -80,6 +87,7 @@ internal object Updates {
     @Volatile private var activeCancel: DownloadCancel? = null
     @Volatile private var downloadId = 0L
     @Volatile private var loadVerifyGen = 0L
+    @Volatile private var pendingInstallAfterPermission: Long? = null
     @Volatile private var appContext: Context? = null
     /** Keyboard callback delivering the compact update pill state (or null). */
     private var keyboardBadge: ((KeyboardBadge?) -> Unit)? = null
@@ -144,6 +152,32 @@ internal object Updates {
             worker.execute {
                 runCatching { Channel.cleanCacheDir(cacheDir(c), keep = null) }
             }
+        }
+    }
+
+    fun menuInfo(c: Context): MenuInfo? {
+        val ctx = c.applicationContext
+        load(ctx)
+        return when (val s = flow.value) {
+            is State.Available -> MenuInfo(s.release.version, ctx.getString(R.string.keyboard_update_chip), downloading = false, readyToInstall = false)
+            is State.Downloading -> MenuInfo(s.release.version, "${s.percent}%", downloading = true, readyToInstall = false)
+            is State.ReadyToInstall -> MenuInfo(s.release.version, ctx.getString(R.string.keyboard_update_install), downloading = false, readyToInstall = true)
+            is State.DownloadFailed -> MenuInfo(s.release.version, ctx.getString(R.string.model_try_again), downloading = false, readyToInstall = false)
+            else -> null
+        }
+    }
+
+    fun resumePendingInstall(context: Context) {
+        val c = context.applicationContext
+        val pendingCode = pendingInstallAfterPermission ?: return
+        val canInstall = c.packageManager.canRequestPackageInstalls()
+        val cur = flow.value
+        if (UpdateLogic.shouldResumePendingInstall(pendingCode, canInstall, cur)) {
+            pendingInstallAfterPermission = null
+            val ready = cur as State.ReadyToInstall
+            install(c, ready.release, ready.apkFile)
+        } else if (cur !is State.ReadyToInstall || cur.release.code != pendingCode) {
+            pendingInstallAfterPermission = null
         }
     }
 
@@ -389,6 +423,7 @@ internal object Updates {
         val handle = activeCancel
         activeCancel = null
         downloading = false
+        pendingInstallAfterPermission = null
         handle?.cancel()
         if (release != null) {
             val back = State.Available(release)
@@ -405,11 +440,13 @@ internal object Updates {
         }
         val canRequestInstall = c.packageManager.canRequestPackageInstalls()
         if (!canRequestInstall) {
+            pendingInstallAfterPermission = release.code
             val perm = Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { c.startActivity(perm) }
             return
         }
+        pendingInstallAfterPermission = null
         val uri = runCatching { FileProvider.getUriForFile(c, "${c.packageName}.words", apkFile) }.getOrNull()
         val plan = UpdateLogic.installPlan(
             canRequestInstall = canRequestInstall,
@@ -685,6 +722,15 @@ internal object UpdateLogic {
         packageUriAvailable -> InstallPlan.InstallPackage
         else -> InstallPlan.FailInstall
     }
+
+    fun shouldResumePendingInstall(
+        pendingCode: Long?,
+        canRequestInstall: Boolean,
+        currentState: Updates.State,
+    ): Boolean = pendingCode != null &&
+        canRequestInstall &&
+        currentState is Updates.State.ReadyToInstall &&
+        currentState.release.code == pendingCode
 
     fun badgeFor(
         s: Updates.State,

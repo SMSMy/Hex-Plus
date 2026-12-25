@@ -83,10 +83,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
     private val assistantKey = toolButton(R.drawable.ic_sparkles, R.string.ai_assistant_title) { host.openAssistant() }
     private val clipboardKey = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
-    // Compact emerald update pill shown directly in the keyboard strip when a verified update exists.
+    // Compact turquoise/emerald update pill in the strip + subtle dot on the Hex key when an update exists.
     private val updateKey = LinearLayout(context)
     private val updateIcon = ImageView(context)
     private val updateText = TextView(context)
+    private val updateDot = View(context)
+    private var updateDotShown = false
     private var activeUpdateBadge: ly.anoma.hex.updates.Updates.KeyboardBadge? = null
     private var toolsPinned = false
     // Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard right beside the Hex key while the strip is idle.
@@ -348,9 +350,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
-            background = GradientDrawable().apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF0E9F84.toInt(), 0xFF059669.toInt()),
+            ).apply {
                 cornerRadius = dp(13).toFloat()
-                setColor(context.getColor(R.color.toggle_on))
+                setStroke(maxOf(1, dp(1)), 0x665EEAD4)
             }
             setPadding(dp(8), 0, dp(10), 0)
             minimumHeight = dp(26)
@@ -426,6 +431,18 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             spinner.indeterminateTintList = ColorStateList.valueOf(ink)
             spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            updateDot.apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xFF14B8A6.toInt())
+                    setStroke(maxOf(1, (1.5f * density).roundToInt()), color(R.color.keyboard))
+                }
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                visibility = GONE
+            }
+            addView(updateDot, LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(4); marginEnd = dp(4)
+            })
             setOnClickListener { ime.toggleSpeech() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
         }
@@ -730,10 +747,44 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             clipKeysEmpty = clipKeys.isEmpty(),
         )
         updateKey.visibility = if (showUpdate) VISIBLE else GONE
-        if (showUpdate) {
-            badge?.let { updateText.text = it.label }
+        if (showUpdate && badge != null) {
+            val showLabel = showUpdateBadgeText(
+                showSuggestions = show,
+                downloading = badge.downloading,
+                readyToInstall = badge.readyToInstall,
+            )
+            updateText.visibility = if (showLabel) VISIBLE else GONE
+            if (showLabel) updateText.text = badge.label
+            val iconLp = updateIcon.layoutParams as LinearLayout.LayoutParams
+            val wantMargin = if (showLabel) dp(4) else 0
+            if (iconLp.marginEnd != wantMargin) {
+                iconLp.marginEnd = wantMargin
+                updateIcon.layoutParams = iconLp
+            }
+            val keyLp = updateKey.layoutParams as LinearLayout.LayoutParams
+            val wantWidth = if (showLabel) LinearLayout.LayoutParams.WRAP_CONTENT else dp(28)
+            if (keyLp.width != wantWidth) {
+                keyLp.width = wantWidth
+                updateKey.layoutParams = keyLp
+            }
+            if (showLabel) updateKey.setPadding(dp(8), 0, dp(10), 0) else updateKey.setPadding(0, 0, 0, 0)
             updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
         }
+        val dotVisible = showUpdateDot(
+            hasBadge = badge != null,
+            idle = idle,
+            choosing = choosing,
+            secure = ime.engine.secure,
+        )
+        updateDot.visibility = if (dotVisible) VISIBLE else GONE
+        if (dotVisible && !updateDotShown) {
+            updateDot.animate().cancel()
+            updateDot.alpha = 0.35f
+            updateDot.scaleX = 0.65f
+            updateDot.scaleY = 0.65f
+            updateDot.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320L).start()
+        }
+        updateDotShown = dotVisible
         styleMenuHeader(choosing)
         menuKey.text = context.getString(when {
             choosing -> R.string.keyboard_menu_done
@@ -989,5 +1040,20 @@ internal fun showUpdateButton(
     toolsEmpty: Boolean,
     clipKeysEmpty: Boolean,
 ): Boolean = hasBadge && idle && !choosing && !compact && !secure &&
-    !showSuggestions && !chips && !undo && !noted && !autoCheck && !live && !fresh && !freshOtp &&
+    !chips && !undo && !noted && !autoCheck && !live && !fresh && !freshOtp &&
     toolsEmpty && clipKeysEmpty
+
+/** Full text pill when the strip is free or actively downloading; compact glowing icon pill alongside suggestions. */
+internal fun showUpdateBadgeText(
+    showSuggestions: Boolean,
+    downloading: Boolean,
+    readyToInstall: Boolean,
+): Boolean = !showSuggestions || downloading
+
+/** Subtle turquoise/emerald dot on the Hex key whenever an update is available outside password/recording states. */
+internal fun showUpdateDot(
+    hasBadge: Boolean,
+    idle: Boolean,
+    choosing: Boolean,
+    secure: Boolean,
+): Boolean = hasBadge && idle && !choosing && !secure

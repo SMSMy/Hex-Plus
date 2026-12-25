@@ -425,8 +425,27 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             practiceCut = practiceCard!!.height < it.size.height - 1 || practiceCard!!.width < it.size.width - 1
                         }) { practice = it }
                         Updates.HomeCard()
+                        val agentAiEnabled = remember(revision) { ai.enabled }
+                        val agentAiAssistant = remember(revision) { ai.assistant }
+                        val agentHasKey = remember(revision) { ai.hasKey }
+                        val agentHasUrl = remember(revision) { ai.baseUrl.isNotBlank() }
+                        val agentProv = remember(revision) { ai.provider }
+                        val agentModel = remember(revision) { ai.model }
+                        val agentHighlight = remember(revision) { ai.highlightSettingsAgent }
+                        val agentState = HexSettingsAdapter.settingsAgentState(
+                            agentAiEnabled, agentAiAssistant, agentHasKey, agentHasUrl, agentModel,
+                        )
+                        SettingsAgentHeroCard(
+                            state = agentState,
+                            providerLabel = stringResource(agentProv.labelRes),
+                            highlighted = agentHighlight,
+                            onClick = {
+                                settingsAgentFromAi = false
+                                open(Page.SettingsAgent)
+                            },
+                        )
                         Card {
-                            listOf(Page.Dictation, Page.Keyboard, Page.Ai, Page.SettingsAgent, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
+                            listOf(Page.Dictation, Page.Keyboard, Page.Ai, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
                                 if (i != 0) Rule()
                                 when (dest) {
                                     Page.Ai -> {
@@ -443,22 +462,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                             else -> stringResource(aiProv.labelRes) + " · " + aiModel
                                         }
                                         Entry(stringResource(dest.title), aiStatus, action = { open(dest) })
-                                    }
-                                    Page.SettingsAgent -> {
-                                        val aiEnabled = remember(revision) { ai.enabled }
-                                        val aiAssistant = remember(revision) { ai.assistant }
-                                        val aiHasKey = remember(revision) { ai.hasKey }
-                                        val aiHasUrl = remember(revision) { ai.baseUrl.isNotBlank() }
-                                        val aiProv = remember(revision) { ai.provider }
-                                        val aiModel = remember(revision) { ai.model }
-                                        val agentStatus = if (HexSettingsAdapter.settingsAssistantReady(
-                                                aiEnabled, aiAssistant, aiHasKey, aiHasUrl, aiModel))
-                                            stringResource(R.string.ai_settings_agent_home_ready, stringResource(aiProv.labelRes))
-                                        else stringResource(R.string.ai_settings_agent_home_setup)
-                                        Entry(stringResource(dest.title), agentStatus, action = {
-                                            settingsAgentFromAi = false
-                                            open(dest)
-                                        }, titleLines = 2, noteLines = 2)
                                     }
                                     Page.Labs -> {
                                         val labsStatus = labsCounts.total.takeIf { it > 0 }
@@ -660,6 +663,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         ai = ai,
                         revision = revision,
                         openAiSettings = { open(Page.Ai) },
+                        openProviders = { open(Page.AiProviders) },
+                        openModels = { open(Page.AiModels) },
                     )
                     Page.Clipboard -> ClipboardSettingsPage(typing, revision)
                     Page.Banks -> BankingSettingsPage(
@@ -924,6 +929,84 @@ private fun reflow(lines: List<String>) = buildString {
             .padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
             Spacer(Modifier.size(17.dp).background(colorResource(if (on) R.color.page else R.color.key), RoundedCornerShape(50)))
         }
+    }
+}
+
+@Composable internal fun SettingsAgentHeroCard(
+    state: SettingsAgentState,
+    providerLabel: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = colorResource(R.color.agent_accent)
+    val bg = colorResource(if (highlighted) R.color.agent_card_bg else R.color.sheet)
+    val borderColor = colorResource(R.color.agent_card_border)
+    val badgeText = when (state) {
+        SettingsAgentState.Ready -> stringResource(R.string.ai_settings_agent_pill_ready)
+        SettingsAgentState.AiSwitchesOff -> stringResource(R.string.ai_settings_agent_pill_enable)
+        SettingsAgentState.MissingUrl,
+        SettingsAgentState.MissingKey,
+        SettingsAgentState.MissingModel -> stringResource(R.string.ai_settings_agent_pill_setup)
+    }
+    val subtitle = when (state) {
+        SettingsAgentState.Ready -> stringResource(R.string.ai_settings_agent_hero_ready, providerLabel)
+        SettingsAgentState.AiSwitchesOff -> stringResource(R.string.ai_settings_agent_hero_switches_off)
+        SettingsAgentState.MissingUrl -> stringResource(R.string.ai_settings_agent_hero_missing_url)
+        SettingsAgentState.MissingKey -> stringResource(R.string.ai_settings_agent_hero_missing_key)
+        SettingsAgentState.MissingModel -> stringResource(R.string.ai_settings_agent_hero_missing_model)
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .then(if (highlighted) Modifier.border(1.dp, borderColor, RoundedCornerShape(16.dp)) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (highlighted) accent else colorResource(R.color.ink)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(R.drawable.ic_sparkles),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                colorFilter = ColorFilter.tint(colorResource(R.color.page)),
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(
+                    stringResource(R.string.ai_settings_agent_title),
+                    weight = FontWeight.SemiBold,
+                    size = 16,
+                    lines = 1,
+                    mod = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (highlighted) accent.copy(alpha = 0.16f) else colorResource(R.color.modifier))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    BasicText(
+                        badgeText,
+                        style = TextStyle(
+                            fontFamily = inter,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            color = if (highlighted) accent else colorResource(R.color.ink),
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Label(subtitle, size = 13, muted = true, lines = 2)
+        }
+        Label(navArrow(), muted = true, size = 22)
     }
 }
 

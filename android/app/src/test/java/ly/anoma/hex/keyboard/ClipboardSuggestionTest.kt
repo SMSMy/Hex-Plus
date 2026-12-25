@@ -154,6 +154,20 @@ class ClipboardSuggestionTest {
                 live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = false,
             )
         )
+        assertTrue(
+            showUpdateButton(
+                hasBadge = true, idle = true, choosing = false, compact = false, secure = false,
+                showSuggestions = true, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = true,
+            )
+        )
+        assertFalse(
+            showUpdateButton(
+                hasBadge = true, idle = true, choosing = false, compact = false, secure = true,
+                showSuggestions = true, chips = false, undo = false, noted = false, autoCheck = false,
+                live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = true,
+            )
+        )
         assertFalse(
             showUpdateButton(
                 hasBadge = false, idle = true, choosing = false, compact = false, secure = false,
@@ -161,6 +175,12 @@ class ClipboardSuggestionTest {
                 live = false, fresh = false, freshOtp = false, toolsEmpty = true, clipKeysEmpty = true,
             )
         )
+        assertFalse(showUpdateBadgeText(showSuggestions = true, downloading = false, readyToInstall = false))
+        assertTrue(showUpdateBadgeText(showSuggestions = false, downloading = false, readyToInstall = false))
+        assertTrue(showUpdateBadgeText(showSuggestions = true, downloading = true, readyToInstall = false))
+        assertTrue(showUpdateDot(hasBadge = true, idle = true, choosing = false, secure = false))
+        assertFalse(showUpdateDot(hasBadge = true, idle = true, choosing = false, secure = true))
+        assertFalse(showUpdateDot(hasBadge = true, idle = false, choosing = false, secure = false))
 
         assertTrue(
             showAssistantButton(

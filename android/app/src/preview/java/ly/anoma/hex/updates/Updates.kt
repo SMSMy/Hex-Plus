@@ -59,6 +59,12 @@ internal object Updates {
         val downloading: Boolean,
         val readyToInstall: Boolean,
     )
+    data class MenuInfo(
+        val version: String,
+        val label: String,
+        val downloading: Boolean,
+        val readyToInstall: Boolean,
+    )
     private var keyboardBadge: ((KeyboardBadge?) -> Unit)? = null
     private val flow = MutableStateFlow<State>(State.Idle)
     val state = flow.asStateFlow()
@@ -113,6 +119,10 @@ internal object Updates {
     fun dismissKeyboardBadge(context: Context) = Unit
 
     fun dismissKeyboardBadge(context: Context, releaseCode: Long) = Unit
+
+    fun menuInfo(context: Context): MenuInfo? = null
+
+    fun resumePendingInstall(context: Context) = Unit
 
     fun downloadAndInstall(context: Context) = openHome(context)
 

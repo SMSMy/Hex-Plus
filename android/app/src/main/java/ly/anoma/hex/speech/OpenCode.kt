@@ -114,6 +114,11 @@ internal class AiPreferences internal constructor(
         get() = prefs.getBoolean(KEY_LEARN, false)
         set(value) { prefs.edit().putBoolean(KEY_LEARN, value).apply() }
 
+    /** Highlights the AI settings assistant card on Home and AI settings with its dedicated turquoise accent. */
+    var highlightSettingsAgent: Boolean
+        get() = prefs.getBoolean(KEY_HIGHLIGHT_SETTINGS_AGENT, true)
+        set(value) { prefs.edit().putBoolean(KEY_HIGHLIGHT_SETTINGS_AGENT, value).apply() }
+
     var about: String
         get() = prefs.getString(KEY_ABOUT, null).orEmpty()
         set(value) { prefs.edit().putString(KEY_ABOUT, AiPrompts.cleanAbout(value)).apply() }
@@ -266,6 +271,7 @@ internal class AiPreferences internal constructor(
         const val KEY_ASSISTANT = "assistant"
         const val KEY_AUTO_CHECK = "autoCheck"
         const val KEY_LEARN = "learn"
+        const val KEY_HIGHLIGHT_SETTINGS_AGENT = "highlightSettingsAgent"
         const val KEY_ABOUT = "about"
         const val KEY_TOOLS = "tools"
         const val KEY_PROVIDER = "provider"
@@ -363,12 +369,15 @@ internal class CancelToken {
 
 /** Minimal HTTPS client for OpenCode's OpenAI-compatible chat-completions inference API. */
 internal object OpenCodeClient {
-    private const val CONNECT_TIMEOUT_MS = 6_000
+    private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
     private const val WARM_TIMEOUT_MS = 4_000
     const val WARM_COOLDOWN_MS = 30_000L
     private const val RETRY_DELAY_MS = 1_000L
     private const val MAX_TOTAL_MS = 25_000L
+    const val SETTINGS_AGENT_CONNECT_TIMEOUT_MS = 12_000
+    const val SETTINGS_AGENT_READ_TIMEOUT_MS = 30_000
+    const val SETTINGS_AGENT_MAX_TOTAL_MS = 45_000L
     internal const val MAX_RESPONSE_BYTES = 512 * 1024
     internal const val MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val FAST_EFFORT = "none"
@@ -455,12 +464,13 @@ internal object OpenCodeClient {
         readTimeoutMs: Int,
         retryDelayMs: Long,
         maxTotalMs: Long,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     ): ChatOutcome {
         if (token.isCancelled) return ChatOutcome.Err(AiErrorKind.Cancelled)
         return when (ai.provider.wire) {
-            AiWireFormat.OpenAiCompat -> openAiChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs)
-            AiWireFormat.Gemini -> geminiChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs)
-            AiWireFormat.Anthropic -> anthropicChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs)
+            AiWireFormat.OpenAiCompat -> openAiChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs, connectTimeoutMs)
+            AiWireFormat.Gemini -> geminiChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs, connectTimeoutMs)
+            AiWireFormat.Anthropic -> anthropicChat(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs, connectTimeoutMs)
         }
     }
 
@@ -473,6 +483,7 @@ internal object OpenCodeClient {
         readTimeoutMs: Int,
         retryDelayMs: Long,
         maxTotalMs: Long,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     ): ChatOutcome {
         val started = nowMs()
         fun elapsed() = nowMs() - started
@@ -493,13 +504,13 @@ internal object OpenCodeClient {
         } else baseBody
         val deadlineMs = started + maxTotalMs
         val url = "${ai.baseUrl}/chat/completions"
-        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, deadlineMs = deadlineMs)
+        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
         var withoutEffort = false
         if (ai.provider.supportsReasoningEffort && reply.failure == null && (reply.code == 400 || reply.code == 422) && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining > 0L) {
                 withoutEffort = true
-                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), deadlineMs = deadlineMs)
+                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
             }
         } else if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
@@ -507,7 +518,7 @@ internal object OpenCodeClient {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
+                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -527,6 +538,7 @@ internal object OpenCodeClient {
         readTimeoutMs: Int,
         retryDelayMs: Long,
         maxTotalMs: Long,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     ): ChatOutcome {
         val started = nowMs()
         fun elapsed() = nowMs() - started
@@ -541,13 +553,13 @@ internal object OpenCodeClient {
             put("generationConfig", AiJson.obj("thinkingConfig" to AiJson.obj("thinkingBudget" to Json.Num("0"))))
         })
         val deadlineMs = started + maxTotalMs
-        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, deadlineMs = deadlineMs)
+        var reply = request(url, "POST", ai, AiJson.encode(fastBody), token, readTimeoutMs, connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
         var withoutEffort = false
         if (reply.failure == null && (reply.code == 400 || reply.code == 422) && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining > 0L) {
                 withoutEffort = true
-                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), deadlineMs = deadlineMs)
+                reply = request(url, "POST", ai, AiJson.encode(baseBody), token, minOf(readTimeoutMs, remaining.toInt()), connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
             }
         } else if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
@@ -555,7 +567,7 @@ internal object OpenCodeClient {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
+                reply = request(url, "POST", ai, AiJson.encode(fastBody), token, minOf(readTimeoutMs, left), connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -575,6 +587,7 @@ internal object OpenCodeClient {
         readTimeoutMs: Int,
         retryDelayMs: Long,
         maxTotalMs: Long,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     ): ChatOutcome {
         val started = nowMs()
         fun elapsed() = nowMs() - started
@@ -586,14 +599,14 @@ internal object OpenCodeClient {
             "messages" to AiJson.arr(listOf(AiJson.obj("role" to AiJson.str("user"), "content" to AiJson.str(user)))),
         )
         val deadlineMs = started + maxTotalMs
-        var reply = request(url, "POST", ai, AiJson.encode(body), token, readTimeoutMs, deadlineMs = deadlineMs)
+        var reply = request(url, "POST", ai, AiJson.encode(body), token, readTimeoutMs, connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
         if (reply.failure == null && reply.code in BUSY_CODES && retryBusy && !token.isCancelled) {
             val remaining = maxTotalMs - elapsed()
             if (remaining <= 0L || token.await(minOf(retryDelayMs, remaining))) {
                 if (token.isCancelled) reply = Reply(0, "", failure = AiErrorKind.Cancelled)
             } else {
                 val left = (maxTotalMs - elapsed()).coerceAtLeast(1L).toInt()
-                reply = request(url, "POST", ai, AiJson.encode(body), token, minOf(readTimeoutMs, left), deadlineMs = deadlineMs)
+                reply = request(url, "POST", ai, AiJson.encode(body), token, minOf(readTimeoutMs, left), connectTimeoutMs = connectTimeoutMs, deadlineMs = deadlineMs)
             }
         }
         val ms = elapsed()
@@ -617,8 +630,9 @@ internal object OpenCodeClient {
         readTimeoutMs: Int = READ_TIMEOUT_MS,
         retryDelayMs: Long = RETRY_DELAY_MS,
         maxTotalMs: Long = MAX_TOTAL_MS,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     ): AiCallResult {
-        val outcome = chatCompletion(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs)
+        val outcome = chatCompletion(ai, system, user, token, retryBusy, readTimeoutMs, retryDelayMs, maxTotalMs, connectTimeoutMs)
         return when (outcome) {
             is ChatOutcome.Ok -> {
                 val text = AiPrompts.cleanReply(outcome.content)

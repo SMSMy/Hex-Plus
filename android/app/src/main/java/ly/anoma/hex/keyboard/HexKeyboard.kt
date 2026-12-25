@@ -832,6 +832,7 @@ class HexKeyboard : InputMethodService() {
             else -> Unit
         }
     }
+    internal fun updateMenuInfo(): Updates.MenuInfo? = if (engine.secure) null else Updates.menuInfo(this)
     internal fun dismissUpdateBadge() {
         Updates.dismissKeyboardBadge(this)
     }

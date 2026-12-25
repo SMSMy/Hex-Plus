@@ -1,7 +1,9 @@
 package ly.anoma.hex
 
 import android.content.Context
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -51,6 +54,15 @@ import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.speech.SpeechPreferences
 import ly.anoma.hex.speech.Style
 import ly.anoma.hex.typing.TypingPreferences
+
+/** Detailed readiness state for the Settings Assistant so the UI tells the user the exact missing step. */
+internal enum class SettingsAgentState {
+    MissingUrl,
+    MissingKey,
+    MissingModel,
+    AiSwitchesOff,
+    Ready,
+}
 
 /** Applies validated, whitelisted [SettingChange]s to Hex AR preferences and provides 1-tap undo. */
 internal object HexSettingsAdapter {
@@ -180,6 +192,20 @@ internal object HexSettingsAdapter {
         runCatching { ClipboardHistory.discardUndoBackup(dir) }
     }
 
+    fun settingsAgentState(
+        aiEnabled: Boolean,
+        aiAssistant: Boolean,
+        hasKey: Boolean,
+        hasBaseUrl: Boolean,
+        model: String,
+    ): SettingsAgentState = when {
+        !hasBaseUrl -> SettingsAgentState.MissingUrl
+        !hasKey -> SettingsAgentState.MissingKey
+        model.isBlank() -> SettingsAgentState.MissingModel
+        !(aiEnabled || aiAssistant) -> SettingsAgentState.AiSwitchesOff
+        else -> SettingsAgentState.Ready
+    }
+
     /** Whether the natural-language Settings Assistant may send requests: it uses the same selected provider/key/model
      * as the AI features and requires at least one AI switch (dictation polish or writing assistant) to be on. */
     fun settingsAssistantReady(
@@ -188,7 +214,7 @@ internal object HexSettingsAdapter {
         hasKey: Boolean,
         hasBaseUrl: Boolean,
         model: String,
-    ): Boolean = (aiEnabled || aiAssistant) && hasKey && hasBaseUrl && model.isNotBlank()
+    ): Boolean = settingsAgentState(aiEnabled, aiAssistant, hasKey, hasBaseUrl, model) == SettingsAgentState.Ready
 
     private fun applyValues(
         context: Context,
@@ -391,6 +417,8 @@ internal fun AiSettingsAssistantPage(
     ai: AiPreferences,
     revision: Int,
     openAiSettings: () -> Unit,
+    openProviders: () -> Unit = openAiSettings,
+    openModels: () -> Unit = openAiSettings,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -400,7 +428,9 @@ internal fun AiSettingsAssistantPage(
     val hasBaseUrl = remember(revision) { ai.baseUrl.isNotBlank() }
     val aiEnabled = remember(revision) { ai.enabled }
     val aiAssistant = remember(revision) { ai.assistant }
-    val ready = HexSettingsAdapter.settingsAssistantReady(aiEnabled, aiAssistant, hasKey, hasBaseUrl, model)
+    val highlightCard = remember(revision) { ai.highlightSettingsAgent }
+    val agentState = HexSettingsAdapter.settingsAgentState(aiEnabled, aiAssistant, hasKey, hasBaseUrl, model)
+    val ready = agentState == SettingsAgentState.Ready
 
     var request by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -446,7 +476,10 @@ internal fun AiSettingsAssistantPage(
                     system = system,
                     user = user,
                     token = t,
-                    retryBusy = false,
+                    retryBusy = true,
+                    readTimeoutMs = OpenCodeClient.SETTINGS_AGENT_READ_TIMEOUT_MS,
+                    maxTotalMs = OpenCodeClient.SETTINGS_AGENT_MAX_TOTAL_MS,
+                    connectTimeoutMs = OpenCodeClient.SETTINGS_AGENT_CONNECT_TIMEOUT_MS,
                 )
             }
             if (t.isCancelled) return@launch
@@ -468,30 +501,135 @@ internal fun AiSettingsAssistantPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!ready) {
-            Card {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Label(stringResource(R.string.ai_settings_agent_needs_setup), size = 14, lines = Int.MAX_VALUE)
-                    Spacer(Modifier.height(4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Action(stringResource(R.string.ai_settings_agent_open_ai), openAiSettings)
+        when (agentState) {
+            SettingsAgentState.AiSwitchesOff -> {
+                val accent = colorResource(R.color.agent_accent)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colorResource(R.color.agent_card_bg))
+                        .border(1.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(
+                            painterResource(R.drawable.ic_sparkles),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(accent),
+                        )
+                        Label(
+                            stringResource(R.string.ai_settings_agent_switches_off_title),
+                            weight = FontWeight.SemiBold,
+                            lines = 2,
+                        )
+                    }
+                    Label(
+                        stringResource(
+                            R.string.ai_settings_agent_switches_off_detail,
+                            stringResource(provider.labelRes),
+                            model,
+                        ),
+                        muted = true,
+                        size = 14,
+                        lines = Int.MAX_VALUE,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp))
+                            .background(accent)
+                            .clickable(role = Role.Button) { ai.assistant = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Label(
+                            stringResource(R.string.ai_settings_agent_enable_and_start),
+                            inverted = true,
+                            weight = FontWeight.SemiBold,
+                            size = 15,
+                        )
+                    }
+                }
+                Card {
+                    Toggle(
+                        stringResource(R.string.ai_assistant_enable),
+                        stringResource(R.string.ai_settings_agent_toggle_assistant_note),
+                        aiAssistant,
+                        noteLines = 2,
+                    ) { ai.assistant = it }
+                    Rule()
+                    Toggle(
+                        stringResource(R.string.ai_enable),
+                        stringResource(R.string.ai_settings_agent_toggle_polish_note),
+                        aiEnabled,
+                        noteLines = 2,
+                    ) { ai.enabled = it }
+                }
+            }
+            SettingsAgentState.MissingUrl -> {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Label(stringResource(R.string.ai_settings_agent_missing_url), size = 14, lines = Int.MAX_VALUE)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Action(stringResource(R.string.ai_settings_agent_open_providers), openProviders)
+                        }
                     }
                 }
             }
-        } else {
-            Card {
-                Entry(
-                    title = stringResource(R.string.ai_settings_agent_title),
-                    note = stringResource(
-                        R.string.ai_settings_agent_banner,
-                        stringResource(provider.labelRes),
-                        model,
-                    ),
-                    value = "",
-                    action = null,
-                    titleLines = 2,
-                    noteLines = Int.MAX_VALUE,
-                )
+            SettingsAgentState.MissingKey -> {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Label(stringResource(R.string.ai_settings_agent_missing_key, stringResource(provider.labelRes)), size = 14, lines = Int.MAX_VALUE)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Action(stringResource(R.string.ai_settings_agent_open_ai), openAiSettings)
+                        }
+                    }
+                }
+            }
+            SettingsAgentState.MissingModel -> {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Label(stringResource(R.string.ai_settings_agent_missing_model, stringResource(provider.labelRes)), size = 14, lines = Int.MAX_VALUE)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Action(stringResource(R.string.ai_settings_agent_open_models), openModels)
+                        }
+                    }
+                }
+            }
+            SettingsAgentState.Ready -> {
+                val accent = colorResource(R.color.agent_accent)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colorResource(if (highlightCard) R.color.agent_card_bg else R.color.sheet))
+                        .then(
+                            if (highlightCard) Modifier.border(1.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(14.dp))
+                            else Modifier
+                        )
+                        .clickable(role = Role.Button, onClick = openAiSettings)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(
+                            painterResource(R.drawable.ic_sparkles),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(accent),
+                        )
+                        Label(
+                            stringResource(R.string.ai_settings_agent_ready_badge, stringResource(provider.labelRes), model),
+                            weight = FontWeight.SemiBold,
+                            size = 13,
+                            lines = 1,
+                            mod = Modifier.weight(1f),
+                        )
+                    }
+                    Label(stringResource(R.string.ai_settings_agent_steps_hint), muted = true, size = 13, lines = 2)
+                }
             }
         }
 
@@ -689,6 +827,15 @@ internal fun AiSettingsAssistantPage(
                     }
                 }
             }
+        }
+
+        Card {
+            Toggle(
+                stringResource(R.string.ai_settings_agent_highlight_title),
+                stringResource(R.string.ai_settings_agent_highlight_detail),
+                highlightCard,
+                noteLines = 2,
+            ) { ai.highlightSettingsAgent = it }
         }
     }
 }

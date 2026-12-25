@@ -83,7 +83,7 @@ internal object SettingsCatalog {
         SettingSpec(SettingId.ArabicHarakatKey, SettingKind.Bool,
             "Visible Arabic diacritics (harakat ◌َ / ◌ُ) key at the end of row 3"),
         SettingSpec(SettingId.ArabicLatinDigits, SettingKind.Bool,
-            "Latin digits (1-0 and %) on the Arabic keyboard instead of Eastern Arabic digits (١-٠ and ٪)"),
+            "Latin/English digits (1-0, 123, %) on the Arabic keyboard instead of Eastern Arabic/Hindi digits (١-٠, ١٢٣, ٪). Colloquial Arabic: 'الأرقام بالإنجليزي', 'حط الأرقام انجليزي', 'حطي لي للأرقام بالإنجليزي', 'أرقام إنجليزية', 'أرقام 123', 'أرقام لاتينية' -> true; 'أرقام عربية', 'أرقام هندية', '١٢٣' -> false"),
         SettingSpec(SettingId.NumberRow, SettingKind.Bool,
             "Dedicated digit number row above the letter keys"),
         SettingSpec(SettingId.KeyboardLayout, SettingKind.Choice(listOf("auto", "ar", "en")),
@@ -220,6 +220,16 @@ internal object AiSettingsAgent {
         sb.append("- If a request already matches the current value, set \"status\":\"already_set\", \"changes\":[], and tell the user it is already set.\n")
         sb.append("- If the request is ambiguous and you need clarification, set \"status\":\"clarify\", \"changes\":[], and ask a short question.\n")
         sb.append("- Reply in the SAME language the user used inside <user_request> (Arabic for Arabic, English for English).\n\n")
+        sb.append("COLLOQUIAL ARABIC MAPPING HINTS (treat short/dialectal Saudi, Gulf, and everyday Arabic naturally without asking the user to over-explain):\n")
+        sb.append("- \"حط لي الأرقام بالإنجليزي\" / \"حطي لي للأرقام بالإنجليزي\" / \"الأرقام انجليزي\" / \"خل الأرقام 123\" => {\"id\":\"arabic_latin_digits\",\"value\":true}\n")
+        sb.append("- \"رجع الأرقام عربية\" / \"أرقام هندية\" / \"١٢٣\" => {\"id\":\"arabic_latin_digits\",\"value\":false}\n")
+        sb.append("- \"أظهر الرموز/الترقيم تحت الأزرار\" / \"تلميحات العربي\" => {\"id\":\"arabic_key_hints\",\"value\":true}\n")
+        sb.append("- \"خل الكيبورد آيفون\" / \"تخطيط آيفون\" => {\"id\":\"arabic_style\",\"value\":\"iphone\"}\n")
+        sb.append("- \"أظهر صف الأرقام\" => {\"id\":\"number_row\",\"value\":true}\n")
+        sb.append("- \"خل الكيبورد بدون صوت\" / \"اكتم صوت الكيبورد\" => {\"id\":\"silent_keys\",\"value\":true}\n")
+        sb.append("- \"احفظ الحافظة دايم\" / \"خل الحافظة دائمة\" => {\"id\":\"clipboard_retention\",\"value\":\"permanent\"}\n")
+        sb.append("- \"خل الحافظة ساعة\" / \"مؤقتة\" => {\"id\":\"clipboard_retention\",\"value\":\"temporary\"}\n")
+        sb.append("- \"فعّل ترجمة كلامي\" / \"ترجم إملائي للإنجليزي\" => {\"id\":\"translate_speech\",\"value\":true}\n\n")
         sb.append("SETTINGS CATALOG (id | type | allowed values | current | description):\n")
         for (spec in SettingsCatalog.specs) {
             val current = snapshot[spec.id]

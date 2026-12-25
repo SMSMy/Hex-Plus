@@ -104,6 +104,20 @@ class HexArUpdatesChannelTest {
         )
     }
 
+    @Test fun resumesPendingInstallOnlyWhenPermissionGrantedAndSameReadyRelease() {
+        val r11 = release(code = 11L, version = "0.3.3-plus")
+        val r12 = release(code = 12L, version = "0.3.4-plus")
+        val apk = File("Hex-Plus-0.3.3-plus.apk")
+        val ready11 = Updates.State.ReadyToInstall(r11, apk)
+        val ready12 = Updates.State.ReadyToInstall(r12, apk)
+
+        assertTrue(UpdateLogic.shouldResumePendingInstall(11L, canRequestInstall = true, currentState = ready11))
+        assertFalse(UpdateLogic.shouldResumePendingInstall(11L, canRequestInstall = false, currentState = ready11))
+        assertFalse(UpdateLogic.shouldResumePendingInstall(null, canRequestInstall = true, currentState = ready11))
+        assertFalse(UpdateLogic.shouldResumePendingInstall(11L, canRequestInstall = true, currentState = ready12))
+        assertFalse(UpdateLogic.shouldResumePendingInstall(11L, canRequestInstall = true, currentState = Updates.State.Available(r11)))
+    }
+
     @Test fun rejectsWrongRepoHttpQueryAndInvalidFields() {
         assertNull(Release.parse(json(url = "https://github.com/other/Hex-Plus/releases/download/v0.3.1-plus/Hex-Plus.apk"), channel))
         assertNull(Release.parse(json(url = "http://github.com/SMSMy/Hex-Plus/releases/download/v0.3.1-plus/Hex-Plus.apk"), channel))

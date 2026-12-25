@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onResume() {
-        super.onResume(); refresh(); Updates.appOpened(this)
+        super.onResume(); refresh(); Updates.resumePendingInstall(this); Updates.appOpened(this)
         // Labs › Pick the English model for this phone acts here, on a Hex screen, never from the keyboard.
         ModelChoiceStore(this).opened()
     }

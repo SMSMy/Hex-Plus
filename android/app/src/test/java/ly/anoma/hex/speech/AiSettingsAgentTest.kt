@@ -310,4 +310,33 @@ class AiSettingsAgentTest {
             aiEnabled = true, aiAssistant = true, hasKey = true, hasBaseUrl = true, model = "   ",
         ))
     }
+
+    @Test fun settingsAgentStateIdentifiesExactMissingStep() {
+        assertEquals(
+            ly.anoma.hex.SettingsAgentState.MissingUrl,
+            HexSettingsAdapter.settingsAgentState(aiEnabled = false, aiAssistant = false, hasKey = false, hasBaseUrl = false, model = ""),
+        )
+        assertEquals(
+            ly.anoma.hex.SettingsAgentState.MissingKey,
+            HexSettingsAdapter.settingsAgentState(aiEnabled = true, aiAssistant = true, hasKey = false, hasBaseUrl = true, model = "deepseek-v4.1-flash"),
+        )
+        assertEquals(
+            ly.anoma.hex.SettingsAgentState.MissingModel,
+            HexSettingsAdapter.settingsAgentState(aiEnabled = true, aiAssistant = true, hasKey = true, hasBaseUrl = true, model = "  "),
+        )
+        assertEquals(
+            ly.anoma.hex.SettingsAgentState.AiSwitchesOff,
+            HexSettingsAdapter.settingsAgentState(aiEnabled = false, aiAssistant = false, hasKey = true, hasBaseUrl = true, model = "deepseek-v4.1-flash"),
+        )
+        assertEquals(
+            ly.anoma.hex.SettingsAgentState.Ready,
+            HexSettingsAdapter.settingsAgentState(aiEnabled = false, aiAssistant = true, hasKey = true, hasBaseUrl = true, model = "deepseek-v4.1-flash"),
+        )
+    }
+
+    @Test fun systemPromptIncludesColloquialArabicDigitHints() {
+        val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
+        assertTrue(prompt.contains("الأرقام بالإنجليزي"))
+        assertTrue(prompt.contains("arabic_latin_digits"))
+    }
 }

@@ -127,15 +127,19 @@ internal fun AiSettingsPage(
     val ink = colorResource(R.color.ink)
 
     // --- Natural-language settings assistant ---
-    Card {
-        Entry(
-            title = stringResource(R.string.ai_settings_agent_title),
-            note = stringResource(R.string.ai_settings_agent_detail),
-            action = openSettingsAgent,
-            titleLines = 2,
-            noteLines = 2,
-        )
-    }
+    val agentState = HexSettingsAdapter.settingsAgentState(
+        aiEnabled = enabled,
+        aiAssistant = assistant,
+        hasKey = hasKey,
+        hasBaseUrl = ai.baseUrl.isNotBlank(),
+        model = model,
+    )
+    SettingsAgentHeroCard(
+        state = agentState,
+        providerLabel = stringResource(provider.labelRes),
+        highlighted = remember(revision) { ai.highlightSettingsAgent },
+        onClick = openSettingsAgent,
+    )
 
     // --- Dictation polish & selected provider ---
     Card {

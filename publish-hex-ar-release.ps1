@@ -156,6 +156,7 @@ $releaseNotes = if ($Notes) { $Notes } else {
 - Swarm audit fixes: privacy/AI polish gating, Arabic predictor displays & dialect spelling, dictation context selection, installer-only updates, RTL header, and hardened release checks.
 - Banking apps safe keyboard switch: choose banking apps (e.g. Al Rajhi) to switch automatically to the phone's keyboard on open, pin "Safe Open" home-screen shortcuts, and get a "Back to Hex+" notification to return.
 - Hardened banking switch (0.3.3-plus): early switching in `onStartInput`, cold-start Safe Open wake-up + guard against opening bank when not switched, silent `back_to_hex_v2` notification with automatic cancellation on return, shortcut restore via `MY_PACKAGE_REPLACED`, bilingual Arabic/English bank search & precision catalog, off-main-thread app loading, emerald badge & pinned status, and vendor-neutral navigation bar copy for all Android brands.
+- Keyboard OTA update visibility & AI Settings Assistant UX (0.3.4-plus): turquoise update pill visible alongside suggestions + subtle Hex-key dot + top menu row, automatic install resume after granting unknown-app permission, standalone highlighted AI Settings Assistant hero card with optional tint toggle, inline 1-tap enable switches, colloquial Arabic hints, longer network timeouts (12s connect / 30s read), and updated AI error copy.
 
 **SHA-256:** ``$sha256``
 "@

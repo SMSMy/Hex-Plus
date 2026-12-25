@@ -99,6 +99,12 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         page = next; title(s(next.title)); body.removeAllViews(); if (!again) scrollTo(0, 0)
         when (next) {
             Page.Home -> {
+                ime.updateMenuInfo()?.let { info ->
+                    updateBannerRow(info) {
+                        close()
+                        ime.handleUpdateBadgeTap()
+                    }
+                }
                 if (ime.assistantReady && !ime.engine.secure && ime.engine.learnsTyping)
                     navRow(s(R.string.ai_assistant_menu_row)) { ime.openAssistant() }
                 // Labs › Keyboard › Clipboard history; never in a password field.
@@ -206,6 +212,52 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+
+    /** A subtle turquoise/emerald update row pinned at the top of the Hex menu when a new version is available. */
+    private fun updateBannerRow(info: ly.anoma.hex.updates.Updates.MenuInfo, click: () -> Unit) {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat(); setColor(0x4414B8A6)
+                })
+                addState(intArrayOf(), GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat(); setColor(0x2214B8A6)
+                    setStroke(maxOf(1, dp(1)), 0x6614B8A6)
+                })
+            }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(48)
+            isFocusable = true
+            setOnClickListener { click() }
+        }
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        texts.addView(labelText("Hex+ ${info.version}", size = 14.5f, weight = 600))
+        texts.addView(labelText(s(R.string.updates_ready), size = 12f, weight = 450, colorRes = R.color.quiet).apply {
+            setPadding(0, dp(2), 0, 0)
+        })
+        line.addView(texts, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(10)
+        })
+        line.addView(TextView(context).apply {
+            text = info.label
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+            useInter(600)
+            includeFontPadding = false
+            setTextColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF0E9F84.toInt(), 0xFF059669.toInt()),
+            ).apply { cornerRadius = dp(10).toFloat() }
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+        })
+        body.addView(line, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
 
     /** A badge for navigation target rows (assistant, clipboard, language, style, feedback). */
     private fun navRow(label: String, value: String = "", subtitle: String? = null, click: () -> Unit) {
