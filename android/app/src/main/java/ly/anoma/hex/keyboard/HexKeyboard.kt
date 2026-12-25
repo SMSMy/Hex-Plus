@@ -119,8 +119,6 @@ internal fun buildArabicPredictor(
     learnedDisplays = learned.displays,
 )
 
-/** The live keyboard service, for Safe Open's one-tap switch when the IME isn't currently shown. */
-@Volatile internal var activeHexKeyboard: HexKeyboard? = null
 
 class HexKeyboard : InputMethodService() {
     private var bankLastPackage: String? = null
@@ -847,8 +845,9 @@ class HexKeyboard : InputMethodService() {
     override fun onCreate() {
         setTheme(R.style.HexIme)
         super.onCreate()
-        activeHexKeyboard = this
-        BankSwitch.restorePinnedShortcuts(this)
+        BankSwitch.registerLiveIme(this)
+        BankSwitch.cancelReturnNotification(this)
+        words.execute { BankSwitch.restorePinnedShortcuts(applicationContext) }
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         getSharedPreferences("ai", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(aiChanged)
         refreshAssistantReady()
@@ -1001,6 +1000,10 @@ class HexKeyboard : InputMethodService() {
     private var typeChanged = false
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        BankSwitch.markLiveImeReady(this)
+        if (maybeSwitchForBankApp(attribute.packageName)) return
+        val pkg = attribute.packageName
+        if (!pkg.isNullOrBlank() && pkg != packageName) BankSwitch.cancelReturnNotification(this)
         typeChanged = restarting && fieldType != attribute.inputType to attribute.imeOptions
         fieldType = attribute.inputType to attribute.imeOptions
         val sameEditor = restarting && inField && capture.phase != SpeechPhase.Idle &&
@@ -1020,6 +1023,10 @@ class HexKeyboard : InputMethodService() {
         }
         engine.startInput(attribute, keepState = sameEditor)
         inField = true
+    }
+    override fun onBindInput() {
+        super.onBindInput()
+        BankSwitch.markLiveImeReady(this)
     }
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -1086,7 +1093,7 @@ class HexKeyboard : InputMethodService() {
         }
         cancelAutoCheck(clearHistory = true)
         val switched = BankSwitch.switchToIme(this, target.id)
-        if (switched) BankSwitch.notifyBackToHex(this)
+        if (switched) BankSwitch.notifyBackToHex(this, pkg?.let { BankSwitch.appLabel(this, it) })
         return switched
     }
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
@@ -1574,7 +1581,7 @@ class HexKeyboard : InputMethodService() {
         }
     }
     override fun onDestroy() {
-        if (activeHexKeyboard === this) activeHexKeyboard = null
+        BankSwitch.unregisterLiveIme(this)
         Updates.keyboardHidden()
         dropKept()
         main.removeCallbacks(clearImageNotice)

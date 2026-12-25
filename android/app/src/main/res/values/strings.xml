@@ -760,13 +760,21 @@
     <string name="banking_pin_shortcut">Add shortcut</string>
     <string name="banking_pin_unavailable">The home screen didn’t allow adding the shortcut</string>
     <string name="banking_shortcut_label">%s (Safe Open)</string>
+    <string name="banking_shortcut_short_suffix">(Safe)</string>
+    <string name="banking_shortcut_pinned">Shortcut pinned ✓</string>
+    <string name="banking_shortcut_update">Update icon</string>
+    <string name="banking_shortcut_updated">Safe Open shortcut updated</string>
+    <string name="banking_safe_open_aborted">Keyboard wasn’t switched — bank not opened to avoid the untrusted keyboard warning</string>
+    <string name="banking_loading_apps">Loading apps…</string>
+    <string name="banking_no_matching_app_hint">No app matched. To add manually, enter a package name like com.alrajhiretailapp.</string>
     <string name="banking_app_not_installed">App not installed</string>
-    <string name="banking_footer">After leaving the bank, tap the “Back to Hex+” notification, use the keyboard switch button, or the globe key to return to Hex+.</string>
+    <string name="banking_footer">After leaving the bank, tap the “Back to Hex+” notification, use the keyboard switch button in the navigation bar, or the globe key to return to Hex+.</string>
     <string name="banking_notifications_title">Allow notifications</string>
     <string name="banking_notifications_note">So the “Back to Hex+” notification can appear after using the phone keyboard in a bank.</string>
     <string name="banking_allow_action">Allow</string>
     <string name="bank_notification_channel">Back to Hex+</string>
     <string name="bank_notification_title">Back to Hex+</string>
     <string name="bank_notification_text">Tap here and choose Hex+ from the keyboard list</string>
+    <string name="bank_notification_text_for_app">Switched for %1$s — tap to choose Hex+</string>
     <string name="banking_no_target_ime">No other keyboard is enabled for banking apps</string>
 </resources>

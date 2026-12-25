@@ -52,6 +52,70 @@ class BankSwitchRulesTest {
         assertFalse(BankSwitchRules.isLikelyBank("Chrome", "com.android.chrome"))
     }
 
+    @Test fun rejectsFalsePositiveBankMatches() {
+        assertFalse(BankSwitchRules.isLikelyBank("Orbit Now", "com.madarat.orbit"))
+        assertFalse(BankSwitchRules.isLikelyBank("mySTC", "com.stc.mystc"))
+        assertFalse(BankSwitchRules.isLikelyBank("Autoplay", "com.media.autoplay"))
+        assertFalse(BankSwitchRules.isLikelyBank("Istanbul Guide", "com.istanbul.map"))
+        assertFalse(BankSwitchRules.isLikelyBank("الويدجت العربي", "com.ayman.widget"))
+        assertFalse(BankSwitchRules.isLikelyBank("موسم الرياض", "sa.riyadhseason.app"))
+    }
+
+    @Test fun detectsRegionalBanksByCatalogAndTokens() {
+        assertTrue(BankSwitchRules.isLikelyBank("alrajhi bank", "com.alrajhiretailapp"))
+        assertTrue(BankSwitchRules.isLikelyBank("urpay", "com.urpay.consumer"))
+        assertTrue(BankSwitchRules.isLikelyBank("stc bank", "sa.com.stcbank"))
+        assertTrue(BankSwitchRules.isLikelyBank("SNB Mobile", "com.alahli.mobile"))
+        assertTrue(BankSwitchRules.isLikelyBank("Alinma", "com.alinma.mobile"))
+        assertTrue(BankSwitchRules.isLikelyBank("D360 Bank", "sa.d360.app"))
+        assertTrue(BankSwitchRules.isLikelyBank("barq", "sa.barq.app"))
+        assertTrue(BankSwitchRules.isLikelyBank("Tamara", "com.tamara.app"))
+        assertTrue(BankSwitchRules.isLikelyBank("Tabby", "com.tabby.app"))
+        assertTrue(BankSwitchRules.isLikelyBank("mada Pay", "com.madapay.app"))
+    }
+
+    @Test fun bilingualSearchMatchesArabicAndEnglishQueries() {
+        assertTrue(BankSwitchRules.matchesQuery("alrajhi bank", "com.alrajhiretailapp", "الراجحي"))
+        assertTrue(BankSwitchRules.matchesQuery("alrajhi bank", "com.alrajhiretailapp", "مصرف الراجحي"))
+        assertTrue(BankSwitchRules.matchesQuery("alrajhi bank", "com.alrajhiretailapp", "راجحي"))
+        assertTrue(BankSwitchRules.matchesQuery("urpay", "com.urpay.consumer", "يورباي"))
+        assertTrue(BankSwitchRules.matchesQuery("SNB Mobile", "com.alahli.mobile", "الاهلي"))
+        assertTrue(BankSwitchRules.matchesQuery("SNB Mobile", "com.alahli.mobile", "الأهلي"))
+        assertTrue(BankSwitchRules.matchesQuery("SNB Mobile", "com.alahli.mobile", "snb"))
+        assertTrue(BankSwitchRules.matchesQuery("anb mobile", "com.anb.mobile", "العربي"))
+        assertFalse(BankSwitchRules.matchesQuery("WhatsApp", "com.whatsapp", "الراجحي"))
+    }
+
+    @Test fun validManualPackageNameRejectsArabicAndInvalidSyntax() {
+        assertEquals("com.alrajhiretailapp", BankSwitchRules.validManualPackageName("com.alrajhiretailapp", "ly.anoma.hex.plus"))
+        assertEquals("com.urpay.consumer", BankSwitchRules.validManualPackageName("  com.urpay.consumer  ", "ly.anoma.hex.plus"))
+        assertNull(BankSwitchRules.validManualPackageName("الراجحي", "ly.anoma.hex.plus"))
+        assertNull(BankSwitchRules.validManualPackageName("alrajhi", "ly.anoma.hex.plus"))
+        assertNull(BankSwitchRules.validManualPackageName("com.bad..pkg", "ly.anoma.hex.plus"))
+        assertNull(BankSwitchRules.validManualPackageName("ly.anoma.hex.plus", "ly.anoma.hex.plus"))
+        assertNull(BankSwitchRules.validManualPackageName("", "ly.anoma.hex.plus"))
+    }
+
+    @Test fun pinnedSafeOpenPackagesExtractsOnlySafeOpenIds() {
+        val pinned = listOf(
+            "safe_open_com.alrajhiretailapp",
+            "other_shortcut",
+            "safe_open_com.urpay.consumer",
+            "safe_open_",
+        )
+        assertEquals(setOf("com.alrajhiretailapp", "com.urpay.consumer"), BankSwitchRules.pinnedSafeOpenPackages(pinned))
+    }
+
+    @Test fun shortShortcutLabelRespectsMaxLength() {
+        assertEquals("urpay (آمن)", BankSwitchRules.shortShortcutLabel("urpay", "(آمن)", maxChars = 18))
+        assertEquals("alrajhi bank", BankSwitchRules.shortShortcutLabel("alrajhi bank", "(فتح آمن)", maxChars = 18))
+    }
+
+    @Test fun safeOpenOutcomeNeverOpensBankWhileHexIsStillDefault() {
+        assertEquals(SafeOpenOutcome.AbortNotSwitched, BankSwitchRules.decideSafeOpenOutcome(hexStillDefault = true))
+        assertEquals(SafeOpenOutcome.OpenBank, BankSwitchRules.decideSafeOpenOutcome(hexStillDefault = false))
+    }
+
     @Test fun autoSwitchOnlyTriggersForSelectedNonSelfPackagesWithCooldown() {
         val selected = setOf("com.alrajhiretailapp", "com.urpay.consumer")
         // Self package is never auto-switched away from.

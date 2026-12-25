@@ -49,6 +49,11 @@
         <activity android:name=".keyboard.ReturnToHexActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".keyboard.SafeOpenShortcutsReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity android:name=".TargetImePickerActivity" android:exported="false"
             android:label="@string/banking_target_title" />
         <!-- Hex words files (docs/specs/hex-words.md): opened from Files, mail or the share sheet into a review

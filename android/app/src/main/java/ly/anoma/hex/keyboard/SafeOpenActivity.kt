@@ -2,12 +2,17 @@ package ly.anoma.hex.keyboard
 
 import android.app.Activity
 import android.content.Intent
+import android.database.ContentObserver
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.Toast
 import ly.anoma.hex.R
 import ly.anoma.hex.typing.TypingPreferences
@@ -17,79 +22,216 @@ import ly.anoma.hex.typing.TypingPreferences
 class SafeOpenActivity : Activity() {
     companion object {
         const val EXTRA_APP = "app"
-        private const val WAIT_MS = 2_500L
-        private const val POLL_MS = 50L
+        private const val COLD_WAKE_TIMEOUT_MS = 1_200L
+        private const val SWITCH_CONFIRM_MS = 1_500L
+        private const val PICKER_TIMEOUT_MS = 12_000L
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var targetPackage: String = ""
-    private var startedAt = 0L
-    private var showingPicker = false
-    private var lostFocusForPicker = false
+    private enum class Phase { Idle, ColdWake, Switching, Picker, Done }
 
-    private val poll = Runnable { checkSwitched() }
+    private val handler = Handler(Looper.getMainLooper())
+    private var phase = Phase.Idle
+    private var targetPackage = ""
+    private var targetImeId = ""
+    private var wakeEdit: EditText? = null
+    private var pendingPickerOnFocus = false
+    private var lostFocusForPicker = false
+    private var observerRegistered = false
+    private var cancelWakeListener: (() -> Unit)? = null
+
+    private val imeObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (phase != Phase.Done && !BankSwitch.isHexDefault(this@SafeOpenActivity)) {
+                onSwitchedAndOpen()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+
         val pkg = BankSwitchRules.safeOpenPackage(intent?.getStringExtra(EXTRA_APP), packageName)
         if (pkg == null || packageManager.getLaunchIntentForPackage(pkg) == null) {
             if (pkg != null) Toast.makeText(this, R.string.banking_app_not_installed, Toast.LENGTH_SHORT).show()
-            finish()
+            finishQuietly()
             return
         }
         targetPackage = pkg
-        startedAt = SystemClock.uptimeMillis()
+
         if (!BankSwitch.isHexDefault(this)) {
-            openTarget()
+            openTargetAndFinish()
             return
         }
-        val prefs = TypingPreferences(this)
-        val target = BankSwitch.findTargetIme(this, packageName, prefs.bankTargetIme)
-        val switched = target != null && switchUsingLiveIme(target.id)
-        if (switched) {
-            BankSwitch.notifyBackToHex(this)
-            handler.postDelayed(poll, POLL_MS)
-        } else {
-            showPickerFallback()
-        }
-    }
 
-    private fun switchUsingLiveIme(id: String): Boolean {
-        val live = activeHexKeyboard
-        if (live != null && BankSwitch.switchToIme(live, id)) return true
-        // Fallback using this activity's own IMM token when the IME service isn't bound in this process.
-        val imm = getSystemService(InputMethodManager::class.java) ?: return false
-        val token = window?.decorView?.windowToken ?: return false
-        @Suppress("DEPRECATION")
-        return runCatching { imm.setInputMethod(token, id); true }.getOrDefault(false)
-    }
-
-    private fun checkSwitched() {
-        if (isFinishing) return
-        if (!BankSwitch.isHexDefault(this)) {
-            openTarget()
+        val target = BankSwitch.findTargetIme(this, packageName, TypingPreferences(this).bankTargetIme)
+        if (target == null) {
+            Toast.makeText(this, R.string.banking_no_target_ime, Toast.LENGTH_LONG).show()
+            finishQuietly()
             return
         }
-        if (SystemClock.uptimeMillis() - startedAt < WAIT_MS) {
-            handler.postDelayed(poll, POLL_MS)
+        targetImeId = target.id
+        registerImeObserver()
+
+        val live = BankSwitch.liveImeIfReady()
+        if (live != null) {
+            beginSilentSwitch(live)
         } else {
-            showPickerFallback()
+            beginColdWake()
         }
     }
 
-    private fun showPickerFallback() {
-        if (isFinishing) return
-        showingPicker = true
-        runCatching { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() }
-        // If the picker never takes focus, open the bank anyway after a grace period.
-        handler.postDelayed({ if (!isFinishing) openTarget() }, 8_000L)
+    private fun registerImeObserver() {
+        if (observerRegistered) return
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                false,
+                imeObserver,
+            )
+            observerRegistered = true
+        }
     }
 
-    private fun openTarget() {
-        if (isFinishing) return
+    private fun beginColdWake() {
+        phase = Phase.ColdWake
+        val edit = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            alpha = 0f
+            layoutParams = ViewGroup.LayoutParams(1, 1)
+        }
+        wakeEdit = edit
+        setContentView(edit)
+        edit.requestFocus()
+
+        cancelWakeListener = BankSwitch.awaitLiveIme { live ->
+            if (phase == Phase.ColdWake && !isFinishing) {
+                handler.removeCallbacksAndMessages(null)
+                beginSilentSwitch(live)
+            }
+        }
+        handler.postDelayed({
+            if (phase == Phase.ColdWake && !isFinishing) {
+                cancelWakeListener?.invoke()
+                cancelWakeListener = null
+                beginPickerFallback()
+            }
+        }, COLD_WAKE_TIMEOUT_MS)
+    }
+
+    private fun beginSilentSwitch(live: HexKeyboard) {
+        if (phase == Phase.Done || isFinishing) return
+        phase = Phase.Switching
+        if (!BankSwitch.switchToIme(live, targetImeId)) {
+            beginPickerFallback()
+            return
+        }
+        if (!BankSwitch.isHexDefault(this)) {
+            onSwitchedAndOpen()
+            return
+        }
+        val confirmChecks = longArrayOf(150L, 450L, SWITCH_CONFIRM_MS)
+        confirmChecks.forEach { delay ->
+            handler.postDelayed({
+                if (phase == Phase.Switching && !isFinishing && !BankSwitch.isHexDefault(this)) {
+                    onSwitchedAndOpen()
+                } else if (delay == SWITCH_CONFIRM_MS && phase == Phase.Switching && !isFinishing) {
+                    beginPickerFallback()
+                }
+            }, delay)
+        }
+    }
+
+    private fun beginPickerFallback() {
+        if (phase == Phase.Done || phase == Phase.Picker || isFinishing) return
         handler.removeCallbacksAndMessages(null)
+        phase = Phase.Picker
+        lostFocusForPicker = false
+        if (wakeEdit == null) {
+            val focus = View(this).apply { isFocusableInTouchMode = true }
+            setContentView(focus)
+            focus.requestFocus()
+        }
+        if (hasWindowFocus()) {
+            handler.postDelayed({ showPickerNow() }, 80L)
+        } else {
+            pendingPickerOnFocus = true
+        }
+        handler.postDelayed({
+            if (phase == Phase.Picker && !isFinishing) {
+                when (BankSwitchRules.decideSafeOpenOutcome(BankSwitch.isHexDefault(this))) {
+                    SafeOpenOutcome.OpenBank -> onSwitchedAndOpen()
+                    SafeOpenOutcome.AbortNotSwitched -> abortNotSwitched()
+                }
+            }
+        }, PICKER_TIMEOUT_MS)
+    }
+
+    private fun showPickerNow() {
+        if (phase != Phase.Picker || isFinishing) return
+        val shown = runCatching {
+            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+            true
+        }.getOrDefault(false)
+        if (!shown) abortNotSwitched()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (isFinishing || phase == Phase.Done) return
+        if (hasFocus && phase == Phase.ColdWake) {
+            wakeEdit?.let { edit ->
+                edit.requestFocus()
+                runCatching { getSystemService(InputMethodManager::class.java)?.restartInput(edit) }
+            }
+            return
+        }
+        if (phase != Phase.Picker) return
+        if (hasFocus && pendingPickerOnFocus) {
+            pendingPickerOnFocus = false
+            handler.postDelayed({ showPickerNow() }, 80L)
+            return
+        }
+        if (!hasFocus) {
+            lostFocusForPicker = true
+        } else if (lostFocusForPicker) {
+            if (!BankSwitch.isHexDefault(this)) {
+                onSwitchedAndOpen()
+            } else {
+                handler.postDelayed({
+                    if (phase == Phase.Picker && !isFinishing) {
+                        when (BankSwitchRules.decideSafeOpenOutcome(BankSwitch.isHexDefault(this))) {
+                            SafeOpenOutcome.OpenBank -> onSwitchedAndOpen()
+                            SafeOpenOutcome.AbortNotSwitched -> abortNotSwitched()
+                        }
+                    }
+                }, 150L)
+            }
+        }
+    }
+
+    private fun onSwitchedAndOpen() {
+        if (phase == Phase.Done || isFinishing) return
+        phase = Phase.Done
+        handler.removeCallbacksAndMessages(null)
+        BankSwitch.notifyBackToHex(this, BankSwitch.appLabel(this, targetPackage))
+        openTargetAndFinish()
+    }
+
+    private fun abortNotSwitched() {
+        if (phase == Phase.Done || isFinishing) return
+        phase = Phase.Done
+        handler.removeCallbacksAndMessages(null)
+        Toast.makeText(this, R.string.banking_safe_open_aborted, Toast.LENGTH_LONG).show()
+        finishQuietly()
+    }
+
+    private fun openTargetAndFinish() {
         val launch = packageManager.getLaunchIntentForPackage(targetPackage)
         if (launch == null) {
             Toast.makeText(this, R.string.banking_app_not_installed, Toast.LENGTH_SHORT).show()
@@ -101,18 +243,21 @@ class SafeOpenActivity : Activity() {
         overridePendingTransition(0, 0)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!showingPicker) return
-        if (!hasFocus) {
-            lostFocusForPicker = true
-        } else if (lostFocusForPicker) {
-            openTarget()
-        }
+    private fun finishQuietly() {
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     override fun onDestroy() {
+        phase = Phase.Done
         handler.removeCallbacksAndMessages(null)
+        cancelWakeListener?.invoke()
+        cancelWakeListener = null
+        if (observerRegistered) {
+            runCatching { contentResolver.unregisterContentObserver(imeObserver) }
+            observerRegistered = false
+        }
         super.onDestroy()
     }
 }

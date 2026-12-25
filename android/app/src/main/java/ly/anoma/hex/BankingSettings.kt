@@ -1,11 +1,7 @@
 package ly.anoma.hex
 
-import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -33,11 +29,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ly.anoma.hex.keyboard.BankSwitch
 import ly.anoma.hex.keyboard.BankSwitchRules
 import ly.anoma.hex.keyboard.LaunchableApp
@@ -50,10 +50,12 @@ import ly.anoma.hex.typing.TypingPreferences
 internal fun BankingSettingsPage(
     typing: TypingPreferences,
     revision: Int,
-    askNotificationPermission: () -> Unit,
+    notificationRevision: Int = 0,
+    askNotificationPermission: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<LaunchableApp>>(emptyList()) }
     var imes by remember { mutableStateOf<List<TargetIme>>(emptyList()) }
     var query by remember { mutableStateOf("") }
@@ -61,27 +63,43 @@ internal fun BankingSettingsPage(
     var showLimit by remember { mutableIntStateOf(80) }
     var canPin by remember { mutableStateOf(false) }
     var notificationsAllowed by remember { mutableStateOf(false) }
+    var pinnedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var loadingApps by remember { mutableStateOf(true) }
+    var refreshTick by remember { mutableIntStateOf(0) }
     val selected = remember(revision) { typing.bankSwitchApps }
     val targetIme = remember(revision) { typing.bankTargetIme }
 
     DisposableEffect(lifecycleOwner) {
-        val refresh = {
-            apps = BankSwitch.launchableApps(context)
-            imes = BankSwitch.availableTargetImes(context, context.packageName)
-            canPin = BankSwitch.canPinShortcuts(context)
-            notificationsAllowed = BankSwitch.notificationsEnabled(context)
-        }
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshTick++ }
         lifecycleOwner.lifecycle.addObserver(observer)
-        refresh()
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(refreshTick, notificationRevision) {
+        val loaded = withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            runCatching { BankSwitch.restorePinnedShortcuts(appContext) }
+            LoadedBankingData(
+                apps = BankSwitch.launchableApps(appContext),
+                imes = BankSwitch.availableTargetImes(appContext, appContext.packageName),
+                canPin = BankSwitch.canPinShortcuts(appContext),
+                notificationsAllowed = BankSwitch.notificationsEnabled(appContext),
+                pinnedPackages = BankSwitch.pinnedSafeOpenPackages(appContext),
+            )
+        }
+        apps = loaded.apps
+        imes = loaded.imes
+        canPin = loaded.canPin
+        notificationsAllowed = loaded.notificationsAllowed
+        pinnedPackages = loaded.pinnedPackages
+        loadingApps = false
     }
 
     val currentIme = imes.firstOrNull { it.id == targetIme } ?: imes.firstOrNull()
     val q = query.trim()
     val filteredByQuery = remember(apps, q) {
         if (q.isEmpty()) emptyList()
-        else apps.filter { it.label.lowercase().contains(q.lowercase()) || it.packageName.lowercase().contains(q.lowercase()) }
+        else apps.filter { BankSwitchRules.matchesQuery(it.label, it.packageName, q) }
     }
     val shownApps = remember(apps, selected, showAll, q) {
         when {
@@ -95,6 +113,12 @@ internal fun BankingSettingsPage(
         }
     }
 
+    val refreshPinned: () -> Unit = {
+        scope.launch {
+            pinnedPackages = withContext(Dispatchers.IO) { BankSwitch.pinnedSafeOpenPackages(context.applicationContext) }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Label(stringResource(R.string.banking_intro), muted = true, size = 14, lines = Int.MAX_VALUE,
             mod = Modifier.padding(horizontal = 4.dp))
@@ -105,20 +129,7 @@ internal fun BankingSettingsPage(
                     title = stringResource(R.string.banking_notifications_title),
                     note = stringResource(R.string.banking_notifications_note),
                     value = stringResource(R.string.banking_allow_action),
-                    action = {
-                        val needsRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                        if (needsRuntime) askNotificationPermission()
-                        else {
-                            val nm = context.getSystemService(NotificationManager::class.java)
-                            if (nm != null && !nm.areNotificationsEnabled()) {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                                }
-                            }
-                        }
-                    },
+                    action = { askNotificationPermission(true) },
                     titleLines = 2,
                     noteLines = 4,
                 )
@@ -160,20 +171,32 @@ internal fun BankingSettingsPage(
                     }
                 },
             )
-            if (q.isNotEmpty() && filteredByQuery.isEmpty()) {
+            if (loadingApps && apps.isEmpty()) {
                 Rule()
                 Entry(
-                    title = stringResource(R.string.banking_no_matching_app),
-                    note = stringResource(R.string.banking_no_matching_app_detail),
-                    action = {
-                        val pkg = q.filter { !it.isWhitespace() && it != '/' }
-                        if (pkg.isNotEmpty() && pkg != context.packageName && pkg.any { it.isLetter() || it == '.' }) {
-                            typing.bankSwitchApps = selected + pkg
-                            query = ""
-                        }
-                    },
-                    noteLines = 2,
+                    title = stringResource(R.string.banking_loading_apps),
+                    action = null,
                 )
+            } else if (q.isNotEmpty() && filteredByQuery.isEmpty()) {
+                Rule()
+                val manualPkg = BankSwitchRules.validManualPackageName(q, context.packageName)
+                if (manualPkg != null) {
+                    Entry(
+                        title = stringResource(R.string.banking_no_matching_app),
+                        note = stringResource(R.string.banking_no_matching_app_detail),
+                        action = {
+                            typing.bankSwitchApps = selected + manualPkg
+                            query = ""
+                        },
+                        noteLines = 2,
+                    )
+                } else {
+                    Entry(
+                        title = stringResource(R.string.banking_no_matching_app_hint),
+                        action = null,
+                        titleLines = 3,
+                    )
+                }
             }
         }
 
@@ -187,12 +210,22 @@ internal fun BankingSettingsPage(
                         app = app,
                         checked = chosen,
                         canPin = canPin,
+                        pinned = app.packageName in pinnedPackages,
                         onToggle = {
-                            typing.bankSwitchApps = if (chosen) selected - app.packageName else selected + app.packageName
+                            val adding = !chosen
+                            typing.bankSwitchApps = if (adding) selected + app.packageName else selected - app.packageName
+                            if (adding && selected.isEmpty() && !notificationsAllowed) {
+                                askNotificationPermission(false)
+                            }
                         },
                         onPin = {
-                            if (!BankSwitch.pinSafeOpenShortcut(context, app.packageName, app.label)) {
+                            if (!BankSwitch.pinOrUpdateSafeOpenShortcut(context, app.packageName, app.label)) {
                                 Toast.makeText(context, R.string.banking_pin_unavailable, Toast.LENGTH_SHORT).show()
+                            } else {
+                                refreshPinned()
+                                if (app.packageName in pinnedPackages) {
+                                    Toast.makeText(context, R.string.banking_shortcut_updated, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                     )
@@ -230,10 +263,13 @@ internal fun BankingSettingsPage(
                         app = LaunchableApp(pkg, BankSwitch.appLabel(context, pkg)),
                         checked = true,
                         canPin = canPin,
+                        pinned = pkg in pinnedPackages,
                         onToggle = { typing.bankSwitchApps = selected - pkg },
                         onPin = {
-                            if (!BankSwitch.pinSafeOpenShortcut(context, pkg, BankSwitch.appLabel(context, pkg))) {
+                            if (!BankSwitch.pinOrUpdateSafeOpenShortcut(context, pkg, BankSwitch.appLabel(context, pkg))) {
                                 Toast.makeText(context, R.string.banking_pin_unavailable, Toast.LENGTH_SHORT).show()
+                            } else {
+                                refreshPinned()
                             }
                         },
                     )
@@ -246,11 +282,20 @@ internal fun BankingSettingsPage(
     }
 }
 
+private data class LoadedBankingData(
+    val apps: List<LaunchableApp>,
+    val imes: List<TargetIme>,
+    val canPin: Boolean,
+    val notificationsAllowed: Boolean,
+    val pinnedPackages: Set<String>,
+)
+
 @Composable
 private fun BankAppRow(
     app: LaunchableApp,
     checked: Boolean,
     canPin: Boolean,
+    pinned: Boolean,
     onToggle: () -> Unit,
     onPin: () -> Unit,
 ) {
@@ -263,7 +308,7 @@ private fun BankAppRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Label(app.label, weight = FontWeight.Medium, lines = 2)
-                Label(app.packageName, muted = true, size = 12, lines = 1)
+                Label(app.packageName, muted = true, size = 12, lines = 1, direction = TextDirection.Ltr)
             }
             Checkbox(checked = checked, onCheckedChange = { onToggle() })
         }
@@ -273,9 +318,15 @@ private fun BankAppRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    Label(stringResource(R.string.banking_safe_open_note), muted = true, size = 13, lines = 2)
+                    Label(
+                        stringResource(if (pinned) R.string.banking_shortcut_pinned else R.string.banking_safe_open_note),
+                        muted = true, size = 13, lines = 2,
+                    )
                 }
-                Action(stringResource(R.string.banking_pin_shortcut), onPin)
+                Action(
+                    stringResource(if (pinned) R.string.banking_shortcut_update else R.string.banking_pin_shortcut),
+                    onPin,
+                )
             }
         }
     }
@@ -345,9 +396,11 @@ class TargetImePickerActivity : ComponentActivity() {
                                     } else {
                                         imes.forEachIndexed { i, ime ->
                                             if (i != 0) Rule()
+                                            val system = ime.system
                                             Entry(
                                                 title = ime.label,
-                                                note = if (ime.system) stringResource(R.string.banking_ime_system) else ime.packageName,
+                                                note = if (system) stringResource(R.string.banking_ime_system) else ime.packageName,
+                                                noteDirection = if (system) null else TextDirection.Ltr,
                                                 value = if (ime.id == current?.id) "✓" else "",
                                                 action = {
                                                     typing.bankTargetIme = ime.id

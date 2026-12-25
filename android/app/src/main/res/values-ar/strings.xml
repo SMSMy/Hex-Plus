@@ -784,13 +784,21 @@
     <string name="banking_pin_shortcut">إضافة اختصار</string>
     <string name="banking_pin_unavailable">لم تسمح الشاشة الرئيسية بإضافة الاختصار</string>
     <string name="banking_shortcut_label">%s (فتح آمن)</string>
+    <string name="banking_shortcut_short_suffix">(آمن)</string>
+    <string name="banking_shortcut_pinned">الاختصار مثبّت ✓</string>
+    <string name="banking_shortcut_update">تحديث الأيقونة</string>
+    <string name="banking_shortcut_updated">تم تحديث اختصار الفتح الآمن</string>
+    <string name="banking_safe_open_aborted">لم يتم تغيير لوحة المفاتيح — لم يُفتح البنك لتجنّب رسالة لوحة المفاتيح غير الموثوقة</string>
+    <string name="banking_loading_apps">جارٍ تحميل التطبيقات…</string>
+    <string name="banking_no_matching_app_hint">لم يطابق أي تطبيق. للإضافة اليدوية أدخل اسم الحزمة مثل com.alrajhiretailapp.</string>
     <string name="banking_app_not_installed">التطبيق غير مثبّت</string>
-    <string name="banking_footer">بعد الخروج من البنك، اضغط إشعار «الرجوع إلى Hex+» أو استخدم زر تبديل لوحة المفاتيح أو زر الكرة للعودة إلى Hex+.</string>
+    <string name="banking_footer">بعد الخروج من البنك، اضغط إشعار «الرجوع إلى Hex+» أو استخدم زر تبديل لوحة المفاتيح في شريط التنقل أو زر الكرة للعودة إلى Hex+.</string>
     <string name="banking_notifications_title">السماح بالإشعارات</string>
     <string name="banking_notifications_note">ليظهر إشعار «الرجوع إلى Hex+» بعد استخدام كيبورد الهاتف في البنك.</string>
     <string name="banking_allow_action">السماح</string>
     <string name="bank_notification_channel">الرجوع إلى Hex+</string>
     <string name="bank_notification_title">الرجوع إلى Hex+</string>
     <string name="bank_notification_text">اضغط هنا واختر Hex+ من قائمة الكيبوردات</string>
+    <string name="bank_notification_text_for_app">تم التبديل مؤقتًا لأجل %1$s — اضغط لاختيار Hex+</string>
     <string name="banking_no_target_ime">لا توجد لوحة مفاتيح أخرى مفعّلة لتطبيقات البنوك</string>
 </resources>

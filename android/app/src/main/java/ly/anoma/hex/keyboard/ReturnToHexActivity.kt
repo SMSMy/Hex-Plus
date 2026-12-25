@@ -2,7 +2,10 @@ package ly.anoma.hex.keyboard
 
 import android.app.Activity
 import android.content.Intent
+import android.database.ContentObserver
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
@@ -11,13 +14,23 @@ import android.view.inputmethod.InputMethodManager
 /** Opened from the "Back to Hex+" notification: brings up Android's keyboard picker so returning to Hex+ is one tap.
  * Falls back to Android's keyboard settings when the picker cannot be shown. */
 class ReturnToHexActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
     private var pickerRequested = false
     private var leftForPicker = false
+    private var observerRegistered = false
+
+    private val imeObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (BankSwitch.isHexDefault(this@ReturnToHexActivity)) {
+                BankSwitch.cancelReturnNotification(this@ReturnToHexActivity)
+                finishQuietly()
+            }
+        }
+    }
 
     private val openPicker = Runnable {
         if (isFinishing || pickerRequested || !hasWindowFocus()) return@Runnable
         pickerRequested = true
-        BankSwitch.cancelReturnNotification(this)
         val imm = getSystemService(InputMethodManager::class.java)
         val shown = runCatching {
             imm?.showInputMethodPicker()
@@ -33,15 +46,27 @@ class ReturnToHexActivity : Activity() {
     private val fallbackToSettings = Runnable {
         if (isFinishing || leftForPicker) return@Runnable
         runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-        finish()
+        finishQuietly()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+        if (BankSwitch.isHexDefault(this)) {
+            BankSwitch.cancelReturnNotification(this)
+            finishQuietly()
+            return
+        }
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-        BankSwitch.cancelReturnNotification(this)
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                false,
+                imeObserver,
+            )
+            observerRegistered = true
+        }
         val focus = View(this).apply { isFocusableInTouchMode = true }
         setContentView(focus)
         focus.requestFocus()
@@ -59,15 +84,31 @@ class ReturnToHexActivity : Activity() {
             return
         }
         if (leftForPicker) {
-            finish()
+            handler.postDelayed({
+                if (!isFinishing) {
+                    if (BankSwitch.isHexDefault(this)) BankSwitch.cancelReturnNotification(this)
+                    finishQuietly()
+                }
+            }, 150L)
             return
         }
         if (!pickerRequested) decor?.postDelayed(openPicker, 180L)
     }
 
+    private fun finishQuietly() {
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         window?.decorView?.removeCallbacks(openPicker)
         window?.decorView?.removeCallbacks(fallbackToSettings)
+        if (observerRegistered) {
+            runCatching { contentResolver.unregisterContentObserver(imeObserver) }
+            observerRegistered = false
+        }
         super.onDestroy()
     }
 }

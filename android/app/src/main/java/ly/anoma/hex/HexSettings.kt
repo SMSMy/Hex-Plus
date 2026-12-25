@@ -178,7 +178,8 @@ private fun licenceFiles(context: Context) =
 internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: TypingPreferences,
                          model: ModelStore.State, download: () -> Unit, phase: SpeechPhase, transcript: String,
                          notice: String?, dictate: () -> Unit, cancel: () -> Unit, clear: () -> Unit, setupPage: (Int) -> Unit,
-                         systemSettings: () -> Unit, askNotificationPermission: () -> Unit = {}, startPage: String? = null) {
+                         systemSettings: () -> Unit, askNotificationPermission: (Boolean) -> Unit = {},
+                         notificationRevision: Int = 0, startPage: String? = null) {
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
@@ -664,6 +665,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Page.Banks -> BankingSettingsPage(
                         typing = typing,
                         revision = revision,
+                        notificationRevision = notificationRevision,
                         askNotificationPermission = askNotificationPermission,
                     )
                     Page.AiProviders -> AiProvidersPage(ai, revision) { open(Page.Ai) }
@@ -857,10 +859,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
 }
 
 @Composable internal fun Label(text: String, size: Int = 16, weight: FontWeight = FontWeight.Normal,
-                              muted: Boolean = false, inverted: Boolean = false, lines: Int = 1, mod: Modifier = Modifier) {
+                              muted: Boolean = false, inverted: Boolean = false, lines: Int = 1, mod: Modifier = Modifier,
+                              direction: TextDirection? = null) {
     BasicText(text, mod, style = TextStyle(fontFamily = inter, fontWeight = weight, fontSize = size.sp,
-        lineHeight = (size + 5).sp, color = colorResource(if (inverted) R.color.page else if (muted) R.color.quiet else R.color.ink)),
-        maxLines = lines, overflow = TextOverflow.Ellipsis)
+        lineHeight = (size + 5).sp, color = colorResource(if (inverted) R.color.page else if (muted) R.color.quiet else R.color.ink),
+        textDirection = direction ?: TextDirection.Unspecified), maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 /** Plain text as paragraphs: hard-wrapped lines joined so they wrap to the screen, and a short first line
  * with no closing punctuation (the policy's section names) set as a heading. */
@@ -892,22 +895,22 @@ private fun reflow(lines: List<String>) = buildString {
 @Composable internal fun Rule() {
     Spacer(Modifier.fillMaxWidth().padding(start = 16.dp).height(1.dp).background(colorResource(R.color.rule)))
 }
-@Composable private fun RowScope.RowTitle(title: String, note: String?, noteLines: Int = 2, titleLines: Int = 1) {
+@Composable private fun RowScope.RowTitle(title: String, note: String?, noteLines: Int = 2, titleLines: Int = 1, noteDirection: TextDirection? = null) {
     Column(Modifier.weight(1f)) {
         Label(title, weight = FontWeight.Medium, lines = titleLines)
-        if (note != null) Label(note, size = 13, muted = true, lines = noteLines)
+        if (note != null) Label(note, size = 13, muted = true, lines = noteLines, direction = noteDirection)
     }
 }
 @Composable private fun navArrow(): String =
     if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›"
 
 @Composable internal fun Entry(title: String, note: String? = null, value: String = "›", action: (() -> Unit)? = null,
-                               titleLines: Int = 1, noteLines: Int = 2) {
+                               titleLines: Int = 1, noteLines: Int = 2, noteDirection: TextDirection? = null) {
     val click = if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier
     val displayValue = if (value == "›") navArrow() else value
     Row(Modifier.fillMaxWidth().then(click).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        RowTitle(title, note, noteLines, titleLines)
+        RowTitle(title, note, noteLines, titleLines, noteDirection)
         if (displayValue.isNotEmpty() && (action != null || value != "›")) Label(displayValue, muted = true, size = if (value == "›") 22 else 15)
     }
 }

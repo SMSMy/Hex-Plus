@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ly.anoma.hex.keyboard.BankSwitch
 import ly.anoma.hex.keyboard.speechNote
 import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.TypingPreferences
@@ -90,12 +92,13 @@ class MainActivity : ComponentActivity() {
     private var enabling: Boolean
         get() = prefs.getBoolean("enabling", false)
         set(value) { prefs.edit().putBoolean("enabling", value).apply() }
+    private var notificationRevision by mutableIntStateOf(0)
     private lateinit var capture: MicCapture
     private val changed = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = refresh()
     }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { notificationRevision++ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +126,7 @@ class MainActivity : ComponentActivity() {
         for (name in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS))
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
         refresh()
+        Thread { BankSwitch.restorePinnedShortcuts(applicationContext) }.start()
         ModelStore.small.refresh(this)
         ModelStore.english.refresh(this)
         setContent {
@@ -133,7 +137,8 @@ class MainActivity : ComponentActivity() {
                 if (page == 3) HexSettings(setup, speech, typing, model, ::modelRowAction,
                     phase, transcript, notice, ::dictate, { capture.cancel(sound = true) }, { transcript = "" }, { go(it) },
                     { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
-                    askNotificationPermission = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    askNotificationPermission = ::requestNotificationPermission,
+                    notificationRevision = notificationRevision,
                     startPage = startPage)
                 else SetupScreen(page, setup, ::go, ::askForMic,
                     enable = { enabling = true; startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
@@ -172,6 +177,23 @@ class MainActivity : ComponentActivity() {
         if (granted && prefs.getBoolean("asked", false)) prefs.edit().remove("asked").apply()
         setup = Setup(granted, id != null, id != null && id == selected,
             prefs.getBoolean("asked", false) && !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
+        if (id != null && id == selected) BankSwitch.cancelReturnNotification(this)
+    }
+
+    private fun requestNotificationPermission(openSettingsIfDenied: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            val asked = prefs.getBoolean("asked_notifications", false)
+            if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                if (openSettingsIfDenied) BankSwitch.openNotificationSettings(this)
+            } else {
+                prefs.edit().putBoolean("asked_notifications", true).apply()
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else if (openSettingsIfDenied) {
+            BankSwitch.openNotificationSettings(this)
+        }
     }
 
     private fun askForMic() {
