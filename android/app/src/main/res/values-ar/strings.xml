@@ -172,6 +172,7 @@
     <string name="settings_privacy_speech_requests">ميزة «الاستجابة لطلبات الكلام من التطبيقات» في المختبرات تُملي على هذا الهاتف عندما يطلب تطبيق أو لوحة مفاتيح أخرى إدخالًا صوتيًا، وتسلّم النص لذلك التطبيق ليتعامل معه وفق سياسته الخاصة. لا يحتفظ Hex بأي تسجيل أو نسخة.</string>
     <string name="settings_privacy_feedback">تغادر الملاحظات الهاتف فقط عند النقر على «إرسال» في «إرسال ملاحظات»: عندئذ تُرسل رسالتك، والصور التي تُبقيها، وبريدك الإلكتروني إذا أضفته، وتفاصيل عن Hex وهذا الهاتف إلى صندوق ملاحظات Anomaly (Bellhop). لا تُضمَّن إملاءاتك وتسجيلاتك ومفرداتك وتصحيحاتك أبدًا.</string>
     <string name="settings_privacy_updates">للبحث عن التحديثات، يتحقق Hex+ من بيانات إصداره على GitHub عند فتح التطبيق وبحد أقصى مرة واحدة يوميًا من لوحة المفاتيح. لا يُرسل هذا الفحص أي بيانات شخصية أو إعدادات (يرى GitHub عنوان الاتصال كما في أي موقع ويب). تُنزَّل التحديثات مباشرةً داخل Hex+ عبر HTTPS، وتُتحقق عبر SHA-256، ثم تُثبَّت من مثبّت حزم Android الرسمي بعد التحقق من توقيع التطبيق. يمكن إيقاف الفحص التلقائي من «التحقق من التحديثات تلقائيًا».</string>
+    <string name="settings_privacy_banking">ميزة «تطبيقات البنوك» في الإعدادات › لوحة المفاتيح تبدّل مؤقتًا إلى كيبورد الهاتف عند فتح تطبيق بنكي مختار حتى يقبل البنك الإدخال. لا يحفظ Hex+ سوى أسماء الحزم التي تختارها ومعرّف الكيبورد الهدف على هذا الهاتف، ولا يرسلها ولا يقرأ ما تكتبه في البنك.</string>
     <string name="settings_privacy_policy">سياسة الخصوصية</string>
     <string name="settings_licences">تراخيص المصادر المفتوحة</string>
     <string name="settings_ai">الذكاء الاصطناعي</string>
@@ -755,4 +756,41 @@
     <string name="updates_current">محدَّث</string>
     <string name="updates_check_failed">تعذّر التحقق</string>
     <string name="updates_ready">يتوفّر تحديث</string>
+
+    <!-- Settings › Keyboard › Banking apps -->
+    <string name="settings_banking">تطبيقات البنوك</string>
+    <plurals name="banking_enabled_count">
+        <item quantity="zero">%d تطبيق مفعّل</item>
+        <item quantity="one">%d تطبيق مفعّل</item>
+        <item quantity="two">%d تطبيقان مفعّلان</item>
+        <item quantity="few">%d تطبيقات مفعّلة</item>
+        <item quantity="many">%d تطبيقًا مفعّلًا</item>
+        <item quantity="other">%d تطبيق مفعّل</item>
+    </plurals>
+    <string name="banking_intro">بعض البنوك (مثل الراجحي) ترفض أي كيبورد غير كيبورد الهاتف. اختر هذه التطبيقات فيتحوّل الهاتف لكيبورده عند فتحها. لا ينتحل Hex+ هوية كيبورد النظام أو Microsoft SwiftKey، ولا يحاول تجاوز فحص بنكي.</string>
+    <string name="banking_target_title">كيبورد الهاتف المستخدم</string>
+    <string name="banking_target_explainer">اختر الكيبورد الذي يتحوّل إليه الهاتف عند فتح تطبيق بنكي مختار. يُفضَّل Samsung Keyboard أو Gboard إذا كان مفعّلًا.</string>
+    <string name="banking_change_action">تغيير</string>
+    <string name="banking_enable_ime_action">تفعيل</string>
+    <string name="banking_no_other_ime">لا توجد لوحة مفاتيح أخرى مفعّلة. فعّل كيبورد سامسونج أو Google من قائمة لوحات المفاتيح في Android أولًا.</string>
+    <string name="banking_ime_system">كيبورد النظام</string>
+    <string name="banking_search_hint">ابحث عن التطبيقات…</string>
+    <string name="banking_no_matching_app">إضافة حزمة بالاسم</string>
+    <string name="banking_no_matching_app_detail">لم ينطبق أي تطبيق. انقر لإضافة اسم الحزمة المكتوب إلى القائمة.</string>
+    <string name="banking_show_all_apps">إظهار جميع التطبيقات</string>
+    <string name="banking_show_more_apps">إظهار %d تطبيقًا إضافيًا</string>
+    <string name="banking_show_suggested_only">إظهار تطبيقات البنوك المقترحة فقط</string>
+    <string name="banking_safe_open_note">إذا رفض البنك Hex+ قبل أن يتحوّل تلقائيًا، افتحه من أيقونة «فتح آمن» على الشاشة الرئيسية ليتحوّل الكيبورد أولًا.</string>
+    <string name="banking_pin_shortcut">إضافة اختصار</string>
+    <string name="banking_pin_unavailable">لم تسمح الشاشة الرئيسية بإضافة الاختصار</string>
+    <string name="banking_shortcut_label">%s (فتح آمن)</string>
+    <string name="banking_app_not_installed">التطبيق غير مثبّت</string>
+    <string name="banking_footer">بعد الخروج من البنك، اضغط إشعار «الرجوع إلى Hex+» أو استخدم زر تبديل لوحة المفاتيح أو زر الكرة للعودة إلى Hex+.</string>
+    <string name="banking_notifications_title">السماح بالإشعارات</string>
+    <string name="banking_notifications_note">ليظهر إشعار «الرجوع إلى Hex+» بعد استخدام كيبورد الهاتف في البنك.</string>
+    <string name="banking_allow_action">السماح</string>
+    <string name="bank_notification_channel">الرجوع إلى Hex+</string>
+    <string name="bank_notification_title">الرجوع إلى Hex+</string>
+    <string name="bank_notification_text">اضغط هنا واختر Hex+ من قائمة الكيبوردات</string>
+    <string name="banking_no_target_ime">لا توجد لوحة مفاتيح أخرى مفعّلة لتطبيقات البنوك</string>
 </resources>

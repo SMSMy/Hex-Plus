@@ -405,6 +405,14 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var testKeyboardOnHome: Boolean
         get() = prefs.getBoolean(TEST_KEYBOARD_ON_HOME, false)
         set(value) { prefs.edit().putBoolean(TEST_KEYBOARD_ON_HOME, value).apply() }
+    /** Banking apps that switch the phone to its own keyboard when they open (OneSpan/Knox refuse third-party IMEs). */
+    var bankSwitchApps: Set<String>
+        get() = prefs.getStringSet(BANK_SWITCH_APPS, emptySet())?.toSet().orEmpty()
+        set(value) { prefs.edit().putStringSet(BANK_SWITCH_APPS, value).apply() }
+    /** Chosen non-Hex input method id to switch to for banking apps; empty picks the first system/enabled target. */
+    var bankTargetIme: String
+        get() = prefs.getString(BANK_TARGET_IME, "").orEmpty()
+        set(value) { prefs.edit().putString(BANK_TARGET_IME, value).apply() }
 
     // Remember only explicit rejection of this exact pair in this language; never save typed text.
     private fun pair(language: String, original: String, replacement: String): String {
@@ -495,5 +503,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val HARDWARE_SHORTCUT = "hardwareShortcut"
         const val HARDWARE_SHORTCUT_HOLD = "hardwareShortcutHold"
         const val TEST_KEYBOARD_ON_HOME = "testKeyboardOnHome"
+        const val BANK_SWITCH_APPS = "bankSwitchApps"
+        const val BANK_TARGET_IME = "bankTargetIme"
     }
 }

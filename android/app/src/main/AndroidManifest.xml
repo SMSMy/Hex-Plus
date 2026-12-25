@@ -10,6 +10,9 @@
     <!-- Optional in-app GitHub Releases updater: Android validates the downloaded APK's signature and always prompts
          the user before installing; never silent. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Optional banking-app keyboard switch: lets the "Back to Hex+" notification appear after switching to the
+         phone keyboard; never used for anything else. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Hex registers no non-exported dynamic receivers through ContextCompat (below Android 13 they need this
          permission); register them directly instead. -->
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
@@ -19,6 +22,13 @@
          input method may read; declared so package visibility never hides the provider. -->
     <queries>
         <provider android:authorities="user_dictionary" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
     </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/HexApp" android:allowBackup="false"
@@ -31,6 +41,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Banking-app keyboard switch: transparent trampoline for pinned "Safe Open" shortcuts and the keyboard picker
+             opened from the "Back to Hex+" notification. -->
+        <activity android:name=".keyboard.SafeOpenActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".keyboard.ReturnToHexActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".TargetImePickerActivity" android:exported="false"
+            android:label="@string/banking_target_title" />
         <!-- Hex words files (docs/specs/hex-words.md): opened from Files, mail or the share sheet into a review
              sheet that changes nothing until Add. Content addresses only, no BROWSABLE category. -->
         <activity android:name=".words.WordsActivity" android:exported="true" android:label="@string/words_open_label">

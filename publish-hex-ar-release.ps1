@@ -154,6 +154,7 @@ $releaseNotes = if ($Notes) { $Notes } else {
 - Distinct emerald & gold Hex+ launcher icon.
 - Arabic predictive text, clipboard manager (text + images + permanent/temporary retention), 9 AI providers, and AI Settings Assistant.
 - Swarm audit fixes: privacy/AI polish gating, Arabic predictor displays & dialect spelling, dictation context selection, installer-only updates, RTL header, and hardened release checks.
+- Banking apps safe keyboard switch: choose banking apps (e.g. Al Rajhi) to switch automatically to the phone's keyboard on open, pin "Safe Open" home-screen shortcuts, and get a "Back to Hex+" notification to return.
 
 **SHA-256:** ``$sha256``
 "@

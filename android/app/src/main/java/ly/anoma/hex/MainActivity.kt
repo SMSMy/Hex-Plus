@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         const val PAGE_KEYBOARD = "keyboard"
         /** The keyboard's "Speed test done" line opens Labs › Diagnostics. */
         const val PAGE_DIAGNOSTICS = "diagnostics"
+        const val PAGE_BANKS = "banks"
     }
     private val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
     private val imm by lazy { getSystemService(InputMethodManager::class.java) }
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
         override fun onChange(selfChange: Boolean) = refresh()
     }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 if (page == 3) HexSettings(setup, speech, typing, model, ::modelRowAction,
                     phase, transcript, notice, ::dictate, { capture.cancel(sound = true) }, { transcript = "" }, { go(it) },
                     { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
+                    askNotificationPermission = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     startPage = startPage)
                 else SetupScreen(page, setup, ::go, ::askForMic,
                     enable = { enabling = true; startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },

@@ -58,6 +58,7 @@ import ly.anoma.hex.feedback.FeedbackForm
 import ly.anoma.hex.keyboard.ArabicLayoutStyle
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.ClipboardHistory
+import ly.anoma.hex.keyboard.BankSwitch
 import ly.anoma.hex.keyboard.hexClip
 import ly.anoma.hex.keyboard.VoiceOnly
 import ly.anoma.hex.keyboard.HoldDelay
@@ -90,7 +91,8 @@ private enum class Page(val title: Int) {
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound),
     HardwareShortcuts(R.string.hardware_shortcut), Ai(R.string.settings_ai), AiProviders(R.string.ai_provider),
     AiModels(R.string.ai_model), AiTools(R.string.ai_tools_title), SettingsAgent(R.string.ai_settings_agent_title),
-    Clipboard(R.string.settings_clipboard);
+    Clipboard(R.string.settings_clipboard),
+    Banks(R.string.settings_banking);
     val parent get() = when (this) {
         Diagnostics, LabsDictation, LabsAppearance, LabsClipboard, LabsTyping, LabsHardware -> Labs
         Sounds -> LabsDictation
@@ -100,7 +102,7 @@ private enum class Page(val title: Int) {
         AiProviders, AiModels, AiTools -> Ai
         Ai -> Home
         Language, Styles, Replacements, WordsFile -> Dictation
-        Layout, Height, SpaceSlide, ArabicStyle, Clipboard -> Keyboard
+        Layout, Height, SpaceSlide, ArabicStyle, Clipboard, Banks -> Keyboard
         Policy, Licences -> Privacy
         Licence -> Licences
         else -> Home
@@ -176,10 +178,11 @@ private fun licenceFiles(context: Context) =
 internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: TypingPreferences,
                          model: ModelStore.State, download: () -> Unit, phase: SpeechPhase, transcript: String,
                          notice: String?, dictate: () -> Unit, cancel: () -> Unit, clear: () -> Unit, setupPage: (Int) -> Unit,
-                         systemSettings: () -> Unit, startPage: String? = null) {
+                         systemSettings: () -> Unit, askNotificationPermission: () -> Unit = {}, startPage: String? = null) {
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
+            MainActivity.PAGE_BANKS -> Page.Banks
             MainActivity.PAGE_DIAGNOSTICS -> if (BuildConfig.DIAGNOSTICS) Page.Diagnostics else Page.Home
             else -> Page.Home
         })
@@ -248,6 +251,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val keyboardTools = remember(revision) { typing.keyboardTools }
     val toolsBetweenWords = remember(revision) { typing.toolsBetweenWords }
     val clipboardHistory = remember(revision) { typing.clipboardHistory }
+    val bankSwitchApps = remember(revision) { typing.bankSwitchApps }
+    val bankTargetIme = remember(revision) { typing.bankTargetIme }
     val offerCopied = remember(revision) { typing.offerCopied }
     val otpFromClipboard = remember(revision) { typing.otpFromClipboard }
     val clipboardKeys = remember(revision) { typing.clipboardKeys }
@@ -530,7 +535,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Keyboard -> {
                         Card {
-                            Entry(stringResource(R.string.settings_clipboard),
+                            Entry(stringResource(R.string.settings_banking),
+                                note = if (bankSwitchApps.isEmpty()) stringResource(R.string.ai_status_off)
+                                else pluralStringResource(R.plurals.banking_enabled_count, bankSwitchApps.size, bankSwitchApps.size),
+                                value = "›", action = { open(Page.Banks) })
+                            Rule(); Entry(stringResource(R.string.settings_clipboard),
                                 note = if (!clipboardHistory) stringResource(R.string.ai_status_off)
                                 else stringResource(
                                     when (clipboardRetention) {
@@ -628,6 +637,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         stringResource(R.string.settings_privacy_updates).takeIf { it.isNotEmpty() }?.let {
                             Label(it, muted = true, size = 14, lines = Int.MAX_VALUE)
                         }
+                        Label(stringResource(R.string.settings_privacy_banking), muted = true, size = 14, lines = Int.MAX_VALUE)
                         Card {
                             Entry(stringResource(R.string.settings_privacy_policy), action = { open(Page.Policy) })
                             Rule(); Entry(stringResource(R.string.settings_licences), action = { open(Page.Licences) })
@@ -651,6 +661,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         openAiSettings = { open(Page.Ai) },
                     )
                     Page.Clipboard -> ClipboardSettingsPage(typing, revision)
+                    Page.Banks -> BankingSettingsPage(
+                        typing = typing,
+                        revision = revision,
+                        askNotificationPermission = askNotificationPermission,
+                    )
                     Page.AiProviders -> AiProvidersPage(ai, revision) { open(Page.Ai) }
                     Page.AiModels -> AiModelsPage(ai, revision) { open(Page.Ai) }
                     Page.AiTools -> AiToolsPage(ai, revision)

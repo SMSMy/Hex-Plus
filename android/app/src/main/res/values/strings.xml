@@ -175,6 +175,7 @@
     <string name="settings_privacy_speech_requests">Answer apps’ speech requests, in Labs, dictates on this phone when an app or another keyboard asks for voice input and gives the text to that app, which handles it under its own policy. Hex keeps no recording or copy.</string>
     <string name="settings_privacy_feedback">Feedback leaves the phone only when you tap Send in Send feedback: then your message, the pictures you keep, your email if you add one and details about Hex and this phone go to Anomaly’s feedback inbox (Bellhop). Your dictations, recordings, vocabulary and corrections are never included.</string>
     <string name="settings_privacy_updates">To find updates, Hex+ checks its GitHub release metadata when you open the app and at most once a day from the keyboard. That check sends no personal data or settings (GitHub sees your connection address, as with any website). Updates download directly inside Hex+ over HTTPS, are verified by SHA-256, and install through Android’s own package installer after checking the app signature. Turn automatic checks off with “Check for updates automatically”.</string>
+    <string name="settings_privacy_banking">Banking apps, in Settings › Keyboard, switch temporarily to the phone’s keyboard when a chosen banking app opens so the bank’s security check accepts input. Hex+ remembers only the package names you choose and the target keyboard id, on this phone; it never sends them and does not read what you type in the bank.</string>
     <string name="settings_privacy_policy">Privacy policy</string>
     <string name="settings_licences">Open-source licences</string>
     <string name="settings_ai">AI</string>
@@ -735,4 +736,37 @@
     <string name="updates_current">Up to date</string>
     <string name="updates_check_failed">Couldn’t check</string>
     <string name="updates_ready">Update available</string>
+
+    <!-- Settings › Keyboard › Banking apps (phone-keyboard auto-switch for banks). -->
+    <string name="settings_banking">Banking apps</string>
+    <plurals name="banking_enabled_count">
+        <item quantity="one">%d app enabled</item>
+        <item quantity="other">%d apps enabled</item>
+    </plurals>
+    <string name="banking_intro">Some banks (such as Al Rajhi) refuse any keyboard other than the phone’s own. Choose these apps and the phone switches to its keyboard as you open them. Hex+ never copies the phone keyboard’s or Microsoft SwiftKey’s identity, and does not try to bypass the bank’s security check.</string>
+    <string name="banking_target_title">Phone keyboard used</string>
+    <string name="banking_target_explainer">Pick the keyboard to switch to when a chosen banking app opens. Samsung Keyboard or Gboard is preferred when enabled.</string>
+    <string name="banking_change_action">Change</string>
+    <string name="banking_enable_ime_action">Enable</string>
+    <string name="banking_no_other_ime">No other keyboard is enabled. Turn on Samsung Keyboard or Gboard from Android’s keyboard list first.</string>
+    <string name="banking_ime_system">System keyboard</string>
+    <string name="banking_search_hint">Search apps…</string>
+    <string name="banking_no_matching_app">Add a package by name</string>
+    <string name="banking_no_matching_app_detail">No launcher app matched. Tap to add the typed package name to the switch list.</string>
+    <string name="banking_show_all_apps">Show all apps</string>
+    <string name="banking_show_more_apps">Show %d more apps</string>
+    <string name="banking_show_suggested_only">Show suggested banking apps only</string>
+    <string name="banking_safe_open_note">If the bank still refuses Hex+ before auto-switch runs, open it from a Safe open icon on the home screen so the phone switches first.</string>
+    <string name="banking_pin_shortcut">Add shortcut</string>
+    <string name="banking_pin_unavailable">The home screen didn’t allow adding the shortcut</string>
+    <string name="banking_shortcut_label">%s (Safe Open)</string>
+    <string name="banking_app_not_installed">App not installed</string>
+    <string name="banking_footer">After leaving the bank, tap the “Back to Hex+” notification, use the keyboard switch button, or the globe key to return to Hex+.</string>
+    <string name="banking_notifications_title">Allow notifications</string>
+    <string name="banking_notifications_note">So the “Back to Hex+” notification can appear after using the phone keyboard in a bank.</string>
+    <string name="banking_allow_action">Allow</string>
+    <string name="bank_notification_channel">Back to Hex+</string>
+    <string name="bank_notification_title">Back to Hex+</string>
+    <string name="bank_notification_text">Tap here and choose Hex+ from the keyboard list</string>
+    <string name="banking_no_target_ime">No other keyboard is enabled for banking apps</string>
 </resources>

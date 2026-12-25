@@ -22,7 +22,7 @@
 
 - Package / applicationId: `ly.anoma.hex.plus` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview` و`ly.anoma.hex.ar` القديم)
 - اسم التطبيق: **Hex+**
-- versionName: `0.3.1-plus` (base `0.3.1` + لاحقة `-plus`)، versionCode: 9
+- versionName: `0.3.2-plus` (base `0.3.2` + لاحقة `-plus`)، versionCode: 10
 - الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `hex-ar-icon-emerald.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
 - التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
 - شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
@@ -43,7 +43,7 @@
 ```
 
 الناتج:
-- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.1-plus.apk`)
+- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.2-plus.apk`)
 
 أو يدوياً:
 
@@ -83,7 +83,7 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = '<repo-root>\.keystore-ar\keystore.proper
    - تحديث نصوص الترجمة والتنظيف لتناسب العربية/الإنجليزية فقط.
    - `keyboard_space_translate` صار قابلاً للترجمة (وفي `values-ar`: `%1$s ← الإنجليزية`).
 9. `android/app/src/main/res/values-ar/` (جديد)
-   - ترجمة عربية كاملة لكل النصوص: 920 مدخلاً (`667` string/plurals في `strings.xml` + `170` في `strings_keyboard.xml` + `39` في `strings_diagnostics.xml` + `34` في `strings_feedback.xml` + `10` في `strings_emoji.xml`) في 5 ملفات.
+   - ترجمة عربية كاملة لكل النصوص: 949 مدخلاً (`696` string/plurals في `strings.xml` + `170` في `strings_keyboard.xml` + `39` في `strings_diagnostics.xml` + `34` في `strings_feedback.xml` + `10` في `strings_emoji.xml`) في 5 ملفات.
    - كل `<plurals>` يحتوي صيغ الجمع العربية الست (`zero`, `one`, `two`, `few`, `many`, `other`) مع إبقاء كل الـ placeholders في جميع الصيغ.
 10. حذف مجلدات الترجمات الأخرى: `values-de`, `values-es`, `values-fr`, `values-it`, `values-nb`, `values-ru`, `values-tr`, `values-zh-rCN`.
 11. `android/app/src/main/java/ly/anoma/hex/speech/OpenCode.kt` (جديد) + `android/app/src/main/java/ly/anoma/hex/AiSettings.kt` (جديد) + تعديل `HexSettings.kt`/`SpeechOptions.kt`/`MicCapture.kt`:
@@ -221,6 +221,15 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 4. حدود apksim: لا يشغّل لوحة مفاتيح Hex كلوحة مفاتيح نظام (لا IME)، ولا يختبر الإملاء/الميكروفون الفعلي؛ اختبرهما على هاتف حقيقي. محاكي Pixel_9 على ويندوز (WHPX + x86_64) شغّل النسخة x86_64 لكنه علّق بـ `QEMU2 main loop` عند الانتقال إلى شاشة الاختبار، فلا يُعتمد عليه.
 
 ## سجل التغييرات
+
+### 0.3.2-plus (2026-12-25)
+- **تبديل كيبورد آمن لتطبيقات البنوك (مستوحى من تجربة Keyboard Pro):**
+  - **إعدادات ← لوحة المفاتيح ← تطبيقات البنوك:** اختيار تطبيقات البنوك (بحث، اقتراح تلقائي، إظهار جميع التطبيقات مع حد 80 + «إظهار المزيد»، إضافة حزمة بالاسم) واختيار كيبورد الهاتف الهدف (`Samsung Keyboard` / `Gboard` / غيره من غير كيبوردات الصوت، مع تفضيل كيبوردات النظام).
+  - **التبديل التلقائي عند الدخول (`HexKeyboard.onStartInputView`):** عند فتح تطبيق بنكي مختار يبدّل فورًا إلى كيبورد الهاتف عبر `switchInputMethod(id)` مع فاصل 3 ثوانٍ لمنع الحلقات (`BankSwitchRules.shouldAutoSwitch`)، ولا يلمس تطبيق Hex+ نفسه أو الحزم غير المختارة.
+  - **اختصار «فتح آمن» على الشاشة الرئيسية (`SafeOpenActivity` + `ShortcutManager.requestPinShortcut`):** أيقونة لكل تطبيق بنكي مختار تبدّل لكيبورد الهاتف قبل تشغيل البنك (بحوار بديل لمنتقي الكيبورد عند فشل التبديل المباشر)، ويُستعاد تمكين الاختصارات تلقائيًا عند `onCreate` بعد التحديث (`restorePinnedShortcuts`) دون صلاحية `RECEIVE_BOOT_COMPLETED`.
+  - **إشعار «الرجوع إلى Hex+» (`ReturnToHexActivity` + قناة `back_to_hex`):** بعد الخروج من البنك، نقرة على الإشعار تفتح منتقي الكيبورد للعودة إلى Hex+، مع إظهار زر «السماح بالإشعارات» في الإعدادات إن لم يكن `POST_NOTIFICATIONS` مفعّلًا (لا يطلب الإذن تلقائيًا).
+  - **الخصوصية والشفافية:** إضافة `POST_NOTIFICATIONS` في `AndroidManifest.xml`، و`<queries>` لـ `MAIN/LAUNCHER` و`android.view.InputMethod`، وتوضيح الميزة في صفحة الخصوصية و`README.md`؛ لا انتحال لهوية كيبورد النظام أو SwiftKey ولا تجاوز لفحص البنك ولا Accessibility.
+  - **اختبارات:** إضافة `BankSwitchRulesTest.kt` (7 اختبارات تغطي كشف البنوك، فاصل الثلاث ثوانٍ، استبعاد الكيبوردات الصوتية والنفس، اختيار الهدف، اختصارات السلامة، تحقق حزمة الفتح الآمن، وحفظ التفضيلات).
 
 ### 0.3.1-plus (2026-12-25)
 - **إصلاحات تدقيق الـ Swarm (P1/P2/P3):**

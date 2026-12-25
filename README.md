@@ -73,6 +73,13 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
 - يتحقق Hex+ من `latest.json` على GitHub عبر HTTPS عند الفتح ومرة يوميًا من الكيبورد (قابل للإيقاف، ولا يعمل في حقول كلمات المرور).
 - **زر «تحديث» صغير في شريط الكيبورد** يظهر عند توفّر إصدار أحدث — النقر عليه ينزّل APK عبر HTTPS، يتحقق من **الحجم وSHA-256**، ويفتح **مثبّت حزم Android الرسمي مباشرة دون مغادرة التطبيق أو فتح المتصفح** (والضغط المطوّل يخفي الزر).
 
+### 🏦 تبديل كيبورد آمن للبنوك (مثل مصرف الراجحي)
+- بعض تطبيقات البنوك (الراجحي، urpay، وغيرها) ترفض الكيبوردات الخارجية بفحص نظام الأمان (مثل OneSpan App Shielding) وتطلب كيبورد الهاتف الموثوق. Hex+ **لا ينتحل هوية كيبورد النظام ولا يتجاوز حماية البنك**، بل يوفّر تبديلًا حقيقيًا وآمنًا:
+  - **الإعدادات ← لوحة المفاتيح ← تطبيقات البنوك:** اختر تطبيقات البنوك (مع بحث وإضافة اسم الحزمة وعرض جميع التطبيقات)، واختر كيبورد الهاتف الهدف (Samsung Keyboard أو Gboard أو غيره).
+  - **التبديل التلقائي:** عند فتح تطبيق بنكي مختار، يتحوّل الكيبورد فورًا إلى كيبورد الهاتف قبل الإدخال.
+  - **اختصار «فتح آمن» على الشاشة الرئيسية:** أيقونة لكل تطبيق بنكي مختار تبدّل إلى كيبورد الهاتف **قبل** تشغيل البنك، مع استعادة الاختصارات تلقائيًا بعد تحديث التطبيق.
+  - **إشعار «الرجوع إلى Hex+»:** بعد الخروج من البنك يمكن العودة بنقرة عبر منتقي الكيبورد، أو بزر الكرة الأرضية 🌐.
+
 ---
 
 ## الخصوصية والأذونات
@@ -81,7 +88,7 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
 - **لا تُرسل أي بيانات للذكاء الاصطناعي** إلا إذا أضفت مفتاحك الخاص وفعّلت الميزة واخترت النموذج، ولا يُرسل الصوت أبدًا.
 - **حقول كلمات المرور** والحقول الممنوعة من التعلّم (`noLearning`) والمقتطفات الموسومة بـ `EXTRA_IS_SENSITIVE` محمية بالكامل.
 - **الأذونات في `AndroidManifest.xml`:**
-  - `RECORD_AUDIO` (الإملاء عند الضغط على Hex)، `INTERNET` + `ACCESS_NETWORK_STATE` (نموذج الكلام + المزوّدين المختارين + فحص التحديث)، `VIBRATE` + `MODIFY_AUDIO_SETTINGS`، و`REQUEST_INSTALL_PACKAGES` (لتثبيت التحديثات بنقرة من داخل التطبيق عبر مثبّت Android الرسمي بعد تحقق التوقيع).
+  - `RECORD_AUDIO` (الإملاء عند الضغط على Hex)، `INTERNET` + `ACCESS_NETWORK_STATE` (نموذج الكلام + المزوّدين المختارين + فحص التحديث)، `VIBRATE` + `MODIFY_AUDIO_SETTINGS`، و`REQUEST_INSTALL_PACKAGES` (لتثبيت التحديثات بنقرة من داخل التطبيق عبر مثبّت Android الرسمي بعد تحقق التوقيع)، و`POST_NOTIFICATIONS` (اختياري لظهور إشعار «الرجوع إلى Hex+» بعد تبديل البنك).
 - `allowBackup="false"` و`usesCleartextTraffic="false"` و`data_extraction_rules.xml` يستبعد كل الملفات من النسخ السحابي والنقل.
 
 ---
@@ -114,6 +121,7 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
 - **On-Device Dictation & Translation:** Local Whisper Arabic/English dictation + Arabic→English translation + hallucination filtering.
 - **9 AI Providers + Writing & Settings Assistants:** OpenCode Models, OpenCode Go, Google Gemini, OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, and HTTPS Custom — each with its own encrypted Keystore API key and model, plus the natural-language **AI Settings Assistant** (47 whitelisted settings, preview-before-apply, 1-tap Undo).
 - **Direct In-App Updater & Keyboard Update Pill:** Downloads SHA-256-verified releases over HTTPS from GitHub Releases and launches Android's native package installer directly, with a compact update pill in the keyboard strip and a distinct embedded Hex+ icon.
+- **Banking-Apps Safe Keyboard Switch:** Lets you select banking apps (e.g., Al Rajhi) that switch automatically to the phone's own keyboard on open, pick the target keyboard, and pin "Safe Open" home-screen shortcuts — without spoofing system keyboard identity or bypassing bank security checks.
 - **Privacy-first:** No cloud backup, no cleartext traffic, no telemetry, strict AR/EN-only exposure.
 
 ---

@@ -119,7 +119,12 @@ internal fun buildArabicPredictor(
     learnedDisplays = learned.displays,
 )
 
+/** The live keyboard service, for Safe Open's one-tap switch when the IME isn't currently shown. */
+@Volatile internal var activeHexKeyboard: HexKeyboard? = null
+
 class HexKeyboard : InputMethodService() {
+    private var bankLastPackage: String? = null
+    private var bankLastAttemptAt = 0L
     private var view: KeyboardView? = null
     /** Labs › Keyboard › Voice-only mode's bar, in place of the keyboard while the voice subtype is current. */
     private var bar: VoiceBarView? = null
@@ -842,6 +847,8 @@ class HexKeyboard : InputMethodService() {
     override fun onCreate() {
         setTheme(R.style.HexIme)
         super.onCreate()
+        activeHexKeyboard = this
+        BankSwitch.restorePinnedShortcuts(this)
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         getSharedPreferences("ai", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(aiChanged)
         refreshAssistantReady()
@@ -1016,6 +1023,7 @@ class HexKeyboard : InputMethodService() {
     }
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (maybeSwitchForBankApp(info.packageName)) return
         matchNavigationBar()
         expireClips()
         clipKeeper.copied()
@@ -1056,6 +1064,30 @@ class HexKeyboard : InputMethodService() {
         viewing = true
         watchClipboard()
         offerKept()
+    }
+    /** Banking apps (OneSpan/Knox) refuse non-system third-party keyboards; switch to the phone’s keyboard for them. */
+    private fun maybeSwitchForBankApp(pkg: String?): Boolean {
+        val selected = feedback.bankSwitchApps
+        if (selected.isEmpty()) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!BankSwitchRules.shouldAutoSwitch(pkg, packageName, selected, now, bankLastPackage, bankLastAttemptAt)) return false
+        bankLastPackage = pkg
+        bankLastAttemptAt = now
+        val target = BankSwitch.findTargetIme(this, packageName, feedback.bankTargetIme)
+        if (target == null) {
+            android.widget.Toast.makeText(this, R.string.banking_no_target_ime, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (BankSwitchRules.chooseTargetId(listOf(target.id), feedback.bankTargetIme) != feedback.bankTargetIme &&
+            feedback.bankTargetIme.isBlank()
+        ) {
+            // Remember the first system keyboard chosen so later entries are deterministic.
+            feedback.bankTargetIme = target.id
+        }
+        cancelAutoCheck(clearHistory = true)
+        val switched = BankSwitch.switchToIme(this, target.id)
+        if (switched) BankSwitch.notifyBackToHex(this)
+        return switched
     }
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
@@ -1542,6 +1574,7 @@ class HexKeyboard : InputMethodService() {
         }
     }
     override fun onDestroy() {
+        if (activeHexKeyboard === this) activeHexKeyboard = null
         Updates.keyboardHidden()
         dropKept()
         main.removeCallbacks(clearImageNotice)
