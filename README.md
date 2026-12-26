@@ -104,11 +104,11 @@ Hex+ نسخة أندرويد محلية مطوّرة من مشروع [anomalyco/
 
 ### البناء من المصدر (Windows)
 ```powershell
-.\build-hex-ar.ps1
+.\scripts\build.ps1
 ```
 يتطلب JDK 21، Android SDK (API 36 + NDK 27.2)، وGNU `patch` من Git for Windows. لنشر إصدار جديد وتحديث `latest.json`:
 ```powershell
-.\publish-hex-ar-release.ps1
+.\scripts\publish-release.ps1
 ```
 
 ---

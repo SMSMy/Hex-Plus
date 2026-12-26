@@ -1,8 +1,8 @@
 ﻿# Publishes a Hex+ release: verifies the built APK (package id, versionCode/versionName, signing certificate),
 # generates latest.json with SHA-256, and creates the GitHub Release.
 # Usage:
-#   .\publish-hex-ar-release.ps1                 # verify APK + regenerate latest.json + create GitHub Release & upload APK
-#   .\publish-hex-ar-release.ps1 -DryRun         # verify APK and print what would be published (never writes latest.json)
+#   .\scripts\publish-release.ps1                 # verify APK + regenerate latest.json + create GitHub Release & upload APK
+#   .\scripts\publish-release.ps1 -DryRun         # verify APK and print what would be published (never writes latest.json)
 param(
     [string]$Repo = 'SMSMy/Hex-Plus',
     [string]$Branch = 'main',
@@ -10,7 +10,7 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 $gradleFile = Join-Path $root 'app\build.gradle.kts'
 $content = Get-Content $gradleFile -Raw -Encoding UTF8
 $baseVersion = ([regex]::Match($content, 'versionName\s*=\s*"([^"]+)"')).Groups[1].Value
@@ -22,7 +22,7 @@ $keystoreProps = Join-Path $root '.keystore-ar\keystore.properties'
 $tag = "v$version"
 $apkName = "Hex-Plus-$version.apk"
 $apkPath = Join-Path $root "dist\$apkName"
-if (-not (Test-Path $apkPath)) { throw "Missing APK: $apkPath (run .\build-hex-ar.ps1 first)" }
+if (-not (Test-Path $apkPath)) { throw "Missing APK: $apkPath (run .\scripts\build.ps1 first)" }
 
 # Fail closed on the built APK before hashing or publishing it.
 if (-not (Test-Path $keystoreProps)) { throw "Missing keystore properties: $keystoreProps" }

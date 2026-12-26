@@ -23,7 +23,7 @@
 - Package / applicationId: `ly.anoma.hex.plus` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview` و`ly.anoma.hex.ar` القديم)
 - اسم التطبيق: **Hex+**
 - versionName: `0.3.6-plus` (base `0.3.6` + لاحقة `-plus`)، versionCode: 14
-- الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `hex-ar-icon-emerald.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
+- الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `play/artwork/hex-plus-icon.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
 - التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
 - شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
 - التحديث: **تحديث داخلي مباشر من GitHub Releases** (`SMSMy/Hex-Plus`) عبر HTTPS مع التحقق من SHA-256 والتثبيت بمثبّت Android الأصلي دون مغادرة التطبيق، مع زر تحديث صغير اختياري في شريط الكيبورد.
@@ -39,11 +39,11 @@
 أمر البناء الجاهز (يضبط PATH وkeystore ويبني وينسخ الـ APK):
 
 ```powershell
-.\build-hex-ar.ps1
+.\scripts\build.ps1
 ```
 
 الناتج:
-- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.6-plus.apk`)
+- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.7-plus.apk`)
 
 أو يدوياً:
 
@@ -92,7 +92,7 @@ $env:HEX_ANDROID_KEYSTORE_PROPERTIES = '<repo-root>\.keystore-ar\keystore.proper
     - جلب النماذج من `/inference/v1/models` أو `/inference/go/v1/models` (نماذج chat-completions فقط) واختيار النموذج.
     - حقل «تعليمات المهارة (اختياري)» يضاف إلى System prompt.
     - خطوة التحسين بعد `SpokenText.format` في `MicCapture.transcribe`؛ عند أي فشل/مهلة/انقطاع يُدرج النص الأصلي كما هو، ولا يُرسل الصوت أبداً.
-12. `HEX_AR_README.md`، `HEX_AR_TRANSLATIONS.md`، `HEX_AR_IDEAS.md`، `build-hex-ar.ps1`، `check-hex-ar-translations.ps1`، `update-hex-ar-translations.ps1`، `.gitignore`.
+12. `docs/DEV_NOTES.md`، `scripts/build.ps1`، `scripts/check-translations.ps1`، `scripts/publish-release.ps1`، `.gitignore`.
 13. تطبيق مراجعة الترجمة الكاملة (`التعليق على الترجمة.md`):
     - إصلاح تهريب `keyboard_page_symbols` (`=\\&lt;`) وإضافة علامتي التنصيص في `language_list_separator` (`"، "`).
     - تحويل كل `<plurals>` إلى الصيغ الست الكاملة بدل `one`/`other` فقط.
@@ -179,7 +179,7 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
 4. حافظ على تحويل الترجمة العربية في `SpeechOptions.kt` (`translatable`/`writtenIn`) وفي `hexspeech.cpp` (`whisper_lang_id("ar")`).
 5. إذا أضاف upstream نصوصاً جديدة إلى `res/values/strings*.xml`:
    - أضف ترجمتها إلى `res/values-ar/strings*.xml` بنفس أسماء المفاتيح والـ placeholders.
-   - شغّل `.\check-hex-ar-translations.ps1` لمعرفة الناقص أو عدم تطابق الـ placeholders.
+   - شغّل `.\scripts\check-translations.ps1` لمعرفة الناقص أو عدم تطابق الـ placeholders.
    - النص غير المترجم يسقط تلقائياً إلى الإنجليزية، لكن الأفضل ترجمته.
 6. إذا أضاف upstream لغات/خيارات/إعدادات تخص لغات أخرى، أخفها من الواجهة مع إبقاء الكود متماسكاً (أو أبقها غير قابلة للاختيار).
 7. راجع `git diff upstream/dev --stat` وتأكد أن ملفات `values-ar` الجديدة ما زالت كاملة.
@@ -192,26 +192,23 @@ git merge upstream/dev           # أو git rebase upstream/dev (أنظف تار
    - الترجمة (Translate what I say) مع العربية تكتب الإنجليزية.
 9. ابنِ ووزّع:
    ```powershell
-   .\build-hex-ar.ps1
+   .\scripts\build.ps1
    ```
-   عند رفع إصدار جديد: عدّل `versionName`/`versionCode` في `android/app/build.gradle.kts` (يبقى `-plus` تلقائياً) ثم أعد البناء؛ وثبّت فوق القديم (نفس مفتاح التوقيع) أو شغّل `.\publish-hex-ar-release.ps1` لنشر التحديث على GitHub Releases.
+   عند رفع إصدار جديد: عدّل `versionName`/`versionCode` في `app/build.gradle.kts` (يبقى `-plus` تلقائياً) ثم أعد البناء؛ وثبّت فوق القديم (نفس مفتاح التوقيع) أو شغّل `.\scripts\publish-release.ps1` لنشر التحديث على GitHub Releases.
 
 ## أدوات مساعدة
 
-- `build-hex-ar.ps1`: بناء APK منسوخ إلى `dist`.
-- `publish-hex-ar-release.ps1`: حساب SHA-256، توليد `latest.json` بقناة `SMSMy/Hex-Plus`، ورفع الإصدار على GitHub Releases.
-- `check-hex-ar-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders، ويتحقق من وجود صيغ الجمع العربية الست (`zero`, `one`, `two`, `few`, `many`, `other`) ومن كل الـ placeholders في كل صيغة (شغّله بعد كل دمج من upstream).
-- `update-hex-ar-translations.ps1`: يولّد `HEX_AR_TRANSLATIONS.md` من ملفات `values` و`values-ar` (بما فيها صيغ الجمع الست) بعد أي تعديل على الترجمة.
-- `HEX_AR_TRANSLATIONS.md`: جدول مراجعة الترجمة العربية كاملاً (920 مدخلاً: المفتاح + الإنجليزية + العربية، 980 صفاً مع صيغ الجمع الست) لتعديل وتحسين الترجمة.
-- `HEX_AR_IDEAS.md`: أفكار التطوير القادمة (منها نموذج لغوي بمفتاح API لتحسين الصياغة + مهارات).
-- `HEX_AR_README.md`: هذا الملف.
+- `scripts/build.ps1`: بناء APK منسوخ إلى `dist`.
+- `scripts/publish-release.ps1`: حساب SHA-256، توليد `latest.json` بقناة `SMSMy/Hex-Plus`، ورفع الإصدار على GitHub Releases.
+- `scripts/check-translations.ps1`: يقارن مفاتيح `values/strings*.xml` مع `values-ar/strings*.xml` ويبلّغ عن المفاتيح الناقصة/الزائدة وعدم تطابق placeholders، ويتحقق من وجود صيغ الجمع العربية الست (`zero`, `one`, `two`, `few`, `many`, `other`) ومن كل الـ placeholders في كل صيغة (شغّله بعد كل دمج من upstream).
+- `docs/DEV_NOTES.md`: هذا الملف.
 
 ## اختبار الواجهة بدون هاتف (x86_64 + apksim في WSL)
 
 `apksim` (droidsim) المدمج في Android CLI يعمل على Linux x86_64 / macOS arm64 فقط، ولا يقبل APK يحوي مكتبات arm64 فقط. لذلك تبقى نسخة التوزيع arm64-v8a، ويُبنى للاختبار فقط APK يضم x86_64 (مجلد `lib/x86_64/`):
 
 1. مؤقتاً في `android/app/build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a", "x86_64") }`.
-2. من `android`: `.\gradlew.bat :app:assembleRelease --console=plain` مع `HEX_ANDROID_KEYSTORE_PROPERTIES=.keystore-ar\keystore.properties` و`C:\Program Files\Git\usr\bin` في PATH (كما في `build-hex-ar.ps1`)، ثم انسخ `app-release.apk` إلى مسار اختبار وأعد `build.gradle.kts` بـ `git checkout --`.
+2. من `android`: `.\gradlew.bat :app:assembleRelease --console=plain` مع `HEX_ANDROID_KEYSTORE_PROPERTIES=.keystore-ar\keystore.properties` و`C:\Program Files\Git\usr\bin` في PATH (كما في `scripts/build.ps1`)، ثم انسخ `app-release.apk` إلى مسار اختبار وأعد `build.gradle.kts` بـ `git checkout --`.
 3. من WSL (فيه `android` CLI ‏1.1.17205650 وapksim مثبتان مسبقاً):
    - ملف جهاز عربي: انسخ profile الهاتف إلى `~/.config/droidsim/profiles/phone-ar.json` مع `"locale": "ar"`.
    - التشغيل: `ANDROID_CLI_APKSIM=1 android apksim -- /mnt/c/.../HexAR-x86.apk --headless --instance hexar-ar --fresh --profile phone-ar --timeout 900`.

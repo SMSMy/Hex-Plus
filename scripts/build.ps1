@@ -1,7 +1,7 @@
 ﻿# Local build helper for Hex+ (Android) — Windows PowerShell
-# Usage: .\build-hex-ar.ps1
+# Usage: .\scripts\build.ps1
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 $props = Join-Path $root '.keystore-ar\keystore.properties'
 if (-not (Test-Path $props)) { throw "Missing keystore properties: $props" }
 

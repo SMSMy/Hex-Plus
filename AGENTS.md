@@ -5,8 +5,8 @@
 
 > **Hex+ Android app — Arabic + English only.**
 > This repository (`SMSMy/Hex-Plus`, branch `main`) is a standalone Android-only fork based on `anomalyco/hex`.
-> Before editing or building, read [`HEX_AR_README.md`](HEX_AR_README.md).
-> Release publish script: `.\publish-hex-ar-release.ps1`; build: `.\build-hex-ar.ps1`; translation check: `.\check-hex-ar-translations.ps1`.
+> Before editing or building, read [`docs/DEV_NOTES.md`](docs/DEV_NOTES.md).
+> Release publish script: `.\scripts\publish-release.ps1`; build: `.\scripts\build.ps1`; translation check: `.\scripts\check-translations.ps1`.
 
 ### 1) Identity & Language Boundary
 - Application ID: `ly.anoma.hex.plus` (`applicationIdSuffix = ".plus"`), `versionNameSuffix = "-plus"`, app name **Hex+** (installs side-by-side with Google Play `ly.anoma.hex`).
@@ -25,7 +25,7 @@ Whenever any user-facing setting is added, renamed, removed, or has its options 
 ### 3) Bilingual Translations & Arabic Plurals
 - Add or update every UI string in BOTH `app/src/main/res/values/strings*.xml` and `app/src/main/res/values-ar/strings*.xml`.
 - Every `<plurals>` in `values-ar/` must include all 6 Arabic plural forms (`zero`, `one`, `two`, `few`, `many`, `other`) with identical format placeholders in every form.
-- Run `.\check-hex-ar-translations.ps1` after any string change and require 0 errors.
+- Run `.\scripts\check-translations.ps1` after any string change and require 0 errors.
 
 ### 4) Themes, Contrast & Layout Direction Parity
 - Pull all keyboard, strip, overlay, clipboard, and services-hub colors from `KeyPaints` (`KeyColors.kt`) — never hardcode white/black text or icons. Always verify light themes (including clipboard labels and `ic_hex_plus_mark_on_light.png`).
@@ -50,13 +50,13 @@ Whenever any user-facing setting is added, renamed, removed, or has its options 
 - Preserve Windows native build fixes (`patch.exe` in `PATH`, `llvm-nm.exe` lookup in `app/build.gradle.kts`).
 - Keep Keystore/crypto providers injectable so JVM unit tests run without Android runtime.
 - Mandatory verification after edits:
-  - `.\check-hex-ar-translations.ps1` (0 errors)
+  - `.\scripts\check-translations.ps1` (0 errors)
   - `.\gradlew.bat :app:testReleaseUnitTest --console=plain` (all tests passing, 0 failures)
-  - `.\build-hex-ar.ps1` → `dist\Hex-Plus-<version>-plus.apk`
+  - `.\scripts\build.ps1` → `dist\Hex-Plus-<version>-plus.apk`
   - For UI/theme changes: install via ADB, confirm `logcat -d -s AndroidRuntime:E` is clean, and inspect screenshots.
 
 ### 8) Git & Release Hygiene
-- Never run `git commit`, `git push`, or `.\publish-hex-ar-release.ps1` without explicit user approval.
+- Never run `git commit`, `git push`, or `.\scripts\publish-release.ps1` without explicit user approval.
 - Push only to `origin main` (`SMSMy/Hex-Plus`) — never force-push.
-- Stage only task-scoped files explicitly (`git add -- <paths>`); never stage secrets (`.keystore-ar/`, `local.properties`), build outputs (`dist/`, `*.apk`), or local research/study notes (`docs/studies/`, `HEX_AR_PLAN.md`).
+- Stage only task-scoped files explicitly (`git add -- <paths>`); never stage secrets (`.keystore-ar/`, `local.properties`), build outputs (`dist/`, `*.apk`), or local research/study notes (`docs/studies/`).
 - Keep private hostnames, local paths, usernames, and device IPs out of commits and docs.
