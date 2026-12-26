@@ -48,7 +48,6 @@
 أو يدوياً:
 
 ```powershell
-cd android
 $env:PATH = 'C:\Program Files\Git\usr\bin;' + $env:PATH   # لـ patch المستخدم في CMake
 $env:HEX_ANDROID_KEYSTORE_PROPERTIES = '<repo-root>\.keystore-ar\keystore.properties'
 .\gradlew.bat :app:assembleRelease --console=plain

@@ -2,8 +2,8 @@
 # Compares keys and format placeholders between res/values and res/values-ar.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base = Join-Path $root 'android\app\src\main\res\values'
-$ar = Join-Path $root 'android\app\src\main\res\values-ar'
+$base = Join-Path $root 'app\src\main\res\values'
+$ar = Join-Path $root 'app\src\main\res\values-ar'
 $files = @('strings.xml', 'strings_keyboard.xml', 'strings_diagnostics.xml', 'strings_feedback.xml', 'strings_emoji.xml')
 $failed = $false
 

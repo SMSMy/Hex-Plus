@@ -1,9 +1,9 @@
-# Regenerates HEX_AR_TRANSLATIONS.md from res/values (English) and res/values-ar (Arabic).
+﻿# Regenerates HEX_AR_TRANSLATIONS.md from res/values (English) and res/values-ar (Arabic).
 # Run after editing any Arabic string: .\update-hex-ar-translations.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base = Join-Path $root 'android\app\src\main\res\values'
-$ar = Join-Path $root 'android\app\src\main\res\values-ar'
+$base = Join-Path $root 'app\src\main\res\values'
+$ar = Join-Path $root 'app\src\main\res\values-ar'
 $files = @(
     @{ Name = 'strings.xml'; Title = 'نصوص التطبيق الرئيسية' },
     @{ Name = 'strings_keyboard.xml'; Title = 'نصوص لوحة المفاتيح' },
@@ -39,7 +39,7 @@ Line '# Hex AR — مراجعة الترجمة العربية'
 Line ''
 Line 'هذا الملف يعرض كل النصوص العربية المستخدمة في واجهة **Hex AR** مقابل النص الإنجليزي الأصلي، لتسهيل المراجعة والتحسين.'
 Line ''
-Line '- المصدر: `android/app/src/main/res/values/` (الإنجليزية) و `android/app/src/main/res/values-ar/` (العربية).'
+Line '- المصدر: `app/src/main/res/values/` (الإنجليزية) و `app/src/main/res/values-ar/` (العربية).'
 Line "- عدد المدخلات: **$keyCount** مدخلاً ($stringsCount نصًا + $pluralCount صيغة جمع) موزعة على 5 ملفات (إجمالي $($stringsCount + $pluralItems) صفاً: $stringsCount نصًا + $pluralItems صيغة جمع عربية بالصيغ الست)."
 Line '- بعد تعديل أي نص هنا، أرسل التعديلات وسأطبقها على ملفات `values-ar/*.xml` ثم أفحصها بـ `check-hex-ar-translations.ps1` وأعيد بناء الـ APK، أو ولّد هذا الملف بـ `update-hex-ar-translations.ps1`.'
 Line '- Placeholders مثل `%1$s` و`%2$d` و`%1$d%%` يجب أن تبقى كما هي بالضبط في كل صيغة. صيغ الجمع العربية تستخدم الصيغ الست: `zero`, `one`, `two`, `few`, `many`, `other`.'

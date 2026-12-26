@@ -1,31 +1,25 @@
-/target
-/.venv
-/logs
-/perf/transcription-corpus
-/perf/moonshine-corpus
-/.local-corpus/
-/dist
-/.wrangler
-.wrangler/
-node_modules/
-__pycache__/
-*.py[cod]
-*.rmeta
-/ios/*DerivedData
-/ios/build
-/ios/HEXMobile.xcodeproj
-/ios/HEXMobile/Feedback.local.xcconfig
-/result
-/result-*
-/perf/seeds/.generated/
-/.render
-/captures
-/ios/scripts/.build-german-capitals/
+# Gradle / Android build outputs & IDE files
+.gradle/
+.kotlin/
+**/build/
+**/.cxx/
+.idea/
+*.iml
+local.properties
 
-# Hex AR local fork: local signing keystore, APK copies, and scratch files (do not commit secrets/artifacts).
+# Signing secrets & build artifacts (never commit)
 /.keystore-ar/
+keystore.properties
+*.jks
+*.keystore
+*.p12
 /dist/
 *.apk
-android/local.properties
-HEX_AR_PLAN.md
 
+# Python cache & local notes/studies
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+HEX_AR_PLAN.md
+/docs/studies/

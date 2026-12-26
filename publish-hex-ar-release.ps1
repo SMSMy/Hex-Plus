@@ -11,11 +11,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$gradleFile = Join-Path $root 'android\app\build.gradle.kts'
+$gradleFile = Join-Path $root 'app\build.gradle.kts'
 $content = Get-Content $gradleFile -Raw -Encoding UTF8
 $baseVersion = ([regex]::Match($content, 'versionName\s*=\s*"([^"]+)"')).Groups[1].Value
 $code = [int]([regex]::Match($content, 'versionCode\s*=\s*(\d+)')).Groups[1].Value
-if (-not $baseVersion -or $code -le 0) { throw 'Could not read versionName/versionCode from android/app/build.gradle.kts' }
+if (-not $baseVersion -or $code -le 0) { throw 'Could not read versionName/versionCode from app/build.gradle.kts' }
 $version = "$baseVersion-plus"
 $expectedPackage = 'ly.anoma.hex.plus'
 $keystoreProps = Join-Path $root '.keystore-ar\keystore.properties'
@@ -45,7 +45,7 @@ function Find-AndroidBuildTool([string]$name) {
     if ($env:ANDROID_HOME) { $sdkRoots += $env:ANDROID_HOME }
     if ($env:ANDROID_SDK_ROOT) { $sdkRoots += $env:ANDROID_SDK_ROOT }
     $sdkRoots += (Join-Path $env:LOCALAPPDATA 'Android\Sdk')
-    $localProps = Join-Path $root 'android\local.properties'
+    $localProps = Join-Path $root 'local.properties'
     if (Test-Path $localProps) {
         $sdkDir = ((Get-Content $localProps) | Where-Object { $_ -match '^sdk\.dir=(.+)$' } | Select-Object -First 1)
         if ($sdkDir) {
@@ -70,7 +70,7 @@ function Find-AndroidBuildTool([string]$name) {
 }
 
 $aapt2 = Find-AndroidBuildTool 'aapt2'
-if (-not $aapt2) { throw 'Android SDK build-tools (aapt2) not found; set ANDROID_HOME or android/local.properties before publishing.' }
+if (-not $aapt2) { throw 'Android SDK build-tools (aapt2) not found; set ANDROID_HOME or local.properties before publishing.' }
 $badging = & $aapt2 dump badging $apkPath 2>&1
 if ($LASTEXITCODE -ne 0) { throw "aapt2 dump badging failed for $apkPath ($LASTEXITCODE): $badging" }
 $badgingText = $badging -join "`n"
@@ -90,7 +90,7 @@ if ($actualName -ne $version) {
 }
 
 $apksigner = Find-AndroidBuildTool 'apksigner'
-if (-not $apksigner) { throw 'Android SDK build-tools (apksigner) not found; set ANDROID_HOME or android/local.properties before publishing.' }
+if (-not $apksigner) { throw 'Android SDK build-tools (apksigner) not found; set ANDROID_HOME or local.properties before publishing.' }
 $keytool = if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\keytool.exe'))) {
     Join-Path $env:JAVA_HOME 'bin\keytool.exe'
 } else {
