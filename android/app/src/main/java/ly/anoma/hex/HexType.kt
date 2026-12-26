@@ -18,6 +18,12 @@ internal val inter = FontFamily(*listOf(400, 500, 600, 700).map { w ->
         variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 }.toTypedArray())
 
+internal val ibmPlexArabic = FontFamily(
+    Font(R.font.ibm_plex_sans_arabic_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_arabic_medium, FontWeight.Medium),
+    Font(R.font.ibm_plex_sans_arabic_medium, FontWeight.SemiBold),
+)
+
 private fun TextStyle.inInter() = copy(fontFamily = inter, fontFeatureSettings = "tnum")
 internal val hexTypography = Typography().run {
     copy(
@@ -43,11 +49,33 @@ internal val hexTypography = Typography().run {
 // One typeface per weight: fontVariationSettings on each label made a new native typeface every time the keys
 // were drawn, and the keyboard's native memory grew with each field it opened in.
 private val interWeights = HashMap<Int, Typeface>()
+private val plexWeights = HashMap<Int, Typeface>()
+
 internal fun TextView.useInter(weight: Int) {
     typeface = interWeights.getOrPut(weight) {
         val font = NativeFont.Builder(resources, R.font.inter_variable).setWeight(weight)
             .setFontVariationSettings("'wght' $weight, 'opsz' 14").build()
         Typeface.CustomFallbackBuilder(NativeFontFamily.Builder(font).build()).setSystemFallback("sans-serif").build()
+    }
+    fontFeatureSettings = "tnum"
+}
+
+internal fun TextView.useKeyFont(weight: Int, usePlex: Boolean) {
+    if (!usePlex) {
+        useInter(weight)
+        return
+    }
+    typeface = plexWeights.getOrPut(weight) {
+        val primary = NativeFont.Builder(
+            resources,
+            if (weight >= 500) R.font.ibm_plex_sans_arabic_medium else R.font.ibm_plex_sans_arabic_regular,
+        ).setWeight(weight).build()
+        val latin = NativeFont.Builder(resources, R.font.inter_variable).setWeight(weight)
+            .setFontVariationSettings("'wght' $weight, 'opsz' 14").build()
+        Typeface.CustomFallbackBuilder(NativeFontFamily.Builder(primary).build())
+            .addCustomFallback(NativeFontFamily.Builder(latin).build())
+            .setSystemFallback("sans-serif")
+            .build()
     }
     fontFeatureSettings = "tnum"
 }

@@ -30,13 +30,19 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.AppProfiles
 import ly.anoma.hex.keyboard.ArabicLayoutStyle
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
 import ly.anoma.hex.keyboard.HoldDelay
 import ly.anoma.hex.keyboard.HoldSpace
+import ly.anoma.hex.keyboard.IdleBarMode
 import ly.anoma.hex.keyboard.KeyColor
+import ly.anoma.hex.keyboard.KeyCornerStyle
+import ly.anoma.hex.keyboard.KeyboardBottomSpace
+import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.ShareToClipboard
 import ly.anoma.hex.keyboard.SpaceSlide
 import ly.anoma.hex.speech.AiCallResult
 import ly.anoma.hex.speech.AiErrorKind
@@ -83,7 +89,7 @@ internal object HexSettingsAdapter {
     ): Map<SettingId, SettingValue> {
         val layout = typing.layout
         val dictation = speech.language
-        val color = if (typing.keyColors) typing.keyColor.key else KeyColor.Automatic.key
+        val color = typing.drawnKeyColor.key
         return mapOf(
             SettingId.ArabicKeyHints to SettingValue.Bool(typing.arabicKeyHints),
             SettingId.LetterSymbols to SettingValue.Bool(typing.letterSymbols),
@@ -109,6 +115,17 @@ internal object HexSettingsAdapter {
             SettingId.Haptics to SettingValue.Bool(typing.haptics),
             SettingId.SilentKeys to SettingValue.Bool(typing.silentKeys),
             SettingId.KeyColor to SettingValue.Choice(color),
+            SettingId.KeyCornerStyle to SettingValue.Choice(typing.keyCornerStyle.key),
+            SettingId.KeyShadow to SettingValue.Bool(typing.keyShadow),
+            SettingId.KeyboardFont to SettingValue.Choice(typing.keyboardFont.key),
+            SettingId.IdleBarMode to SettingValue.Choice(typing.idleBarMode.key),
+            SettingId.KeyboardBottomSpace to SettingValue.Choice(typing.keyboardBottomSpace.key),
+            SettingId.AppProfiles to SettingValue.Bool(typing.appProfiles),
+            SettingId.InlineCalculator to SettingValue.Bool(typing.inlineCalculator),
+            SettingId.SmartPasteCleanLinks to SettingValue.Bool(typing.smartPasteCleanLinks),
+            SettingId.ShareToClipboard to SettingValue.Bool(typing.shareToClipboard),
+            SettingId.ProcessText to SettingValue.Bool(ai.processText),
+            SettingId.CoachTips to SettingValue.Bool(typing.coachTips),
             SettingId.HoldDelay to SettingValue.Choice(typing.holdDelay.key),
             SettingId.HexKeyLeft to SettingValue.Bool(typing.hexKeyLeft),
             SettingId.LocalCurrency to SettingValue.Bool(typing.localCurrency),
@@ -263,6 +280,23 @@ internal object HexSettingsAdapter {
                         typing.keyColor = color
                     }
                 }
+                SettingId.KeyCornerStyle -> (value as? SettingValue.Choice)?.let { typing.keyCornerStyle = KeyCornerStyle.of(it.value) }
+                SettingId.KeyShadow -> (value as? SettingValue.Bool)?.let { typing.keyShadow = it.value }
+                SettingId.KeyboardFont -> (value as? SettingValue.Choice)?.let { typing.keyboardFont = KeyboardFont.of(it.value) }
+                SettingId.IdleBarMode -> (value as? SettingValue.Choice)?.let { typing.idleBarMode = IdleBarMode.of(it.value) }
+                SettingId.KeyboardBottomSpace -> (value as? SettingValue.Choice)?.let { typing.keyboardBottomSpace = KeyboardBottomSpace.of(it.value) }
+                SettingId.AppProfiles -> (value as? SettingValue.Bool)?.let { typing.appProfiles = it.value }
+                SettingId.InlineCalculator -> (value as? SettingValue.Bool)?.let { typing.inlineCalculator = it.value }
+                SettingId.SmartPasteCleanLinks -> (value as? SettingValue.Bool)?.let { typing.smartPasteCleanLinks = it.value }
+                SettingId.ShareToClipboard -> (value as? SettingValue.Bool)?.let { v ->
+                    typing.shareToClipboard = v.value
+                    ShareToClipboard.setEnabled(context, v.value)
+                }
+                SettingId.ProcessText -> (value as? SettingValue.Bool)?.let { v ->
+                    ai.processText = v.value
+                    ProcessTextMenu.setEnabled(context, v.value)
+                }
+                SettingId.CoachTips -> (value as? SettingValue.Bool)?.let { typing.coachTips = it.value }
                 SettingId.HoldDelay -> (value as? SettingValue.Choice)?.let { v ->
                     typing.holdDelay = HoldDelay.entries.firstOrNull { it.key == v.value } ?: HoldDelay.Default
                 }
@@ -336,6 +370,17 @@ internal object HexSettingsAdapter {
         SettingId.Haptics -> R.string.settings_haptics
         SettingId.SilentKeys -> R.string.silent_keys
         SettingId.KeyColor -> R.string.key_color
+        SettingId.KeyCornerStyle -> R.string.key_corner_title
+        SettingId.KeyShadow -> R.string.key_shadow_title
+        SettingId.KeyboardFont -> R.string.keyboard_font_title
+        SettingId.IdleBarMode -> R.string.idle_bar_title
+        SettingId.KeyboardBottomSpace -> R.string.bottom_space_title
+        SettingId.AppProfiles -> R.string.app_profiles_title
+        SettingId.InlineCalculator -> R.string.inline_calculator_title
+        SettingId.SmartPasteCleanLinks -> R.string.smart_paste_clean_links
+        SettingId.ShareToClipboard -> R.string.share_to_clipboard_title
+        SettingId.ProcessText -> R.string.process_text_toggle_title
+        SettingId.CoachTips -> R.string.coach_tips_title
         SettingId.HoldDelay -> R.string.hold_delay
         SettingId.HexKeyLeft -> R.string.hex_key_left
         SettingId.LocalCurrency -> R.string.local_currency
@@ -377,6 +422,10 @@ internal object HexSettingsAdapter {
             SettingId.SpaceSlide -> context.getString(SpaceSlide.of(value.value).label)
             SettingId.HoldSpace -> context.getString(HoldSpace.of(value.value).label)
             SettingId.KeyColor -> context.getString(KeyColor.of(value.value).label)
+            SettingId.KeyCornerStyle -> context.getString(KeyCornerStyle.of(value.value).label)
+            SettingId.KeyboardFont -> context.getString(KeyboardFont.of(value.value).label)
+            SettingId.IdleBarMode -> context.getString(IdleBarMode.of(value.value).label)
+            SettingId.KeyboardBottomSpace -> context.getString(KeyboardBottomSpace.of(value.value).label)
             SettingId.HoldDelay -> context.getString((HoldDelay.entries.firstOrNull { it.key == value.value } ?: HoldDelay.Default).label)
             SettingId.KeyboardLayout -> when (value.value) {
                 "ar" -> Spoken.Arabic.label

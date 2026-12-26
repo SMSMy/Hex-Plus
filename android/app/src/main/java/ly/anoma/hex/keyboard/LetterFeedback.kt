@@ -10,6 +10,7 @@ import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.LetterCase
 import ly.anoma.hex.useInter
+import ly.anoma.hex.useKeyFont
 import kotlin.math.roundToInt
 
 /** Both callouts live inside the input window. No popup takes focus away from the editor. */
@@ -24,7 +25,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     // While a held key's list is open the keys behind it fade, as Gboard's do, so the list's edges never
     // sit against half a key.
     private val scrim = View(context).apply {
-        setBackgroundColor(context.getColor(R.color.keyboard)); alpha = 0.67f
+        setBackgroundColor(paints.background); alpha = 0.67f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private var dimmed = false
@@ -64,7 +65,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         val r = Rect(0, 0, key.width, key.height); host.offsetDescendantRectToMyCoords(key, r)
         val label = TextView(context).apply {
             this.text = text; gravity = Gravity.CENTER; setTextColor(paints.ink)
-            useInter(500); textSize = 15f; includeFontPadding = false
+            useKeyFont(500, paints.usePlexFont); textSize = 15f; includeFontPadding = false
             setPadding(dp(14), dp(7), dp(14), dp(7))
         }
         val bar = LinearLayout(context).apply {
@@ -112,7 +113,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
             for (s in line) addView(TextView(context).apply {
                 text = s; gravity = Gravity.CENTER; setTextColor(paints.ink)
-                useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                useKeyFont(500, paints.usePlexFont); textSize = if (hold) 21f else 27f; includeFontPadding = false
             }, LinearLayout.LayoutParams(cell, -1))
         }, LinearLayout.LayoutParams(-1, rowHeight))
         panel = bar; highlight()

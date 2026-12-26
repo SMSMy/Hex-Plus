@@ -5,9 +5,10 @@ import android.graphics.Paint
 import java.io.IOException
 import java.util.concurrent.Executor
 import ly.anoma.hex.typing.EmojiKeywords
+import ly.anoma.hex.typing.EmojiSearch
 
-/** The bundled English emoji words, read once and lazily, off the typing path. The keyboard holds
- * one; it opens the asset only after Labs › Keyboard › Emoji suggestions is on, and a failed read
+/** The bundled English & Arabic emoji words, read once and lazily, off the typing path. The keyboard holds
+ * one; it opens the assets only after Labs › Keyboard › Emoji suggestions is on, and a failed read
  * behaves as no matches forever instead of retrying on every key. */
 internal class EmojiWords(private val assets: AssetManager, private val background: Executor) {
     @Volatile private var keywords: EmojiKeywords? = null
@@ -18,7 +19,7 @@ internal class EmojiWords(private val assets: AssetManager, private val backgrou
     /** [word]'s emoji for a typing model in [language] when the list is in memory, else null. */
     fun match(word: String, language: String): String? = keywords?.match(word, language)
 
-    /** Reads the asset on [background], then calls [ready] there. Only the first call reads it,
+    /** Reads the assets on [background], then calls [ready] there. Only the first call reads them,
      * whether that read succeeds or fails. */
     fun load(ready: () -> Unit) {
         synchronized(this) {
@@ -30,9 +31,16 @@ internal class EmojiWords(private val assets: AssetManager, private val backgrou
                 // Only what this platform can draw: minSdk 31 stops at Emoji 13.1, so a newer
                 // asset entry would otherwise be offered as tofu in the plain TextView strip.
                 val paint = Paint()
-                assets.open(EmojiKeywords.ASSET).bufferedReader(Charsets.UTF_8).use {
-                    EmojiKeywords.parse(it.lineSequence()) { emoji -> paint.hasGlyph(emoji) }
+                val drawable: (String) -> Boolean = { emoji -> paint.hasGlyph(emoji) }
+                val enLines = assets.open(EmojiKeywords.ASSET).bufferedReader(Charsets.UTF_8).use {
+                    it.readLines().asSequence()
                 }
+                val arLines = runCatching {
+                    assets.open(EmojiSearch.ASSET_AR).bufferedReader(Charsets.UTF_8).use {
+                        it.readLines().asSequence()
+                    }
+                }.getOrElse { emptySequence() }
+                EmojiKeywords.parse(enLines, arLines, drawable)
             } catch (_: IOException) {
                 null
             }

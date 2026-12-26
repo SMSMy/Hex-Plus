@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.DisplayMetrics
@@ -25,89 +26,94 @@ import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.typing.Suggestion
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKeyFont
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** The strip above the keys, with the Hex mark at its trailing end where Gboard has its mic (its leading end
- * with Labs › Keyboard › Hex key on the left).
- * Idle it shows three suggestions (the likeliest, or the autocorrection in a small chip, in the
- * middle) or a hint and the Hex menu button. Dictating, the mark becomes ✓ and the strip becomes
- * the recording bar: the dot waveform's well grows out of it, with ✕ beside ✓.
- * [compact] is Labs › Keyboard › Hardware keyboard's strip without keys: no Hex menu key, and no tools or emoji
- * panel whose page the keys are needed for. */
+/** The strip above the keys: circular Hex mark on one end (left by default in Hex+), circular Services 3×3 grid
+ * button on the opposite end, and in the middle: idle digits row or suggestions, inline calculator / undo delete /
+ * OTP / copied pills, or the clean recording bar (✕ + live dots + ✓) while dictating. */
 internal class StripView(context: Context, private val ime: HexKeyboard, private val host: KeyboardView,
                          private val compact: Boolean = false) : FrameLayout(context) {
+    private val paints = host.paints
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
     private fun px(value: Float) = (value * density).roundToInt()
-    private fun color(id: Int) = context.getColor(id)
-    private val ink = color(R.color.ink)
-    private val quiet = color(R.color.quiet)
-    private val key = color(R.color.key)
+    private val ink get() = paints.ink
+    private val quiet get() = paints.quiet
+    private val key get() = paints.key
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    private val darkTheme = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private val darkTheme get() = paints.dark
     val stripHeight = px(if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP)
     private val centre = px(if (landscape) KeyboardMetrics.STRIP_CENTER_LANDSCAPE else KeyboardMetrics.STRIP_CENTER)
     private val side = px(KeyboardMetrics.SIDE)
     private val hexWidth = px(KeyboardMetrics.HEX_KEY)
     private val pill = px(KeyboardMetrics.PILL)
-    private val cancelWidth = dp(40)
 
     private val idleRow = LinearLayout(context)
     private val statusText = TextView(context)
     private val slotRow = LinearLayout(context)
-    // Android's inline autofill suggestions (Labs › Keyboard › Password manager suggestions), in the
-    // slots' place while the service has any: its own chips, which Hex lays out and never reads.
     private val inlineArea = LinearLayout(context)
     private val inlineRow = HorizontalScrollView(context)
     private val inlineChips = LinearLayout(context)
-    // Pinned suggestions may not scroll (Android's inline contract), so they sit at the area's edge.
     private val inlinePinned = LinearLayout(context)
     private val slotViews = List(3) { FrameLayout(context) }
     private val words = List(3) { Word(context) }
     private val measurePaint = TextPaint()
     private val dividers = List(2) { View(context) }
     private var offered = arrayOfNulls<String>(3)
+    // Hidden legacy menu key kept only for compact/non-compact compatibility; Services button handles menu/close.
     private val menuKey = TextView(context)
-    // The tools in the hint's place while the strip has nothing else to show (Labs › Keyboard ›
-    // Keyboard tools): emoji, paste, Hex's Keyboard settings and undo of the last autocorrection.
     private val toolsRow = LinearLayout(context)
     private val toolEmoji = toolButton(R.drawable.ic_emoji, R.string.keyboard_emoji) { host.openEmoji() }
     private val toolPaste = toolButton(R.drawable.ic_paste, R.string.keyboard_tool_paste) { ime.pasteClipboard() }
     private val toolClipboard = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
     private val toolSettings = toolButton(R.drawable.ic_settings, R.string.keyboard_tool_settings) { ime.openKeyboardSettings() }
     private val toolUndo = toolButton(R.drawable.ic_undo, R.string.keyboard_tool_undo) { ime.engine.undoAutocorrection() }
-    // Labs › Keyboard › Keyboard tools between words: a key at the line's start that swaps the suggestions for the
-    // tools and back. The tools stay until the suggestions change (typing, a pick, another field).
     private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
     private val assistantKey = toolButton(R.drawable.ic_sparkles, R.string.ai_assistant_title) { host.openAssistant() }
     private val clipboardKey = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
-    // Compact turquoise/emerald update pill in the strip + permanent luxury hexagonal comet aura on the Hex key.
     private val updateKey = LinearLayout(context)
     private val updateIcon = ImageView(context)
     private val updateText = TextView(context)
     private val hexAura = HexAuraView(context, px(KeyboardMetrics.MARK).toFloat(), darkTheme)
     private var activeUpdateBadge: ly.anoma.hex.updates.Updates.KeyboardBadge? = null
     private var toolsPinned = false
-    // Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard right beside the Hex key while the strip is idle.
     private val clipKeysRow = LinearLayout(context)
     private val clipCopy = toolButton(R.drawable.ic_copy, R.string.keyboard_tool_copy) { ime.copyField() }
     private val clipPaste = toolButton(R.drawable.ic_paste, R.string.keyboard_tool_paste) { ime.pasteClipboard() }
     private val clipHistory = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
-    // Undo dictation, in the slots' place after a dictation (iPhone Hex's chip).
+
+    // Idle numbers row (1..0 or ١..٠) shown when idle and IdleBarMode.Numbers.
+    private val idleNumbersRow = LinearLayout(context)
+    private val digitButtons = Array(10) { TextView(context) }
+    private var stripDigitSet = KeyboardLetters.DIGITS
+    private var pageHasDedicatedDigits = false
+    private var pageIsPad = false
+    private var pageIsSymbols = false
+
+    // Undo delete chip (from selection delete, held word delete, or Services Cut/Delete All).
+    private val undoDeleteRow = LinearLayout(context)
+    private val undoDeleteChip = TextView(context)
+    private var undoingDelete = false
+
+    // Inline calculator chip (= result).
+    private val calcRow = LinearLayout(context)
+    private val calcChip = TextView(context)
+    private val calcApply = TextView(context)
+    private val calcClose = FrameLayout(context)
+    private var calc: CalcOffer? = null
+
+    // Undo dictation chip.
     private val undoChip = TextView(context)
     private val undoBox = FrameLayout(context)
     private var undoing = false
-    /** The hint line holds a dictation's note ("No speech heard", "Stopped at 1 minute"), not the idle hint. */
     private var noting = false
-    // A dismissible line in the hint's place (Hex Preview's update): it goes for this field once typing starts.
     private val noticeRow = LinearLayout(context)
     private val noticeText = TextView(context)
     private val noticeClose = FrameLayout(context)
     private var notice: StripNotice? = null
-    // Labs › Keyboard › Offer what I just copied: the text or image copied in the last 2 minutes, once, centered pill above the keyboard.
     private val copyRow = LinearLayout(context)
     private val copyPill = LinearLayout(context)
     private val copyThumb = ImageView(context)
@@ -117,41 +123,42 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private var copy: CopiedText? = null
     private var activeLiveCopy: LiveClip? = null
     private val copyExpired = Runnable { update() }
-    // Labs › Keyboard › Verification codes from clipboard: fresh 4–8 digit OTP shown in the strip for 5 minutes.
     private val otpRow = LinearLayout(context)
     private val otpChip = TextView(context)
     private val otpClose = FrameLayout(context)
     private var otp: FreshOtp? = null
     private val otpExpired = Runnable { update() }
-    // Writing assistant auto-check suggestion chip in the strip (✨ + replacement preview + dismiss ×).
     private val assistantRow = LinearLayout(context)
     private val assistantChip = TextView(context)
     private val assistantClose = FrameLayout(context)
     private var autoCheckText: String? = null
 
+    // Clean recording bar: transparent well with DotScopeView in the centre.
     private val well = FrameLayout(context)
-    private val scope = DotScopeView(context)
-    private val cancelKey = FrameLayout(context)
+    private val scope = DotScopeView(context).apply { setDotColor(paints.ink) }
+
+    // Circular Hex key (morphs to ✕ while recording).
     private val hexKey = FrameLayout(context)
     private val hexFace = View(context)
     private val mark = ImageView(context)
-    private val check = ImageView(context)
-    private val spinner = ProgressBar(context, null, 0, android.R.style.Widget_Material_ProgressBar_Small)
+    private val hexCancelIcon = ImageView(context)
+
+    // Circular Services button opposite Hex (◎ → ✕ when panel open → ✓/spinner while recording).
+    private val servicesKey = FrameLayout(context)
+    private val servicesFace = View(context)
+    private val servicesIcon = ImageView(context)
+    private val servicesCheck = ImageView(context)
+    private val servicesSpinner = ProgressBar(context, null, 0, android.R.style.Widget_Material_ProgressBar_Small)
 
     private var idle = true
-    /** Labs › Keyboard › Hex key on the left, as [placeHexKey] last laid the strip out. */
-    private var hexKeyLeft = false
+    private var hexKeyLeft = true
     private var reveal: ValueAnimator? = null
     private val holdHint = context.getString(R.string.keyboard_hint_hold)
     var hint = holdHint
         private set
-    /** The Hex menu replaces the keys. */
     var choosing = false
     val recording get() = !idle
 
-    // The Hex key: a tap dictates (✓ then finishes), a still hold of 350 ms is push to talk, and
-    // a slide of 10 dp opens the menu, as on iPhone. It stays mounted while it turns into ✓, so
-    // a hold's own finger-up finishes the dictation it started.
     private var held = false
     private var tracking = false
     private var originX = 0f
@@ -160,12 +167,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val hold = Runnable { if (tracking) held = ime.beginSpeech() }
 
     init {
-        // Everything centres on the line Gboard's toolbar icons sit on, a little above the middle.
         setPadding(0, 0, 0, (stripHeight - 2 * centre).coerceAtLeast(0))
         clipChildren = false
 
         statusText.apply {
-            useInter(500); setTextColor(quiet); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            useKeyFont(500, paints.usePlexFont); setTextColor(quiet); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setOnClickListener { if (choosing) host.backInPanel() }
@@ -173,10 +180,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolsKey.visibility = GONE
         idleRow.addView(toolsKey, LinearLayout.LayoutParams(dp(40), -1))
         idleRow.addView(statusText, LinearLayout.LayoutParams(0, -1, 1f))
+
         noticeText.apply {
-            // Two lines when it must, shrinking from 14 dp down to 10 only as far as it must, as a dictation's note beside
-            // the ↶ chip does: "Swipe typing isn’t available in Nederlands yet" names its language even at 360 dp.
-            useInter(500); setTextColor(ink); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            useKeyFont(500, paints.usePlexFont); setTextColor(ink); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false; setLineSpacing(0f, 0.85f)
             setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0); isFocusable = true
@@ -191,11 +197,41 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         noticeRow.addView(noticeClose, LinearLayout.LayoutParams(dp(40), -1))
         noticeRow.visibility = GONE
         idleRow.addView(noticeRow, LinearLayout.LayoutParams(0, -1, 1f))
+
+        // Idle numbers row (1..0 / ١..٠), matching phone_1.png.
+        idleNumbersRow.orientation = LinearLayout.HORIZONTAL
+        idleNumbersRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        idleNumbersRow.gravity = Gravity.CENTER_VERTICAL
+        idleNumbersRow.setPadding(dp(2), 0, dp(2), 0)
+        for (i in 0..9) {
+            val tv = digitButtons[i].apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = 1
+                useKeyFont(500, paints.usePlexFont)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+                setTextColor(ink)
+                isFocusable = true
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setOnClickListener {
+                    host.flushRollover()
+                    tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                    ime.engine.type((it as TextView).text.toString())
+                }
+            }
+            idleNumbersRow.addView(tv, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                marginStart = dp(1); marginEnd = dp(1)
+            })
+        }
+        idleNumbersRow.visibility = GONE
+        idleRow.addView(idleNumbersRow, LinearLayout.LayoutParams(0, -1, 1f))
+
         for (i in 0..2) {
-            if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(color(R.color.rule)) },
+            if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(paints.rule) },
                 LinearLayout.LayoutParams(maxOf(1, dp(1) / 2 + 1), dp(20)).apply { gravity = Gravity.CENTER_VERTICAL })
             words[i].apply {
-                useInter(450); gravity = Gravity.CENTER; setTextColor(ink); setTextSize(TypedValue.COMPLEX_UNIT_DIP, StripText.SIZE)
+                useKeyFont(450, paints.usePlexFont); gravity = Gravity.CENTER; setTextColor(ink)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, StripText.SIZE)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
                 setPadding(dp(10), 0, dp(10), 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }
@@ -207,6 +243,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             slotRow.addView(slotViews[i], LinearLayout.LayoutParams(0, -1, 1f))
         }
         idleRow.addView(slotRow, LinearLayout.LayoutParams(0, -1, 1f))
+
         inlineArea.orientation = LinearLayout.HORIZONTAL
         inlineArea.gravity = Gravity.CENTER_VERTICAL
         inlineChips.gravity = Gravity.CENTER_VERTICAL
@@ -217,15 +254,71 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         inlineArea.addView(inlinePinned, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, -1))
         inlineArea.visibility = GONE
         idleRow.addView(inlineArea, LinearLayout.LayoutParams(0, -1, 1f))
+
         toolsRow.gravity = Gravity.CENTER_VERTICAL
         listOf(toolEmoji, toolPaste, toolClipboard, toolSettings, toolUndo).forEach {
             toolsRow.addView(it, LinearLayout.LayoutParams(dp(40), -1))
         }
         toolsRow.visibility = GONE
         idleRow.addView(toolsRow, LinearLayout.LayoutParams(0, -1, 1f))
+
+        // Inline calculator chip (= result).
+        calcRow.gravity = Gravity.CENTER_VERTICAL
+        calcChip.apply {
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(paints.accentInk)
+            gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true; maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = shape(paints.accent, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
+            setOnClickListener { host.flushRollover(); CoachTips.markUsed(context, CoachTip.InlineCalc); ime.engine.applyCalcResult() }
+        }
+        calcApply.apply {
+            text = "↵"
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); setTextColor(paints.accentInk)
+            gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true
+            contentDescription = context.getString(R.string.keyboard_insert_calc_result)
+            background = shape(paints.accentPressed, dp(12).toFloat()); setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { host.flushRollover(); CoachTips.markUsed(context, CoachTip.InlineCalc); ime.engine.applyCalcResult() }
+        }
+        calcClose.apply {
+            isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
+            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(14), dp(14), Gravity.CENTER))
+            setOnClickListener { host.flushRollover(); ime.engine.dismissCalcResult() }
+        }
+        calcRow.addView(calcChip, LinearLayout.LayoutParams(0, dp(30), 1f))
+        calcRow.addView(calcApply, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply { marginStart = dp(4) })
+        calcRow.addView(calcClose, LinearLayout.LayoutParams(dp(36), -1))
+        calcRow.visibility = GONE
+        idleRow.addView(calcRow, LinearLayout.LayoutParams(0, -1, 1f))
+
+        // Undo delete chip.
+        undoDeleteRow.gravity = Gravity.CENTER_VERTICAL
+        undoDeleteChip.apply {
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            text = context.getString(R.string.keyboard_undo_delete)
+            gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true; maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
+            compoundDrawablePadding = dp(6)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_undo)?.mutate()?.apply {
+                setTint(ink); setBounds(0, 0, dp(16), dp(16))
+            }, null, null, null)
+            setOnClickListener { host.flushRollover(); ime.engine.undoDelete() }
+        }
+        val undoDeleteClose = FrameLayout(context).apply {
+            isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
+            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(14), dp(14), Gravity.CENTER))
+            setOnClickListener { host.flushRollover(); ime.engine.dismissUndoDelete() }
+        }
+        undoDeleteRow.addView(undoDeleteChip, LinearLayout.LayoutParams(0, dp(30), 1f))
+        undoDeleteRow.addView(undoDeleteClose, LinearLayout.LayoutParams(dp(36), -1))
+        undoDeleteRow.visibility = GONE
+        idleRow.addView(undoDeleteRow, LinearLayout.LayoutParams(0, -1, 1f))
+
+        // Undo dictation chip.
         undoBox.apply {
             undoChip.apply {
-                text = context.getString(R.string.keyboard_undo_dictation); useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+                text = context.getString(R.string.keyboard_undo_dictation); useKeyFont(500, paints.usePlexFont)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
                 gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true
                 background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
                 compoundDrawablePadding = dp(6)
@@ -238,10 +331,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             visibility = GONE
         }
         idleRow.addView(undoBox, LinearLayout.LayoutParams(0, -1, 1f))
+
         copyRow.gravity = Gravity.CENTER
         copyPill.orientation = LinearLayout.HORIZONTAL
         copyPill.gravity = Gravity.CENTER_VERTICAL
-        copyPill.background = shape(key, dp(16).toFloat()).apply { setStroke(dp(1), color(R.color.rule)) }
+        copyPill.background = shape(key, dp(16).toFloat()).apply { setStroke(dp(1), shaderRuleColor()) }
         copyPill.setPadding(dp(10), 0, dp(10), 0)
         copyThumb.apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -254,7 +348,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             visibility = GONE
         }
         copyLabel.apply {
-            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
             maxWidth = dp(190)
         }
@@ -283,8 +377,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         copyRow.addView(copyClose, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) })
         copyRow.visibility = GONE
         idleRow.addView(copyRow, LinearLayout.LayoutParams(0, -1, 1f))
+
         otpChip.apply {
-            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
             textDirection = View.TEXT_DIRECTION_ANY_RTL
@@ -312,14 +407,13 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
         }
         otpRow.gravity = Gravity.CENTER_VERTICAL
-        otpRow.addView(otpChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-            marginStart = dp(4)
-        })
+        otpRow.addView(otpChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(4) })
         otpRow.addView(otpClose, LinearLayout.LayoutParams(dp(40), -1))
         otpRow.visibility = GONE
         idleRow.addView(otpRow, LinearLayout.LayoutParams(0, -1, 1f))
+
         assistantChip.apply {
-            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
             textDirection = View.TEXT_DIRECTION_ANY_RTL
@@ -336,16 +430,16 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             setOnClickListener { ime.dismissAutoCheck() }
         }
         assistantRow.gravity = Gravity.CENTER_VERTICAL
-        assistantRow.addView(assistantChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-            marginStart = dp(4)
-        })
+        assistantRow.addView(assistantChip, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(4) })
         assistantRow.addView(assistantClose, LinearLayout.LayoutParams(dp(40), -1))
         assistantRow.visibility = GONE
         idleRow.addView(assistantRow, LinearLayout.LayoutParams(0, -1, 1f))
+
         assistantKey.visibility = GONE
         idleRow.addView(assistantKey, LinearLayout.LayoutParams(dp(36), -1))
         clipboardKey.visibility = GONE
         idleRow.addView(clipboardKey, LinearLayout.LayoutParams(dp(36), -1))
+
         updateKey.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -372,11 +466,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             updateIcon.apply {
                 setImageResource(R.drawable.ic_update)
                 imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             addView(updateIcon, LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(4) })
             updateText.apply {
-                useInter(600)
+                useKeyFont(600, paints.usePlexFont)
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
                 setTextColor(0xFFFFFFFF.toInt())
                 maxLines = 1
@@ -390,79 +484,180 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             marginEnd = dp(4)
         })
         menuKey.apply {
-            useInter(550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            useKeyFont(550, paints.usePlexFont); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             setOnClickListener { host.flushRollover(); if (choosing) host.closePanel() else host.openMenu() }
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
+            visibility = if (compact) GONE else GONE
         }
-        idleRow.addView(menuKey, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, -1))
-        if (compact) menuKey.visibility = GONE
+        idleRow.addView(menuKey, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, -1))
+
         clipKeysRow.gravity = Gravity.CENTER_VERTICAL
         listOf(clipCopy, clipPaste, clipHistory).forEach { clipKeysRow.addView(it, LinearLayout.LayoutParams(dp(36), -1)) }
         clipKeysRow.visibility = GONE
         idleRow.addView(clipKeysRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, -1))
         addView(idleRow, LayoutParams(-1, -1))
 
-        well.background = shape(color(R.color.sheet), pill / 2f)
-        well.clipToOutline = true
-        well.addView(scope, LayoutParams(-1, -1).apply { marginStart = dp(10); marginEnd = dp(10) })
-        // TalkBack says "Recording" as the bar appears and "Transcribing" when it changes (a live region:
-        // a pane title would stay behind as the keyboard window's name).
+        // Clean floating dot waveform (no box behind the dots, matching phone_3_record.png).
+        well.background = null
+        well.addView(scope, LayoutParams(-1, -1).apply { marginStart = dp(4); marginEnd = dp(4) })
         scope.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         scope.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         addView(well, LayoutParams(-1, pill, Gravity.CENTER_VERTICAL))
 
-        cancelKey.apply {
-            contentDescription = context.getString(R.string.keyboard_cancel_dictation); isFocusable = true
-            setOnClickListener { ime.cancelSpeech() }
-            addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(color(R.color.modifier)) },
-                LayoutParams(pill, pill, Gravity.CENTER))
-            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(19), dp(19), Gravity.CENTER))
-        }
-        addView(cancelKey, LayoutParams(cancelWidth, -1))
-
+        // Circular Hex button (left by default): shows brand mark + aura while idle, morphs into ✕ when recording.
         hexKey.apply {
             isFocusable = true
             clipChildren = false
             clipToPadding = false
             hexFace.isDuplicateParentStateEnabled = true
             addView(hexFace, LayoutParams(pill, pill, Gravity.CENTER))
-            mark.setImageResource(R.drawable.ic_hex_plus_mark); mark.imageTintList = null
+            mark.setImageResource(paints.hexMarkRes); mark.imageTintList = null
             addView(mark, LayoutParams(px(KeyboardMetrics.MARK), px(KeyboardMetrics.MARK), Gravity.CENTER))
-            // Drawn on top of the mark so the gliding cyan/turquoise hexagonal comet hugs the exact outer hexagon rim.
             addView(hexAura, LayoutParams(dp(42), dp(42), Gravity.CENTER))
-            check.setImageResource(R.drawable.ic_check); check.imageTintList = ColorStateList.valueOf(ink)
-            addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
-            spinner.indeterminateTintList = ColorStateList.valueOf(ink)
-            spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setOnClickListener { ime.toggleSpeech() }
+            hexCancelIcon.setImageResource(R.drawable.ic_cancel)
+            hexCancelIcon.imageTintList = ColorStateList.valueOf(ink)
+            hexCancelIcon.visibility = GONE
+            addView(hexCancelIcon, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            setOnClickListener { if (recording) ime.cancelSpeech() else ime.toggleSpeech() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
         }
         addView(hexKey, LayoutParams(hexWidth, -1))
+
+        // Circular Services button on the opposite edge (◎ idle, ✕ panel open, ✓/spinner while recording).
+        servicesKey.apply {
+            isFocusable = true
+            clipChildren = false
+            clipToPadding = false
+            servicesFace.isDuplicateParentStateEnabled = true
+            addView(servicesFace, LayoutParams(pill, pill, Gravity.CENTER))
+            servicesIcon.setImageResource(R.drawable.ic_services_grid)
+            addView(servicesIcon, LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            servicesCheck.setImageResource(R.drawable.ic_check)
+            servicesCheck.visibility = GONE
+            addView(servicesCheck, LayoutParams(dp(19), dp(19), Gravity.CENTER))
+            servicesSpinner.indeterminateTintList = ColorStateList.valueOf(paints.servicesInk)
+            servicesSpinner.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            servicesSpinner.visibility = GONE
+            addView(servicesSpinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            setOnClickListener {
+                host.flushRollover()
+                when {
+                    recording -> ime.finishSpeech()
+                    choosing -> host.closePanel()
+                    else -> host.toggleServices()
+                }
+            }
+        }
+        addView(servicesKey, LayoutParams(hexWidth, -1))
+        if (compact) servicesKey.visibility = GONE
+
+        refreshDigits(stripDigitSet)
         placeHexKey()
         showIdle(true)
+        updateHexAndServicesFaces()
     }
 
-    /** The Hex key's end of the strip: the right, where Gboard has its mic, or the left with Labs › Keyboard ›
-     * Hex key on the left. ✕ sits beside it and the recording well grows out of it towards the other end; the
-     * idle row (hint, suggestions, menu key) keeps its order in the rest. The keyboard is always laid out
-     * left to right, so start is the left. */
+    private fun shaderRuleColor(): Int = if (paints.isLightBackground) 0x28000000 else 0x40FFFFFF
+
+    /** Updates the strip's page context (digit set, whether the page already has a number row or is a pad/symbols). */
+    fun setPageContext(page: KeyboardPage) {
+        val nextDigits = page.digitSet
+        val nextDedicated = page.digits != null
+        val nextPad = page.pad != null
+        val nextSymbols = page.symbols
+        if (nextDigits != stripDigitSet) refreshDigits(nextDigits)
+        val changed = nextDedicated != pageHasDedicatedDigits || nextPad != pageIsPad || nextSymbols != pageIsSymbols
+        pageHasDedicatedDigits = nextDedicated
+        pageIsPad = nextPad
+        pageIsSymbols = nextSymbols
+        if (changed) update()
+    }
+
+    private fun refreshDigits(digits: String) {
+        stripDigitSet = digits
+        for (i in 0..9) {
+            val ch = digits.getOrElse(i) { '1' + i }
+            digitButtons[i].text = ch.toString()
+            digitButtons[i].background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                    cornerRadius = dp(7).toFloat(); setColor(paints.pressed)
+                })
+                addState(intArrayOf(), GradientDrawable().apply {
+                    cornerRadius = dp(7).toFloat(); setColor(paints.key)
+                })
+            }
+            digitButtons[i].setTextColor(paints.ink)
+            digitButtons[i].useKeyFont(500, paints.usePlexFont)
+        }
+    }
+
+    /** Places the Hex button on the left (default) or right, and the opposite-edge Services button on the other side. */
     fun placeHexKey() {
         val left = ime.feedback.hexKeyLeft
         hexKeyLeft = left
-        val edge = if (left) Gravity.START else Gravity.END
+        val hexEdge = if (left) Gravity.START else Gravity.END
+        val srvEdge = if (left) Gravity.END else Gravity.START
         fun FrameLayout.LayoutParams.ends(hexEnd: Int, otherEnd: Int) = apply {
-            marginStart = if (left) hexEnd else otherEnd; marginEnd = if (left) otherEnd else hexEnd
+            marginStart = if (left) hexEnd else otherEnd
+            marginEnd = if (left) otherEnd else hexEnd
         }
-        idleRow.layoutParams = (idleRow.layoutParams as LayoutParams).ends(side + hexWidth, side)
-        well.layoutParams = (well.layoutParams as LayoutParams).ends(
-            side + hexWidth + cancelWidth - (cancelWidth - pill) / 2 + dp(6), side + px(KeyboardMetrics.GAP / 2))
-        cancelKey.layoutParams = (cancelKey.layoutParams as LayoutParams).apply { gravity = edge }.ends(side + hexWidth, 0)
-        hexKey.layoutParams = (hexKey.layoutParams as LayoutParams).apply { gravity = edge }.ends(side, 0)
-        // Labs › Keyboard › Clipboard keys sit next to the Hex key: the idle row's end, or its start with the key on the left.
+        idleRow.layoutParams = (idleRow.layoutParams as LayoutParams).ends(side + hexWidth, side + hexWidth)
+        well.layoutParams = (well.layoutParams as LayoutParams).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = side + hexWidth + dp(6)
+            marginEnd = side + hexWidth + dp(6)
+        }
+        hexKey.layoutParams = (hexKey.layoutParams as LayoutParams).apply { gravity = hexEdge }.ends(side, 0)
+        servicesKey.layoutParams = (servicesKey.layoutParams as LayoutParams).apply { gravity = srvEdge }.ends(side, 0)
+        // Labs › Keyboard › Clipboard keys sit next to the idle row's leading side.
         val params = clipKeysRow.layoutParams
         idleRow.removeView(clipKeysRow)
-        if (left) idleRow.addView(clipKeysRow, 0, params) else idleRow.addView(clipKeysRow, params)
+        if (left) idleRow.addView(clipKeysRow, params) else idleRow.addView(clipKeysRow, 0, params)
+    }
+
+    private fun updateHexAndServicesFaces() {
+        val processing = !idle && host.lastPhase == SpeechPhase.Transcribing
+        // Hex button: brand + aura when idle; dark circle with ✕ when recording.
+        hexFace.background = if (idle) pressable(android.graphics.Color.TRANSPARENT) else pressable(paints.modifier)
+        mark.visibility = if (idle) VISIBLE else GONE
+        hexCancelIcon.visibility = if (!idle) VISIBLE else GONE
+        hexKey.contentDescription = context.getString(when {
+            idle -> R.string.keyboard_hex
+            processing -> R.string.keyboard_transcribing
+            else -> R.string.keyboard_cancel_dictation
+        })
+
+        // Services button: white/high-contrast ◎ when idle & closed, ✕ when menu/services/panel open, ✓/spinner when recording.
+        when {
+            !idle -> {
+                servicesFace.background = pressable(paints.servicesBg)
+                servicesIcon.visibility = GONE
+                servicesCheck.visibility = if (!processing) VISIBLE else GONE
+                servicesSpinner.visibility = if (processing) VISIBLE else GONE
+                servicesCheck.imageTintList = ColorStateList.valueOf(paints.servicesInk)
+                servicesKey.contentDescription = context.getString(
+                    if (processing) R.string.keyboard_transcribing else R.string.keyboard_finish_dictation
+                )
+            }
+            choosing -> {
+                servicesFace.background = pressable(paints.modifier)
+                servicesIcon.setImageResource(R.drawable.ic_cancel)
+                servicesIcon.imageTintList = ColorStateList.valueOf(paints.ink)
+                servicesIcon.visibility = VISIBLE
+                servicesCheck.visibility = GONE
+                servicesSpinner.visibility = GONE
+                servicesKey.contentDescription = context.getString(R.string.keyboard_menu_done)
+            }
+            else -> {
+                servicesFace.background = pressable(paints.servicesBg)
+                servicesIcon.setImageResource(R.drawable.ic_services_grid)
+                servicesIcon.imageTintList = ColorStateList.valueOf(paints.servicesInk)
+                servicesIcon.visibility = VISIBLE
+                servicesCheck.visibility = GONE
+                servicesSpinner.visibility = GONE
+                servicesKey.contentDescription = context.getString(R.string.services_hub_button)
+            }
+        }
     }
 
     private fun hexTouch(v: View, e: MotionEvent): Boolean {
@@ -490,7 +685,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(hold)
-                // A cancelled hold that discards plays Labs › Dictation sounds' cancel sound, as ✕ does: it is a discard.
                 if (held) { if (DictationField.cancelledHoldFinishes(ime.isInputViewShown && isShown)) ime.finishSpeech() else ime.cancelSpeech() }
                 held = false; tracking = false; v.isPressed = false
             }
@@ -498,20 +692,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         return true
     }
 
-    /** The slots left to right, as placed ([Suggestion.place], [SteadyStrip]): with what was typed among
-     * them, typed in quotes on the left then the fix (in a chip) or the likeliest word in the middle;
-     * otherwise the likeliest word in the middle and the next on the left, as Gboard and iPhone place
-     * them. The emoji always keeps the last slot (Labs › Keyboard › Emoji suggestions). */
     fun suggestions(slots: List<Suggestion?>) {
-        // Typing or swiping started: the suggestions (a swipe's word so far) matter more than the notice, which comes
-        // back in the next field.
+        if (notice?.lowPriority == true) notice = null
         if (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping) {
             notice = null
             if (autoCheckText != null) ime.clearAutoCheckOffer()
         }
         val shown = List(Suggestion.SLOTS) { slots.getOrNull(it) }
         val next = Array(Suggestion.SLOTS) { shown[it]?.text }
-        // New suggestions (a letter typed, a word picked, another field) bring them back from the tools key's swap.
         if (!next.contentEquals(offered)) toolsPinned = false
         offered = next
         var chip = -1
@@ -533,16 +721,13 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
             slotViews[i].isEnabled = s.isNotEmpty()
         }
-        // A divider only between two filled slots, and never beside the chip.
         val filled = (0..2).map { words[it].text.isNotEmpty() }
         dividers[0].visibility = if (chip == 0 || chip == 1 || !filled[0] || !filled[1]) INVISIBLE else VISIBLE
         dividers[1].visibility = if (chip == 1 || chip == 2 || !filled[1] || !filled[2]) INVISIBLE else VISIBLE
         weigh()
         update()
     }
-    /** Each slot's share of the row follows its word's width, so a short word leaves the room a long
-     * one needs; a word still wider than its share shrinks ([Word]) before it is ellipsized. A slot
-     * never falls below a tappable width. */
+
     private fun weigh() {
         for (i in 0..2) {
             val word = words[i]
@@ -553,41 +738,37 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             params.weight = weight; slotViews[i].layoutParams = params
         }
     }
-    /** [word]'s width at the strip's own size, whatever size it shrank to for its last slot. */
+
     private fun naturalWidth(word: TextView): Float {
         measurePaint.set(word.paint)
         measurePaint.textSize = dpToPx(StripText.SIZE, resources.displayMetrics)
         return measurePaint.measureText(word.text, 0, word.text.length)
     }
-    /** Compact update pill alongside the clip button; null removes it. */
+
     fun updateBadge(badge: ly.anoma.hex.updates.Updates.KeyboardBadge?) {
         if (activeUpdateBadge == badge) return
         activeUpdateBadge = badge
         update()
     }
 
-    /** The strip's Undo tool's shown or hidden. */
     fun undo(shown: Boolean) { undoing = shown; update() }
-    /** The notice showing now, if any. */
+    fun undoDelete(shown: Boolean) { undoingDelete = shown; update() }
+    fun calcResult(offer: CalcOffer?) { calc = offer; update() }
+
     val shownNotice get() = notice
-    /** Shows [notice] (or none) in the hint's place until typing starts, a tap or its ✕. */
     fun notice(notice: StripNotice?) {
         this.notice = notice
         noticeText.text = notice?.text; noticeText.contentDescription = notice?.text
         noticeClose.contentDescription = notice?.dismissLabel
         update()
     }
-    /** Android's inline autofill suggestions in the slots' place: the service's own views, in its
-     * order, which Hex lays out and never reads. [unpinned] scroll and [pinned] stay at their edge.
-     * Two empty lists bring the slots and their words back; a note or notice still has the line to
-     * itself, and the chips return after it. */
+
     fun inlineSuggestions(unpinned: List<View>, pinned: List<View>) {
         fillInline(inlineChips, unpinned)
         fillInline(inlinePinned, pinned)
         update()
     }
-    /** A chip keeps the size Android inflated it at: InlineContentView has no onMeasure, so its
-     * content would measure nothing if this row wrapped it. */
+
     private fun fillInline(row: LinearLayout, views: List<View>) {
         row.removeAllViews()
         for (view in views) {
@@ -597,7 +778,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             row.addView(view, params)
         }
     }
-    /** Shows [suggestion] in the auto-check chip, or hides it when null. */
+
     fun autoCheck(suggestion: String?) {
         autoCheckText = suggestion
         if (suggestion != null) {
@@ -610,26 +791,29 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         update()
     }
+
     fun update() {
-        // A dictation's note wins over the notice (Hex Preview's update line), which returns with the idle hint:
-        // after typing, a tap or the next dictation.
+        updateHexAndServicesFaces()
         val spoken = idle && !choosing && noting
-        val noted = idle && !choosing && notice != null && !spoken
-        val undo = idle && !choosing && undoing && !noted
-        // The service's own chips take the slots' place while it has any, and the strip shows nothing
-        // else beside them.
-        val chips = idle && !choosing && !spoken && !noted && !undo &&
+        val highNoticed = idle && !choosing && notice != null && !notice!!.lowPriority && !spoken
+        val currentCalc = idle && !choosing && !highNoticed && calc != null
+        val undoDel = idle && !choosing && !highNoticed && !currentCalc && undoingDelete
+        val undo = idle && !choosing && !highNoticed && !currentCalc && !undoDel && undoing
+        val chips = idle && !choosing && !spoken && !highNoticed && !currentCalc && !undoDel && !undo &&
             (inlineChips.childCount > 0 || inlinePinned.childCount > 0)
-        val autoCheck = idle && !choosing && !spoken && !noted && !undo && !chips && autoCheckText != null
-        val line = idle && !choosing && !chips && !undo && !noted && !autoCheck && offered.any { it != null }
+        val autoCheck = idle && !choosing && !spoken && !highNoticed && !currentCalc && !undoDel && !undo && !chips && autoCheckText != null
+        val line = idle && !choosing && !chips && !currentCalc && !undoDel && !undo && !highNoticed && !autoCheck && offered.any { it != null }
+        val idleMode = ime.feedback.idleBarMode
+        val forcedTools = idle && !choosing && !compact && !ime.engine.secure && idleMode == IdleBarMode.Tools &&
+            !line && !chips && !currentCalc && !undoDel && !undo && !highNoticed && !autoCheck
         val swap = line && ime.feedback.toolsBetweenWords && ime.feedback.keyboardTools && !ime.engine.secure && !compact
         val pinned = swap && toolsPinned
         val show = line && !pinned
-        // Suggestions taking the line (typing started) use up any live copy it offered without re-entering update().
         if (show) activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt, notify = false) }
-        val liveBusy = !idle || choosing || spoken || show || chips || undo || noted || autoCheck
+        val liveBusy = !idle || choosing || spoken || show || chips || undo || highNoticed || autoCheck || currentCalc || undoDel || forcedTools
         val live = if (!liveBusy && ime.feedback.offerCopied) ime.freshLiveClip() else null
-        val otpBusy = !idle || choosing || spoken || noted || undo || chips || autoCheck || show || pinned || live != null
+        val otpBusy = !idle || choosing || spoken || highNoticed || undo || chips || autoCheck || show || pinned || live != null ||
+            currentCalc || undoDel || forcedTools
         val freshOtp = if (live != null) null else OtpCode.offer(
             enabled = ime.feedback.otpFromClipboard,
             history = ime.feedback.clipboardHistory,
@@ -638,38 +822,45 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             fresh = { ClipboardHistory.freshOtp(context) },
         )
         showOtp(freshOtp)
-        val busy = !idle || choosing || show || chips || undo || noted || autoCheck || freshOtp != null || hint != holdHint
+        val busy = !idle || choosing || show || chips || undo || highNoticed || autoCheck || freshOtp != null ||
+            hint != holdHint || currentCalc || undoDel || forcedTools
         if (show) copy?.let { ClipboardHistory.offered(it.copiedAt) }
         val fresh = if (live != null) null else JustCopied.offer(enabled = ime.feedback.offerCopied,
             history = ime.feedback.clipboardHistory, tools = ime.feedback.keyboardTools, busy = busy,
             secure = { ime.engine.secure }, fresh = { ClipboardHistory.fresh(context) })
         showCopy(live, fresh)
-        val tools = if (live != null || fresh != null || freshOtp != null) emptyList() else KeyboardTools.tools(enabled = ime.feedback.keyboardTools,
-            busy = busy, secure = { ime.engine.secure },
-            emoji = { !compact && ime.engine.emojiAvailable }, canUndo = { ime.engine.canUndoAutocorrection },
-            clipboard = { ime.hasClipboard() }, history = { ime.feedback.clipboardHistory })
-            // The strip without keys has no page for the clipboard history (it opens the Hex menu's page).
-            .filter { !compact || it != StripTool.Clipboard }
-        // Labs › Keyboard › Clipboard keys: only beside the hint, suggestions or Undo dictation, never doubling Keyboard
-        // tools or the copy chip, nor squeezing a note, a notice or the password manager's chips; the strip without keys
-        // has none.
+        val tools = if (live != null || fresh != null || freshOtp != null || currentCalc || undoDel) emptyList() else {
+            val wantTools = ime.feedback.keyboardTools || forcedTools
+            KeyboardTools.tools(enabled = wantTools,
+                busy = busy && !forcedTools, secure = { ime.engine.secure },
+                emoji = { !compact && ime.engine.emojiAvailable }, canUndo = { ime.engine.canUndoAutocorrection },
+                clipboard = { ime.hasClipboard() }, history = { ime.feedback.clipboardHistory })
+                .filter { !compact || it != StripTool.Clipboard }
+        }
         val clipKeys = ClipboardKeys.keys(enabled = ime.feedback.clipboardKeys && !compact,
-            free = idle && !choosing && !spoken && !noted && !chips && !autoCheck && freshOtp == null && tools.isEmpty() && fresh == null && live == null,
+            free = idle && !choosing && !spoken && !highNoticed && !chips && !autoCheck && freshOtp == null && tools.isEmpty() &&
+                fresh == null && live == null && !currentCalc && !undoDel,
             secure = { ime.engine.secure }, history = { ime.feedback.clipboardHistory })
+        val lowNotice = idle && !choosing && notice != null && notice!!.lowPriority && !spoken &&
+            !currentCalc && !undoDel && !undo && !chips && !autoCheck && !line && freshOtp == null &&
+            live == null && fresh == null && tools.isEmpty() && clipKeys.isEmpty()
+        val noted = highNoticed || lowNotice
         clipKeysRow.visibility = if (clipKeys.isNotEmpty()) VISIBLE else GONE
         clipCopy.visibility = if (ClipKey.Copy in clipKeys) VISIBLE else GONE
         clipPaste.visibility = if (ClipKey.Paste in clipKeys) VISIBLE else GONE
         clipHistory.visibility = if (ClipKey.Clipboard in clipKeys) VISIBLE else GONE
         noticeRow.visibility = if (noted) VISIBLE else GONE
+        calcRow.visibility = if (currentCalc) VISIBLE else GONE
+        if (currentCalc && calc != null) {
+            calcChip.text = context.getString(R.string.keyboard_calc_chip, calc!!.result)
+            calcChip.contentDescription = context.getString(R.string.keyboard_insert_calc_result)
+        }
+        undoDeleteRow.visibility = if (undoDel) VISIBLE else GONE
         undoBox.visibility = if (undo) VISIBLE else GONE
-        // A note that came with text ("Stopped at 1 minute") shares the line with Undo, which then takes only its width,
-        // and the menu key shrinks to ⋯ as it does beside suggestions, so the note isn't cut short.
         val shared = undo && spoken
         (undoBox.layoutParams as LinearLayout.LayoutParams).apply {
             if ((weight == 0f) != shared) { width = if (shared) LinearLayout.LayoutParams.WRAP_CONTENT else 0; weight = if (shared) 0f else 1f; undoBox.layoutParams = this }
         }
-        // Beside a note, Undo is its ↶ alone, named for TalkBack, so the note can be read whole (on two lines if it
-        // needs them) at 360 dp and large text; once the note goes, the chip has its words again.
         val look = undoLook(shared)
         if (undoChip.text.isEmpty() == look.label) {
             undoChip.text = if (look.label) context.getString(R.string.keyboard_undo_dictation) else ""
@@ -678,8 +869,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             undoChip.setPadding(dp(if (look.label) 12 else 13), 0, dp(if (look.label) 14 else 13), 0)
         }
         if (statusText.maxLines != look.noteLines) {
-            // Two lines of 14 dp fit the strip's 44 dp only set close together, and Chinese's taller lines only a little
-            // smaller: the note shrinks, down to 10 dp, only as far as it must. In dp as the strip's other words.
             statusText.maxLines = look.noteLines
             statusText.includeFontPadding = look.noteLines == 1
             statusText.setLineSpacing(0f, if (look.noteLines == 1) 1f else 0.85f)
@@ -699,8 +888,15 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolPaste.visibility = if (StripTool.Paste in tools) VISIBLE else GONE
         toolClipboard.visibility = if (StripTool.Clipboard in tools) VISIBLE else GONE
         toolUndo.visibility = if (StripTool.Undo in tools) VISIBLE else GONE
-        statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null) VISIBLE else GONE
-        val showAssistant = showAssistantButton(
+        // Idle numbers row: centered 1..0 / ١..٠ when idle, letters page without dedicated number row, not in password fields.
+        val freeForNumbers = idle && !choosing && !compact && !show && !chips && !undo && !undoDel && !currentCalc &&
+            !noted && !autoCheck && freshOtp == null && live == null && fresh == null && tools.isEmpty() &&
+            clipKeys.isEmpty() && !ime.engine.secure
+        val showIdleNumbers = freeForNumbers && !lowNotice && idleMode == IdleBarMode.Numbers &&
+            !pageHasDedicatedDigits && !pageIsPad && !pageIsSymbols
+        idleNumbersRow.visibility = if (showIdleNumbers) VISIBLE else GONE
+
+        assistantKey.visibility = if (!showIdleNumbers && showAssistantButton(
             assistantReady = ime.assistantReady,
             secure = ime.engine.secure,
             learnsTyping = ime.engine.learnsTyping,
@@ -714,12 +910,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             live = live != null,
             chips = chips,
             noted = noted,
-        )
-        assistantKey.visibility = if (showAssistant) VISIBLE else GONE
-        val showClipboardKey = idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
-            !show && !chips && !undo && !noted && !autoCheck && live == null && fresh == null && freshOtp == null &&
-            tools.isEmpty() && clipKeys.isEmpty()
+        )) VISIBLE else GONE
+        val showClipboardKey = !showIdleNumbers && idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
+            !show && !chips && !undo && !undoDel && !currentCalc && !noted && !autoCheck && live == null && fresh == null &&
+            freshOtp == null && tools.isEmpty() && clipKeys.isEmpty()
         clipboardKey.visibility = if (showClipboardKey) VISIBLE else GONE
+
         val badge = activeUpdateBadge
         val showUpdate = showUpdateButton(
             hasBadge = badge != null,
@@ -729,7 +925,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             secure = ime.engine.secure,
             showSuggestions = show,
             chips = chips,
-            undo = undo,
+            undo = undo || undoDel,
             noted = noted,
             autoCheck = autoCheck,
             live = live != null,
@@ -741,7 +937,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         updateKey.visibility = if (showUpdate) VISIBLE else GONE
         if (showUpdate && badge != null) {
             val showLabel = showUpdateBadgeText(
-                showSuggestions = show,
+                showSuggestions = show || showIdleNumbers,
                 downloading = badge.downloading,
                 readyToInstall = badge.readyToInstall,
             )
@@ -749,62 +945,34 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             if (showLabel) updateText.text = badge.label
             val iconLp = updateIcon.layoutParams as LinearLayout.LayoutParams
             val wantMargin = if (showLabel) dp(4) else 0
-            if (iconLp.marginEnd != wantMargin) {
-                iconLp.marginEnd = wantMargin
-                updateIcon.layoutParams = iconLp
-            }
+            if (iconLp.marginEnd != wantMargin) { iconLp.marginEnd = wantMargin; updateIcon.layoutParams = iconLp }
             val keyLp = updateKey.layoutParams as LinearLayout.LayoutParams
             val wantWidth = if (showLabel) LinearLayout.LayoutParams.WRAP_CONTENT else dp(28)
-            if (keyLp.width != wantWidth) {
-                keyLp.width = wantWidth
-                updateKey.layoutParams = keyLp
-            }
+            if (keyLp.width != wantWidth) { keyLp.width = wantWidth; updateKey.layoutParams = keyLp }
             if (showLabel) updateKey.setPadding(dp(8), 0, dp(10), 0) else updateKey.setPadding(0, 0, 0, 0)
             updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
         }
+        val showStatusHint = idle && !show && !showIdleNumbers && !chips && (!undo || spoken) && !undoDel && !currentCalc &&
+            !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null
+        statusText.visibility = if (showStatusHint) VISIBLE else GONE
         val auraActive = showHexAura(idle = idle, choosing = choosing, secure = ime.engine.secure)
-        val updateHighlight = showUpdateDot(
-            hasBadge = badge != null,
-            idle = idle,
-            choosing = choosing,
-            secure = ime.engine.secure,
-        )
+        val updateHighlight = showUpdateDot(hasBadge = badge != null, idle = idle, choosing = choosing, secure = ime.engine.secure)
         hexAura.setAura(active = auraActive, highlighted = updateHighlight)
         styleMenuHeader(choosing)
-        menuKey.text = context.getString(when {
-            choosing -> R.string.keyboard_menu_done
-            show || shared || chips || autoCheck || freshOtp != null || live != null || fresh != null || clipKeys.isNotEmpty() || showAssistant || showClipboardKey || showUpdate -> R.string.keyboard_menu_more
-            else -> R.string.keyboard_menu_open
-        })
-        menuKey.contentDescription = context.getString(if (choosing) R.string.keyboard_menu_done else R.string.keyboard_menu)
     }
 
-    /** While the Hex menu is open, anchor its title on the left of the LTR strip and style «تم» as a pill so they never
-     * collide across the strip. */
     private fun styleMenuHeader(open: Boolean) {
         if (open) {
-            statusText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            statusText.gravity = Gravity.CENTER_VERTICAL or (if (hexKeyLeft) Gravity.RIGHT else Gravity.LEFT)
             statusText.setTextColor(ink)
             statusText.setPadding(dp(12), 0, dp(12), 0)
-            menuKey.background = shape(key, dp(14).toFloat())
-            menuKey.setPadding(dp(12), 0, dp(12), 0)
-            if ((menuKey.layoutParams as? LinearLayout.LayoutParams)?.height != dp(30)) {
-                menuKey.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
-                    gravity = Gravity.CENTER_VERTICAL; marginStart = dp(4); marginEnd = dp(4)
-                }
-            }
         } else {
             statusText.gravity = Gravity.CENTER_VERTICAL
             statusText.setTextColor(quiet)
             statusText.setPadding(dp(10), 0, dp(4), 0)
-            if (menuKey.background != null) {
-                menuKey.background = null
-                menuKey.setPadding(dp(8), 0, dp(8), 0)
-                menuKey.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
-            }
         }
     }
-    /** The copy pill shows [live] or [fresh] (centered text pill or image thumbnail), and goes by itself once 2 minutes old. */
+
     private fun showCopy(live: LiveClip?, fresh: CopiedText?) {
         if (live != activeLiveCopy || fresh != copy) {
             removeCallbacks(copyExpired)
@@ -814,8 +982,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 live is LiveClip.Text -> {
                     val label = LiveClipRules.chipLabel(live.text, ime.feedback.otpFromClipboard)
                     copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
-                    copyLabel.text = label
-                    copyLabel.visibility = VISIBLE
+                    copyLabel.text = label; copyLabel.visibility = VISIBLE
                     copyPill.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
                     postDelayed(copyExpired, (live.copiedAt + LiveClipRules.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
                 }
@@ -824,13 +991,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                     val bmp = ime.liveClipThumbnail(live.uri, live.copiedAt)
                     if (bmp != null) {
                         copyThumb.setImageBitmap(bmp); copyThumb.tag = keyTag
-                        copyThumb.visibility = VISIBLE
-                        copyLabel.visibility = GONE
+                        copyThumb.visibility = VISIBLE; copyLabel.visibility = GONE
                     } else {
-                        copyThumb.setImageBitmap(null); copyThumb.tag = null
-                        copyThumb.visibility = GONE
-                        copyLabel.text = context.getString(R.string.keyboard_copied_image)
-                        copyLabel.visibility = VISIBLE
+                        copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
+                        copyLabel.text = context.getString(R.string.keyboard_copied_image); copyLabel.visibility = VISIBLE
                     }
                     copyPill.contentDescription = context.getString(R.string.keyboard_copied_image)
                     postDelayed(copyExpired, (live.copiedAt + LiveClipRules.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
@@ -838,8 +1002,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 fresh != null -> {
                     val label = JustCopied.label(fresh.text)
                     copyThumb.setImageBitmap(null); copyThumb.tag = null; copyThumb.visibility = GONE
-                    copyLabel.text = label
-                    copyLabel.visibility = VISIBLE
+                    copyLabel.text = label; copyLabel.visibility = VISIBLE
                     copyPill.contentDescription = context.getString(R.string.keyboard_paste_copied, label)
                     postDelayed(copyExpired, (fresh.copiedAt + JustCopied.FRESH_MS - System.currentTimeMillis()).coerceAtLeast(0) + 1)
                 }
@@ -848,18 +1011,16 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 }
             }
         } else if (live is LiveClip.Image) {
-            // Thumbnail may finish decoding after the image chip is already shown.
             val keyTag = live.uri to live.copiedAt
             val bmp = ime.liveClipThumbnail(live.uri, live.copiedAt)
             if (bmp != null && copyThumb.tag != keyTag) {
                 copyThumb.setImageBitmap(bmp); copyThumb.tag = keyTag
-                copyThumb.visibility = VISIBLE
-                copyLabel.visibility = GONE
+                copyThumb.visibility = VISIBLE; copyLabel.visibility = GONE
             }
         }
         copyRow.visibility = if (live != null || fresh != null) VISIBLE else GONE
     }
-    /** The OTP chip shows [fresh] (or goes), and goes by itself once the copy is 5 minutes old. */
+
     private fun showOtp(fresh: FreshOtp?) {
         if (fresh != otp) {
             removeCallbacks(otpExpired)
@@ -871,61 +1032,41 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         otpRow.visibility = if (fresh != null) VISIBLE else GONE
     }
-    /** The menu opened: the hint line shows its page's title and goes back a page when tapped. */
+
     fun menuOpened() { statusText.isClickable = true }
     fun menuClosed() { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
     fun title(text: String) { statusText.text = text }
 
-    /** Shows [phase]'s strip; [note] says [hint] is a dictation's note. The caller has already closed the menu if
-     * dictation is running. */
     fun status(phase: SpeechPhase, hint: String, menuVisible: Boolean, note: Boolean = false) {
         this.hint = hint
         noting = note && phase == SpeechPhase.Idle
         val wasIdle = idleRow.visibility == VISIBLE
         idle = phase == SpeechPhase.Idle
-        val processing = phase == SpeechPhase.Transcribing
         if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
-        spinner.visibility = if (processing) VISIBLE else GONE
-        check.visibility = if (!idle && !processing) VISIBLE else GONE
-        hexKey.contentDescription = context.getString(when {
-            idle -> R.string.keyboard_hex
-            processing -> R.string.keyboard_transcribing
-            else -> R.string.keyboard_finish_dictation
-        })
-        // Set just after the bar shows, so the live region announces it.
-        val state = context.getString(if (processing) R.string.keyboard_transcribing else R.string.keyboard_recording)
+        updateHexAndServicesFaces()
+        val state = context.getString(if (phase == SpeechPhase.Transcribing) R.string.keyboard_transcribing else R.string.keyboard_recording)
         if (idle) scope.contentDescription = null else scope.postDelayed({ if (!this.idle) scope.contentDescription = state }, 200)
         if (idle || phase == SpeechPhase.Opening) scope.clear()
     }
-    /** Before [status]: this phase's hint and whether it is idle, so the caller can close the menu first. */
+
     fun prepare(phase: SpeechPhase, hint: String) { this.hint = hint; idle = phase == SpeechPhase.Idle }
     fun setLevel(value: Float) = scope.push(value)
 
-    /** Idle: suggestions and the Hex mark. Dictating: the mark is ✓ and the well grows out of it, leftwards (or
-     * rightwards with the Hex key on the left). */
     private fun showIdle(idle: Boolean) {
         reveal?.cancel(); reveal = null
         idleRow.visibility = if (idle) VISIBLE else GONE
         well.visibility = if (idle) GONE else VISIBLE
-        cancelKey.visibility = if (idle) GONE else VISIBLE
-        mark.visibility = if (idle) VISIBLE else GONE
-        hexFace.background = if (idle) pressable(android.graphics.Color.TRANSPARENT) else pressable(key)
         well.clipBounds = null
+        updateHexAndServicesFaces()
         if (idle || !ValueAnimator.areAnimatorsEnabled()) return
-        cancelKey.alpha = 0f
+        well.alpha = 0f
         reveal = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 240; interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                val f = it.animatedValue as Float
-                val w = well.width
-                if (w > 0) well.clipBounds = if (hexKeyLeft) Rect(0, 0, (w * f).roundToInt(), well.height)
-                    else Rect((w * (1 - f)).roundToInt(), 0, w, well.height)
-                cancelKey.alpha = f
-            }
+            duration = 220; interpolator = DecelerateInterpolator()
+            addUpdateListener { well.alpha = it.animatedValue as Float }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (reveal === animation) { well.clipBounds = null; cancelKey.alpha = 1f; reveal = null }
+                    if (reveal === animation) { well.alpha = 1f; reveal = null }
                 }
             })
             start()
@@ -948,15 +1089,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         removeCallbacks(copyExpired)
         removeCallbacks(otpExpired)
         cancelGestures()
-        reveal?.cancel(); reveal = null; well.clipBounds = null
+        reveal?.cancel(); reveal = null
         super.onDetachedFromWindow()
     }
 
-    /** A slot's word: [StripText.SIZE] when it fits, smaller (down to [StripText.MIN]) before the
-     * strip ellipsizes it. The slot's width arrives as the measure spec, so nothing waits for layout. */
     private class Word(context: Context) : TextView(context) {
         private val measure = TextPaint()
-
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
                 val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
@@ -971,7 +1109,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
     }
 
-    /** One of the strip's tools: its icon on the strip's line, with the cancel key's round press. */
     private fun toolButton(res: Int, label: Int, action: () -> Unit) = FrameLayout(context).apply {
         isFocusable = true; contentDescription = context.getString(label)
         addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(android.graphics.Color.TRANSPARENT) },
@@ -979,21 +1116,18 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         addView(icon(res), LayoutParams(dp(19), dp(19), Gravity.CENTER))
         setOnClickListener { host.flushRollover(); action() }
     }
+
     private fun icon(res: Int) = ImageView(context).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(ink) }
     private fun shape(fill: Int, radius: Float) = GradientDrawable().apply { setColor(fill); cornerRadius = radius }
-    private fun pressable(fill: Int) = android.graphics.drawable.StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color(R.color.pressed)) })
+    private fun pressable(fill: Int) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(paints.pressed) })
         addState(intArrayOf(), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill) })
     }
 }
 
-/** [size] in dp as pixels. The strip's words are in dp, not sp: as Gboard's suggestions (Gboard 15.1, emulator),
- * they keep their size whatever the system font size, so a larger font never crowds the strip. */
 private fun dpToPx(size: Float, metrics: DisplayMetrics): Float =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, size, metrics)
 
-/** How Undo dictation looks beside the hint line: while a dictation's note shares the line ([shared]) the chip is its
- * ↶ alone and the note may take two lines; otherwise the chip says "Undo dictation" and the line is one. */
 internal data class UndoLook(val label: Boolean, val noteLines: Int)
 internal fun undoLook(shared: Boolean) = if (shared) UndoLook(label = false, noteLines = 2) else UndoLook(label = true, noteLines = 1)
 
@@ -1034,14 +1168,12 @@ internal fun showUpdateButton(
     !chips && !undo && !noted && !autoCheck && !live && !fresh && !freshOtp &&
     toolsEmpty && clipKeysEmpty
 
-/** Full text pill when the strip is free or actively downloading; compact glowing icon pill alongside suggestions. */
 internal fun showUpdateBadgeText(
     showSuggestions: Boolean,
     downloading: Boolean,
     readyToInstall: Boolean,
 ): Boolean = !showSuggestions || downloading
 
-/** Subtle turquoise/emerald dot on the Hex key whenever an update is available outside password/recording states. */
 internal fun showUpdateDot(
     hasBadge: Boolean,
     idle: Boolean,
@@ -1049,8 +1181,6 @@ internal fun showUpdateDot(
     secure: Boolean,
 ): Boolean = hasBadge && idle && !choosing && !secure
 
-/** How the Hex key's turquoise update glow should render: hidden when no update is offered, pulsing when the system
- * allows animations, or a steady visible ring when Android's animator duration scale is 0. */
 internal enum class UpdatePulseMode { Off, Static, Animated }
 
 internal fun updatePulseMode(active: Boolean, animatorsEnabled: Boolean): UpdatePulseMode = when {

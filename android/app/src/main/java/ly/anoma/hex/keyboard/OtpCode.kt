@@ -50,7 +50,7 @@ internal object OtpCode {
 
     /** Picks the newest copied entry (never `.first()`, which puts pinned items ahead of newer copies). */
     fun fresh(items: List<CopiedText>, now: Long, dismissed: Long): FreshOtp? {
-        val latest = items.filter { !it.isImage }.maxByOrNull { it.copiedAt } ?: return null
+        val latest = items.filter { !it.isImage && !it.hidden }.maxByOrNull { it.copiedAt } ?: return null
         if (latest.copiedAt <= dismissed || !isFresh(latest.copiedAt, now)) return null
         val code = find(latest.text) ?: return null
         return FreshOtp(code, latest.copiedAt)

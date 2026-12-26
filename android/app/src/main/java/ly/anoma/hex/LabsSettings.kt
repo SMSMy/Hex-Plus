@@ -71,7 +71,6 @@ internal fun activeLabsCounts(
         typing.hexKeyLeft,
         typing.volumeInMenu,
         typing.recentLanguagesFirst,
-        typing.keyColors,
         typing.customHeight,
         typing.keyClickVolume || typing.silentKeys,
         typing.keyVibration,
@@ -390,12 +389,8 @@ internal fun LabsAppearancePage(
         Label(stringResource(R.string.labs_section_look_feel), muted = true, size = 14,
             mod = Modifier.padding(start = 16.dp))
         Card {
-            Toggle(stringResource(R.string.key_colors), null, keyColors) { typing.keyColors = it }
-            if (keyColors) {
-                Rule()
-                Entry(stringResource(R.string.key_color), value = stringResource(keyColor.label),
-                    action = openKeyColors)
-            }
+            Entry(stringResource(R.string.key_colors), value = stringResource(keyColor.label),
+                action = openKeyColors)
             Rule()
             CustomHeightRows(typing, revision)
             Rule()

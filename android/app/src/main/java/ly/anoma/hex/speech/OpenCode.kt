@@ -114,6 +114,11 @@ internal class AiPreferences internal constructor(
         get() = prefs.getBoolean(KEY_LEARN, false)
         set(value) { prefs.edit().putBoolean(KEY_LEARN, value).apply() }
 
+    /** System text selection menu (ACTION_PROCESS_TEXT Fix & Translate). Off by default; aliases disabled in manifest. */
+    var processText: Boolean
+        get() = prefs.getBoolean(KEY_PROCESS_TEXT, false)
+        set(value) { prefs.edit().putBoolean(KEY_PROCESS_TEXT, value).apply() }
+
     /** Highlights the AI settings assistant card on Home and AI settings with its dedicated turquoise accent. */
     var highlightSettingsAgent: Boolean
         get() = prefs.getBoolean(KEY_HIGHLIGHT_SETTINGS_AGENT, true)
@@ -271,6 +276,7 @@ internal class AiPreferences internal constructor(
         const val KEY_ASSISTANT = "assistant"
         const val KEY_AUTO_CHECK = "autoCheck"
         const val KEY_LEARN = "learn"
+        const val KEY_PROCESS_TEXT = "processText"
         const val KEY_HIGHLIGHT_SETTINGS_AGENT = "highlightSettingsAgent"
         const val KEY_ABOUT = "about"
         const val KEY_TOOLS = "tools"

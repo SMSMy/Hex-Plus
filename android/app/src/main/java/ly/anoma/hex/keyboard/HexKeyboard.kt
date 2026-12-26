@@ -81,6 +81,7 @@ import ly.anoma.hex.typing.FastTaps
 import ly.anoma.hex.typing.ImportedWords
 import ly.anoma.hex.typing.PersonalDictionary
 import ly.anoma.hex.typing.PersonalWords
+import ly.anoma.hex.typing.TextShortcuts
 import ly.anoma.hex.typing.SpatialDecoder
 import ly.anoma.hex.typing.TypingModel
 import ly.anoma.hex.typing.TypingPreferences
@@ -189,6 +190,10 @@ class HexKeyboard : InputMethodService() {
         if (preferences.language != null) {
             preferences.language = DictationLanguage.matching(target.code)
         }
+        if (feedback.appProfiles && AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
+                engine.secure, engine.learnsTyping)) {
+            words.execute { AppProfiles.saveLanguage(applicationContext, fieldPackage, target.layoutCode) }
+        }
         nextEnglish = null
         engine.configureTyping()
         view?.refreshSpace()
@@ -211,11 +216,13 @@ class HexKeyboard : InputMethodService() {
         }
     }
     @Volatile private var arabicEngine: ArabicPredictor? = null
+    @Volatile private var arabicShortcuts: TextShortcuts = TextShortcuts(emptyMap())
     private var arabicEngineGen = 0
     private fun reloadArabicEngine() {
         val gen = ++arabicEngineGen
         val useImported = feedback.importedWords
         words.execute {
+            val shortcuts = TextShortcuts.readForLanguage(contentResolver, "ar")
             val loaded = runCatching {
                 val imported = if (useImported) ImportedWords.read(this) else emptyList()
                 val base = ArabicPredictor.parseDict(assets.open("arabic/dict_ar.txt").bufferedReader().use { it.readText() })
@@ -232,6 +239,7 @@ class HexKeyboard : InputMethodService() {
             main.post {
                 if (gen == arabicEngineGen) {
                     arabicEngine = loaded
+                    arabicShortcuts = shortcuts
                     engine.predictiveTextChanged()
                 }
             }
@@ -249,13 +257,17 @@ class HexKeyboard : InputMethodService() {
             swipeUnavailable = ::swipeUnavailable,
             learnWord = ::learnWord,
             arabicPredictor = { arabicEngine },
-            learnArabic = { w, prev -> ArabicLearnedStore.record(this, w, prev) })
+            learnArabic = { w, prev -> ArabicLearnedStore.record(this, w, prev) },
+            arabicShortcuts = { arabicShortcuts })
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
-        if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR) recolor()
+        if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR ||
+            key == TypingPreferences.KEY_CORNER_STYLE || key == TypingPreferences.KEY_SHADOW ||
+            key == TypingPreferences.KEYBOARD_FONT || key == TypingPreferences.KEYBOARD_BOTTOM_SPACE) recolor()
+        if (key == TypingPreferences.IDLE_BAR_MODE) { engine.predictiveTextChanged(); view?.toolsChanged() }
         if (key == TypingPreferences.NUMBER_ROW) engine.numberRowChanged()
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
@@ -299,6 +311,10 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.GLOBE_KEY) engine.configureTyping(keepWord = true)
         if (key == TypingPreferences.HOLD_SPACE) view?.refreshSpace()
         if (key == TypingPreferences.PREDICTIVE_TEXT) engine.predictiveTextChanged()
+        if (key == TypingPreferences.INLINE_CALCULATOR) {
+            if (!feedback.inlineCalculator) engine.dismissCalcResult() else engine.evaluateCalc()
+        }
+        if (key == TypingPreferences.SMART_PASTE_CLEAN_LINKS) view?.toolsChanged()
         if (key == TypingPreferences.ARABIC_LEARN_WORDS) reloadArabicEngine()
     }
     private val aiChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshAssistantReady() }
@@ -699,7 +715,7 @@ class HexKeyboard : InputMethodService() {
         if (engine.secure || !engine.learnsTyping) return
         dismissLiveClip(clip.copiedAt)
         when (clip) {
-            is LiveClip.Text -> pasteCopied(LiveClipRules.pasteText(clip.text, feedback.otpFromClipboard))
+            is LiveClip.Text -> pasteCopied(LiveClipRules.pasteText(clip.text, feedback.otpFromClipboard, feedback.smartPasteCleanLinks))
             is LiveClip.Image -> pasteImage(clip.uri, clip.localImagePath, clip.mimeType, allowSystemPasteFallback = true)
         }
     }
@@ -899,10 +915,14 @@ class HexKeyboard : InputMethodService() {
      * the keys follow a later switch, so the bar under them (Android's back and switcher) is set again to match. */
     private fun matchNavigationBar() {
         val w = window?.window ?: return
+        val bg = view?.paints?.background ?: getColor(R.color.keyboard)
+        val light = view?.paints?.isLightBackground
+            ?: resources.getBoolean(R.bool.light_bars)
+        w.setBackgroundDrawableResource(android.R.color.transparent)
         @Suppress("DEPRECATION") // Still the colour Android draws under the IME's back and switcher buttons.
-        w.navigationBarColor = getColor(R.color.keyboard)
-        val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        w.insetsController?.setSystemBarsAppearance(if (resources.getBoolean(R.bool.light_bars)) light else 0, light)
+        w.navigationBarColor = bg
+        val appearance = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        w.insetsController?.setSystemBarsAppearance(if (light) appearance else 0, appearance)
     }
     override fun onCreateInputView(): View = inputView()
 
@@ -937,7 +957,9 @@ class HexKeyboard : InputMethodService() {
         val kind = barKind()
         if (kind != null) {
             view = null; engine.surface = null
-            return VoiceBarView(this, ::tapVoice, ::cancelVoiceOnly, collapsed = kind).also { bar = it; left = false }
+            val p = KeyPaints(this, feedback.drawnKeyColor, feedback.keyCornerStyle.cornerDp,
+                feedback.keyShadow, feedback.keyboardFont.usePlex)
+            return VoiceBarView(this, p, ::tapVoice, ::cancelVoiceOnly, collapsed = kind).also { bar = it; left = false }
         }
         bar = null
         val compact = hardwareStrip()
@@ -989,9 +1011,11 @@ class HexKeyboard : InputMethodService() {
      * built again in the new colours, at once unless a dictation is running; then the next showing has them. */
     private fun recolor() {
         val old = view ?: return
-        if (old.colored(feedback.drawnKeyColor) || capture.phase != SpeechPhase.Idle) return
+        val darkNow = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (old.appearanceMatches(feedback, darkNow) || capture.phase != SpeechPhase.Idle) return
         old.cancelGestures(); old.reset()
         setInputView(inputView())
+        matchNavigationBar()
         if (!isInputViewShown) return
         engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
         Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
@@ -1018,6 +1042,15 @@ class HexKeyboard : InputMethodService() {
         fieldPackage = attribute.packageName
         fieldId = attribute.fieldId
         if (!sameEditor) nextEnglish = null
+        // Per-app typing language profile (LRU 40): restore saved Arabic/English layout for this app.
+        if (!sameEditor && feedback.appProfiles && AppProfileRules.shouldTrack(attribute.packageName, packageName,
+                feedback.bankSwitchApps, FieldTyping.of(attribute.inputType, attribute.imeOptions).secure,
+                FieldTyping.of(attribute.inputType, attribute.imeOptions).learns)) {
+            val savedLang = AppProfiles.getLanguage(this, attribute.packageName)
+            if (savedLang != null) {
+                feedback.layout = if (savedLang == "ar") Spoken.Arabic else Spoken.English
+            }
+        }
         // Another field never receives an old result: its dictation is kept to offer. An in-place restart on the
         // exact same editor while dictating (Compose recomposition, window resize) preserves the active dictation.
         field.started(attribute.packageName, sameField = sameEditor)
@@ -1059,9 +1092,10 @@ class HexKeyboard : InputMethodService() {
             viewing = true
             return
         }
-        // Settings › Keyboard › Height or Labs › Keyboard › Key colors changed while a dictation ran: the new keys
-        // now, before they show. Labs › Keyboard › Hardware keyboard's lab may have changed too: the strip or the keys.
-        if (view?.sized(feedback.heightShare) == false || view?.colored(feedback.drawnKeyColor) == false ||
+        // Settings › Keyboard › Height, Themes (color, corner, shadow, font, bottom space, night mode) changed while a
+        // dictation ran: the new keys now, before they show.
+        val darkNow = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (view?.sized(feedback.heightShare) == false || view?.appearanceMatches(feedback, darkNow) == false ||
             (view != null && view?.compact != hardwareStrip())) setInputView(inputView())
         view?.cancelGestures()
         // Another type in the same box: back to its keys, as a new field opens (configureTyping draws them).
@@ -1073,9 +1107,21 @@ class HexKeyboard : InputMethodService() {
         // Hex AR's compact update pill in the strip (Play/preview notice line stays for diagnostics).
         Updates.keyboardShown(this, engine.secure) { view?.updateBadge(it) }
         if (BuildConfig.DIAGNOSTICS) Diagnostics.keyboardShown(this, info.packageName, engine.secure) { view?.notice(it) }
+        offerCoachTip()
         viewing = true
         watchClipboard()
         offerKept()
+    }
+    private fun offerCoachTip() {
+        val v = view ?: return
+        CoachTips.recordOpen(this)
+        if (capture.phase != SpeechPhase.Idle || engine.secure || v.compact || !feedback.coachTips) return
+        if (v.shownNotice != null) return
+        val tip = CoachTips.nextTip(this, enabled = feedback.coachTips, secure = engine.secure, compact = v.compact) ?: return
+        CoachTips.markShown(this, tip)
+        val msg = getString(tip.messageRes)
+        val dismissLabel = getString(R.string.keyboard_note_dismiss)
+        v.notice(StripNotice(msg, dismissLabel, tap = {}, dismiss = { CoachTips.dismiss(this, tip) }, lowPriority = true))
     }
     /** Banking apps (OneSpan/Knox) refuse non-system third-party keyboards; switch to the phone’s keyboard for them. */
     private fun maybeSwitchForBankApp(pkg: String?): Boolean {
@@ -1132,14 +1178,15 @@ class HexKeyboard : InputMethodService() {
         // UiVersions they know; its text follows the strip's. The chip's background is set too,
         // tinted with the key colour: left out, the service draws its own white pill, and the
         // strip's light dark-mode text on it was unreadable (#2888).
+        val paints = view?.paints
         val chip = ViewStyle.Builder().setBackground(
-            Icon.createWithResource(this, R.drawable.autofill_chip).setTint(getColor(R.color.key)))
+            Icon.createWithResource(this, R.drawable.autofill_chip).setTint(paints?.key ?: getColor(R.color.key)))
             .build()
         val style = InlineSuggestionUi.newStyleBuilder()
             .setChipStyle(chip)
-            .setTitleStyle(TextViewStyle.Builder().setTextColor(getColor(R.color.ink))
+            .setTitleStyle(TextViewStyle.Builder().setTextColor(paints?.ink ?: getColor(R.color.ink))
                 .setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f).build())
-            .setSubtitleStyle(TextViewStyle.Builder().setTextColor(getColor(R.color.quiet))
+            .setSubtitleStyle(TextViewStyle.Builder().setTextColor(paints?.quiet ?: getColor(R.color.quiet))
                 .setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f).build())
             .build()
         val spec = InlinePresentationSpec.Builder(Size(widths.first, height), Size(widths.last, height))
@@ -1195,6 +1242,112 @@ class HexKeyboard : InputMethodService() {
     internal fun openKeyboardSettings() = startActivity(Intent(this, MainActivity::class.java)
         .putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_KEYBOARD)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+
+    /** Opens AI settings page (used by Services Hub when Writing Assistant is not configured yet). */
+    internal fun openAiSettings() = startActivity(Intent(this, MainActivity::class.java)
+        .putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_AI)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+
+    /** Hides the keyboard cleanly. */
+    internal fun hideKeyboard() = requestHideSelf(0)
+
+    /** Services Hub › Copy All: copies the full field (selection or entire text) to clipboard. Never in secure fields. */
+    internal fun copyAllField() {
+        if (engine.secure) return
+        val text = readAllFieldText() ?: return
+        clipboard?.setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    /** Services Hub › Cut All: copies and clears the field, saving to quick Undo Delete. Never in secure fields. */
+    internal fun cutAllField() {
+        if (engine.secure) return
+        val text = readAllFieldText() ?: return
+        clipboard?.setPrimaryClip(ClipData.newPlainText(null, text))
+        val ic = currentInputConnection ?: return
+        val ok = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                val before = ic.getTextBeforeCursor(200_000, 0)?.toString().orEmpty()
+                val after = ic.getTextAfterCursor(200_000, 0)?.toString().orEmpty()
+                if (before.isEmpty() && after.isEmpty()) {
+                    ic.commitText("", 1)
+                } else {
+                    ic.deleteSurroundingText(before.length, after.length)
+                }
+            } finally { ic.endBatchEdit() }
+        }.getOrDefault(false)
+        if (ok) {
+            engine.pasted()
+            engine.recordUndoDelete(text)
+        }
+    }
+
+    /** Services Hub › Delete All: clears the field and saves deleted text to quick Undo Delete (unless secure). */
+    internal fun deleteAllField() {
+        val ic = currentInputConnection ?: return
+        val text = if (engine.secure) null else readAllFieldText()
+        val ok = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.setComposingText("", 1)
+                val before = ic.getTextBeforeCursor(200_000, 0)?.toString().orEmpty()
+                val after = ic.getTextAfterCursor(200_000, 0)?.toString().orEmpty()
+                if (before.isEmpty() && after.isEmpty()) {
+                    ic.commitText("", 1)
+                } else {
+                    ic.deleteSurroundingText(before.length, after.length)
+                }
+            } finally { ic.endBatchEdit() }
+        }.getOrDefault(false)
+        if (ok) {
+            engine.pasted()
+            if (!text.isNullOrEmpty()) engine.recordUndoDelete(text)
+        }
+    }
+
+    private fun readAllFieldText(): String? {
+        val ic = currentInputConnection ?: return null
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        if (!selected.isNullOrEmpty()) return selected
+        val extracted = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString() }.getOrNull()
+        if (!extracted.isNullOrEmpty()) return extracted
+        val before = runCatching { ic.getTextBeforeCursor(200_000, 0)?.toString() }.getOrNull().orEmpty()
+        val after = runCatching { ic.getTextAfterCursor(200_000, 0)?.toString() }.getOrNull().orEmpty()
+        return (before + after).takeIf { it.isNotEmpty() }
+    }
+
+    /** Services Hub › Fix Wrong Layout: converts selected text (or trailing word) between Arabic layout and QWERTY. */
+    internal fun fixWrongLayout() {
+        if (engine.secure || engine.keyEventEditor) return
+        val ic = currentInputConnection ?: return
+        val style = feedback.arabicStyle
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        val before = if (selected.isNullOrEmpty()) runCatching { ic.getTextBeforeCursor(200, 0)?.toString() }.getOrNull().orEmpty() else ""
+        val source = if (!selected.isNullOrEmpty()) selected else FixLayout.extractTrailingToken(before) ?: return
+        val result = FixLayout.convert(source, style) ?: return
+        val replaced = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                if (!selected.isNullOrEmpty()) {
+                    ic.commitText(result.text, 1) == true
+                } else {
+                    ic.deleteSurroundingText(source.length, 0) == true && ic.commitText(result.text, 1) == true
+                }
+            } finally { ic.endBatchEdit() }
+        }.getOrDefault(false)
+        if (replaced) {
+            feedback.layout = result.targetLanguage
+            if (preferences.language != null) preferences.language = DictationLanguage.matching(result.targetLanguage.code)
+            if (feedback.appProfiles && AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
+                    engine.secure, engine.learnsTyping)) {
+                words.execute { AppProfiles.saveLanguage(applicationContext, fieldPackage, result.targetLanguage.layoutCode) }
+            }
+            engine.pasted()
+            view?.refreshSpace()
+        }
+    }
 
     /** Settings › Keyboard › Height or Labs › Keyboard › Custom height changed: the keys are built again at the new size, at once unless a
      * dictation is running (its bar stays until it ends; the next time the keyboard opens has them). */
@@ -1527,6 +1680,7 @@ class HexKeyboard : InputMethodService() {
         val v = view ?: return false
         return when {
             v.searchingEmoji -> { v.closeEmoji(); engine.letters(); true }
+            v.servicesOpen -> { v.closeServices(); true }
             v.assistantRequestOpen -> { v.closeAssistantRequest(returnToPanel = true); true }
             v.assistantOpen -> { v.backInPanel(); true }
             else -> false
@@ -1537,7 +1691,7 @@ class HexKeyboard : InputMethodService() {
     private var backRegistered = false
     internal fun updateBackCallback() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val active = view?.searchingEmoji == true || view?.assistantOpen == true || view?.assistantRequestOpen == true
+        val active = view?.searchingEmoji == true || view?.servicesOpen == true || view?.assistantOpen == true || view?.assistantRequestOpen == true
         if (active == backRegistered) return
         val callback = searchBack as android.window.OnBackInvokedCallback
         val dispatcher = window?.onBackInvokedDispatcher ?: return
@@ -1551,7 +1705,7 @@ class HexKeyboard : InputMethodService() {
     }
     internal fun emojiSearchOpen(open: Boolean) { updateBackCallback() }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.assistantOpen || it.assistantRequestOpen } == true) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen } == true) {
             event.startTracking(); return true
         }
         // Labs › Keyboard › Hardware keyboard: Ctrl+Space (or the shortcut picked) dictates and, in a field Hex can
@@ -1591,7 +1745,7 @@ class HexKeyboard : InputMethodService() {
         return super.onKeyDown(keyCode, event)
     }
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.assistantOpen || it.assistantRequestOpen } == true) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen } == true) {
             if (event.isTracking && !event.isCanceled) handleBack()
             return true
         }

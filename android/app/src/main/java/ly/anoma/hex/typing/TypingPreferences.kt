@@ -10,8 +10,12 @@ import ly.anoma.hex.keyboard.CustomHeight
 import ly.anoma.hex.keyboard.HardwareShortcut
 import ly.anoma.hex.keyboard.HeldDeleteWords
 import ly.anoma.hex.keyboard.HoldDelay
+import ly.anoma.hex.keyboard.IdleBarMode
 import ly.anoma.hex.keyboard.KeyClick
+import ly.anoma.hex.keyboard.KeyCornerStyle
 import ly.anoma.hex.keyboard.KeyVibration
+import ly.anoma.hex.keyboard.KeyboardBottomSpace
+import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.HoldSpace
@@ -269,10 +273,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var passwordManagerSuggestions: Boolean
         get() = prefs.getBoolean(PASSWORD_MANAGER_SUGGESTIONS, false)
         set(value) { prefs.edit().putBoolean(PASSWORD_MANAGER_SUGGESTIONS, value).apply() }
-    /** Labs › Keyboard › Hex key on the left: the strip's Hex key, ✕ and the recording bar at its left end instead
-     * of its right, for the other hand (#2800). Off by default. */
+    /** Labs › Keyboard › Hex key on the left: the strip's Hex key and the recording bar at its left end instead
+     * of its right, matching the Phone 1 reference (toggleable). On by default in Hex+. */
     var hexKeyLeft: Boolean
-        get() = prefs.getBoolean(HEX_KEY_LEFT, false)
+        get() = prefs.getBoolean(HEX_KEY_LEFT, true)
         set(value) { prefs.edit().putBoolean(HEX_KEY_LEFT, value).apply() }
     /** Labs › Keyboard › Hold space: what a still hold of the space bar does ([HoldSpace]). Its slide to move the
      * cursor, and a press that types its space, are unchanged. Change language until another is chosen, which is the
@@ -374,16 +378,56 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     val holdKeysMillis: Long get() = holdDelay.keys(holdDelayCustom)
     /** How long the space bar is held before its hold acts, from Android's [system] touch-and-hold delay. */
     fun holdSpaceMillis(system: Long): Long = holdDelay.space(system, holdDelayCustom)
-    /** Labs › Keyboard › Key colors: the keys in [keyColor]'s colours, off by default. */
+    /** Keyboard › Themes: the chosen key theme (Obsidian by default, or any of the 6 modern / 7 classic themes). */
     var keyColors: Boolean
-        get() = prefs.getBoolean(KEY_COLORS, false)
+        get() = prefs.getBoolean(KEY_COLORS, true)
         set(value) { prefs.edit().putBoolean(KEY_COLORS, value).apply() }
-    /** Labs › Keyboard › Key colors › Color: Automatic until a theme is chosen; kept while the lab is off. */
+    /** Keyboard › Themes › Color: Obsidian by default. */
     var keyColor: KeyColor
         get() = KeyColor.of(prefs.getString(KEY_COLOR, null))
         set(value) { prefs.edit().putString(KEY_COLOR, value.key).apply() }
-    /** The colours the keys are drawn in: [keyColor] while the lab is on, else Automatic. */
-    val drawnKeyColor get() = if (keyColors) keyColor else KeyColor.Automatic
+    /** The colours the keys are drawn in: [keyColor] directly (no Labs gate). */
+    val drawnKeyColor get() = keyColor
+    /** Keyboard › Themes: keycap corner shape. */
+    var keyCornerStyle: KeyCornerStyle
+        get() = KeyCornerStyle.of(prefs.getString(KEY_CORNER_STYLE, null))
+        set(value) { prefs.edit().putString(KEY_CORNER_STYLE, value.key).apply() }
+    /** Keyboard › Themes: soft bottom keycap shadow. On by default. */
+    var keyShadow: Boolean
+        get() = prefs.getBoolean(KEY_SHADOW, true)
+        set(value) { prefs.edit().putBoolean(KEY_SHADOW, value).apply() }
+    /** Keyboard › Themes: keycap font family (IBM Plex Sans Arabic by default). */
+    var keyboardFont: KeyboardFont
+        get() = KeyboardFont.of(prefs.getString(KEYBOARD_FONT, null))
+        set(value) { prefs.edit().putString(KEYBOARD_FONT, value.key).apply() }
+    /** Keyboard › Themes: what the idle strip shows when there are no active suggestions. */
+    var idleBarMode: IdleBarMode
+        get() = IdleBarMode.of(prefs.getString(IDLE_BAR_MODE, null))
+        set(value) { prefs.edit().putString(IDLE_BAR_MODE, value.key).apply() }
+    /** Keyboard › Themes: extra bottom breathing room below the keyboard. */
+    var keyboardBottomSpace: KeyboardBottomSpace
+        get() = KeyboardBottomSpace.of(prefs.getString(KEYBOARD_BOTTOM_SPACE, null))
+        set(value) { prefs.edit().putString(KEYBOARD_BOTTOM_SPACE, value.key).apply() }
+    /** Keyboard › App profiles: remember Arabic/English typing language per app (LRU 40). On by default. */
+    var appProfiles: Boolean
+        get() = prefs.getBoolean(APP_PROFILES, true)
+        set(value) { prefs.edit().putBoolean(APP_PROFILES, value).apply() }
+    /** Keyboard › Inline calculator: offer `= result` chip for arithmetic expressions in the strip. On by default. */
+    var inlineCalculator: Boolean
+        get() = prefs.getBoolean(INLINE_CALCULATOR, true)
+        set(value) { prefs.edit().putBoolean(INLINE_CALCULATOR, value).apply() }
+    /** Keyboard › Smart paste: strip tracking parameters (utm_*, fbclid, gclid, …) from pasted links. Off by default. */
+    var smartPasteCleanLinks: Boolean
+        get() = prefs.getBoolean(SMART_PASTE_CLEAN_LINKS, false)
+        set(value) { prefs.edit().putBoolean(SMART_PASTE_CLEAN_LINKS, value).apply() }
+    /** Keyboard › Share to Hex+ clipboard: enable ACTION_SEND share target. On by default. */
+    var shareToClipboard: Boolean
+        get() = prefs.getBoolean(SHARE_TO_CLIPBOARD, true)
+        set(value) { prefs.edit().putBoolean(SHARE_TO_CLIPBOARD, value).apply() }
+    /** Keyboard › Learning tips: occasional progressive tips in the strip. On by default. */
+    var coachTips: Boolean
+        get() = prefs.getBoolean(COACH_TIPS, true)
+        set(value) { prefs.edit().putBoolean(COACH_TIPS, value).apply() }
     /** Labs › Keyboard › Hardware keyboard: with a Bluetooth or USB keyboard attached, Hex keeps a strip with the mic
      * and the suggestions instead of letting Android hide the whole input view, and reads the physical keys' typing
      * through its own autocorrect ([ly.anoma.hex.keyboard.HardwareKeyboard]). Off by default; off, no physical key is
@@ -499,6 +543,16 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val KEY_VIBRATION_PERCENT = "keyVibrationPercent"
         const val KEY_COLORS = "keyColors"
         const val KEY_COLOR = "keyColor"
+        const val KEY_CORNER_STYLE = "keyCornerStyle"
+        const val KEY_SHADOW = "keyShadow"
+        const val KEYBOARD_FONT = "keyboardFont"
+        const val IDLE_BAR_MODE = "idleBarMode"
+        const val KEYBOARD_BOTTOM_SPACE = "keyboardBottomSpace"
+        const val APP_PROFILES = "appProfiles"
+        const val INLINE_CALCULATOR = "inlineCalculator"
+        const val SMART_PASTE_CLEAN_LINKS = "smartPasteCleanLinks"
+        const val SHARE_TO_CLIPBOARD = "shareToClipboard"
+        const val COACH_TIPS = "coachTips"
         const val HARDWARE_KEYBOARD = "hardwareKeyboard"
         const val HARDWARE_SHORTCUT = "hardwareShortcut"
         const val HARDWARE_SHORTCUT_HOLD = "hardwareShortcutHold"

@@ -23,8 +23,9 @@ import kotlin.math.roundToInt
 /** Stays inside the IME window; opening a choice never changes the active editor.
  * Uses the locale's own layout direction so Arabic rows read right-to-left (title on the right, switch/value/chevron
  * on the left) while English reads left-to-right, instead of inheriting the keyboard plane's forced LTR direction. */
-internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
-                          private val title: (String) -> Unit, private val close: () -> Unit) : ScrollView(context) {
+internal class SpeechMenu(context: Context, private val ime: HexKeyboard, private val paints: KeyPaints,
+                          private val title: (String) -> Unit, private val close: () -> Unit,
+                          private val openClipboardSearch: () -> Unit = {}) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
@@ -38,6 +39,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     /** Clipboard history's page; [direct]: opened from the strip's tool, so going back leaves the menu. */
     private val clipboard = ClipboardPage(
         context = context,
+        paints = paints,
         body = body,
         paste = { close(); ime.pasteCopied(it) },
         pasteImage = { path, mime -> close(); ime.pasteClipboardImage(path, mime) },
@@ -52,6 +54,8 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             )
         },
         loadThumbnail = ime::loadClipboardThumbnail,
+        cleanLinks = { ime.feedback.smartPasteCleanLinks },
+        openSearch = openClipboardSearch,
         redraw = { show(Page.Clipboard) },
     )
     private var direct = false
@@ -191,24 +195,24 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
     }
 
-    private fun cardBackground(selected: Boolean = false, pressedColor: Int = R.color.modifier): StateListDrawable {
+    private fun cardBackground(selected: Boolean = false, pressedColor: Int = paints.surfaceAlt): StateListDrawable {
         fun shape(c: Int) = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(context.getColor(c))
+            setColor(c)
         }
         return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), shape(R.color.pressed))
-            addState(intArrayOf(), shape(if (selected) pressedColor else R.color.sheet))
+            addState(intArrayOf(android.R.attr.state_pressed), shape(paints.pressed))
+            addState(intArrayOf(), shape(if (selected) pressedColor else paints.surface))
         }
     }
 
-    private fun labelText(value: String, size: Float = 15f, weight: Int = 500, colorRes: Int = R.color.ink): TextView =
+    private fun labelText(value: String, size: Float = 15f, weight: Int = 500, color: Int = paints.ink): TextView =
         TextView(context).apply {
             text = value
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
             useInter(weight)
             includeFontPadding = false
-            setTextColor(context.getColor(colorRes))
+            setTextColor(color)
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -238,7 +242,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             gravity = Gravity.CENTER_VERTICAL
         }
         texts.addView(labelText("Hex+ ${info.version}", size = 14.5f, weight = 600))
-        texts.addView(labelText(s(R.string.updates_ready), size = 12f, weight = 450, colorRes = R.color.quiet).apply {
+        texts.addView(labelText(s(R.string.updates_ready), size = 12f, weight = 450, color = paints.quiet).apply {
             setPadding(0, dp(2), 0, 0)
         })
         line.addView(texts, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -282,7 +286,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         }
         texts.addView(labelText(label))
         if (!subtitle.isNullOrEmpty()) {
-            texts.addView(labelText(subtitle, size = 12.5f, weight = 450, colorRes = R.color.quiet).apply {
+            texts.addView(labelText(subtitle, size = 12.5f, weight = 450, color = paints.quiet).apply {
                 setLineSpacing(0f, 1.1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, 0)
             })
@@ -292,17 +296,17 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         })
         if (!value.isEmpty()) {
             val cleaned = value.trimEnd(' ', '›', '‹')
-            line.addView(labelText(cleaned, size = 13f, weight = 500, colorRes = R.color.ink).apply {
+            line.addView(labelText(cleaned, size = 13f, weight = 500, color = paints.ink).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 background = GradientDrawable().apply {
                     cornerRadius = dp(8).toFloat()
-                    setColor(context.getColor(R.color.key))
+                    setColor(paints.background)
                 }
                 setPadding(dp(10), dp(4), dp(10), dp(4))
             })
         }
-        line.addView(labelText(if (isRtl) "‹" else "›", size = 18f, weight = 550, colorRes = R.color.quiet).apply {
+        line.addView(labelText(if (isRtl) "‹" else "›", size = 18f, weight = 550, color = paints.quiet).apply {
             setPaddingRelative(dp(6), 0, 0, 0)
         })
         body.addView(line, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -333,8 +337,8 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         }
         texts.addView(labelText(label))
         if (!subtitle.isNullOrEmpty()) {
-            val subColor = if (enabled && checked && activeSubtitle) R.color.toggle_on else R.color.quiet
-            texts.addView(labelText(subtitle, size = 12.5f, weight = if (enabled && checked && activeSubtitle) 500 else 450, colorRes = subColor).apply {
+            val subColor = if (enabled && checked && activeSubtitle) paints.highlight else paints.quiet
+            texts.addView(labelText(subtitle, size = 12.5f, weight = if (enabled && checked && activeSubtitle) 500 else 450, color = subColor).apply {
                 setLineSpacing(0f, 1.1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, 0)
             })
@@ -349,13 +353,14 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             background = GradientDrawable().apply {
                 cornerRadius = switchHeight / 2f
-                setColor(context.getColor(if (enabled && checked) R.color.toggle_on else R.color.modifier))
+                setColor(if (enabled && checked) paints.highlight else paints.background)
+                if (!(enabled && checked)) setStroke(maxOf(1, dp(1)), paints.rule)
             }
         }
         val thumb = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (enabled && checked) 0xFFFFFFFF.toInt() else context.getColor(R.color.quiet))
+                setColor(if (enabled && checked) 0xFFFFFFFF.toInt() else paints.quiet)
             }
         }
         track.addView(thumb, FrameLayout.LayoutParams(thumbSize, thumbSize).apply {
@@ -373,7 +378,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
-            background = cardBackground()
+            background = cardBackground(selected = true)
             setPadding(dp(4), dp(4), dp(4), dp(4))
             weightSum = 2f
         }
@@ -389,10 +394,10 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                 isFocusable = true
                 minimumHeight = dp(34)
                 setPadding(dp(8), 0, dp(8), 0)
-                setTextColor(context.getColor(if (active) R.color.ink else R.color.quiet))
+                setTextColor(if (active) paints.ink else paints.quiet)
                 background = GradientDrawable().apply {
                     cornerRadius = dp(9).toFloat()
-                    setColor(context.getColor(if (active) R.color.key else R.color.sheet))
+                    setColor(if (active) paints.surface else 0x00000000)
                 }
                 setOnClickListener { pick() }
             }
@@ -422,7 +427,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         line.addView(labelText(label, weight = if (selected) 550 else 450),
             LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         if (selected) {
-            line.addView(labelText(chosen, size = 16f, weight = 700, colorRes = R.color.toggle_on).apply {
+            line.addView(labelText(chosen, size = 16f, weight = 700, color = paints.highlight).apply {
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             })
         }

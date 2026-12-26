@@ -88,7 +88,7 @@ class SpeechRequestActivity : Activity(), OfflineScreen {
         if (!SpeechRequests.enabled(this)) { finish(); return }
         window.setDecorFitsSystemWindows(false)
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-        bar = VoiceBarView(this, ::primary, cancel = { close(sound = true) }).apply { isClickable = true }
+        bar = VoiceBarView(this, ly.anoma.hex.keyboard.KeyPaints(this, ly.anoma.hex.keyboard.KeyColor.Automatic), ::primary, cancel = { close(sound = true) }).apply { isClickable = true }
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.SpeechRequest,
             update = ::status, meter = { bar.setLevel(it) }, insert = { text, _, _, _ -> answer(text) })
         // A tap outside the bar returns nothing, as Back does.

@@ -106,10 +106,13 @@ internal class PersonalWords(private val model: TypingModel, words: Collection<S
      * a shortcut typed with a leading capital, but not all capitals, capitalises the phrase's first
      * letter; stored capitals always stay. */
     fun shortcut(typed: String): String? {
+        if (typed.isEmpty()) return null
         val stored = shortcuts[typed.lowercase()] ?: return null
+        if (stored.isEmpty()) return null
         val letters = typed.filter { it.isLetter() }
-        val leading = typed.first().isUpperCase() && (letters.length < 2 || letters != letters.uppercase())
-        return if (leading && stored.first().isLowerCase()) stored.replaceFirstChar { it.uppercase() } else stored
+        val leading = typed.first().isUpperCase() && stored.first().isLowerCase() &&
+            (letters.length < 2 || letters != letters.uppercase())
+        return if (leading) stored.replaceFirstChar { it.uppercase() } else stored
     }
 
     /** The text replacement whose shortcut ends `before` (the text before the cursor), as space, a
@@ -173,5 +176,62 @@ internal class PersonalWords(private val model: TypingModel, words: Collection<S
 
         /** The [imported] words the model doesn't already have. */
         fun newTo(model: TypingModel, imported: List<String>) = imported.filter { model.index(it.lowercase()) < 0 }
+    }
+}
+
+/** Pure-JVM text shortcut expansion for personal dictionary shortcuts (both Arabic and Latin triggers),
+ * matching the word-boundary rules used by [PersonalWords.replacement]. */
+internal class TextShortcuts(shortcuts: Map<String, String>) {
+    private val map = shortcuts.mapKeys { it.key.trim().lowercase() }.filterKeys { it.isNotEmpty() }
+    val size: Int get() = map.size
+    val isEmpty: Boolean get() = map.isEmpty()
+
+    fun shortcut(typed: String): String? {
+        if (typed.isEmpty()) return null
+        val stored = map[typed.lowercase()] ?: return null
+        if (stored.isEmpty()) return null
+        val letters = typed.filter { it.isLetter() }
+        val leading = typed.first().isUpperCase() && stored.first().isLowerCase() &&
+            (letters.length < 2 || letters != letters.uppercase())
+        return if (leading) stored.replaceFirstChar { it.uppercase() } else stored
+    }
+
+    /** Longest shortcut ending at a word boundary before [before], or null. */
+    fun replacement(before: String): Correction? {
+        if (map.isEmpty() || before.lastOrNull()?.isWhitespace() != false) return null
+        val chunk = before.takeLast(64).takeLastWhile { !it.isWhitespace() }
+        fun joins(c: Char) = c.isLetterOrDigit() || c == '\'' || c == '\u2019'
+        for (start in chunk.indices) {
+            if (start > 0 && joins(chunk[start - 1]) && joins(chunk[start])) continue
+            val typed = chunk.substring(start)
+            shortcut(typed)?.let { return Correction(typed, it) }
+        }
+        return null
+    }
+
+    companion object {
+        fun readForLanguage(resolver: ContentResolver, language: String): TextShortcuts {
+            val shortcuts = HashMap<String, String>()
+            try {
+                resolver.query(
+                    UserDictionary.Words.CONTENT_URI,
+                    arrayOf(UserDictionary.Words.WORD, UserDictionary.Words.SHORTCUT, UserDictionary.Words.LOCALE),
+                    null, null, null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext() && shortcuts.size < 5_000) {
+                        if (!PersonalWords.applies(cursor.getString(2), language)) continue
+                        val word = cursor.getString(0)?.trim().orEmpty()
+                        if (word.isEmpty()) continue
+                        val shortcut = cursor.getString(1)?.trim().orEmpty()
+                        if (shortcut.isNotEmpty() && !shortcut.equals(word, ignoreCase = true)) {
+                            shortcuts[shortcut] = word
+                        }
+                    }
+                }
+            } catch (_: RuntimeException) {
+                shortcuts.clear()
+            }
+            return TextShortcuts(shortcuts)
+        }
     }
 }

@@ -122,6 +122,16 @@ internal fun BankingSettingsPage(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Label(stringResource(R.string.banking_intro), muted = true, size = 14, lines = Int.MAX_VALUE,
             mod = Modifier.padding(horizontal = 4.dp))
+        Card {
+            Entry(
+                title = stringResource(R.string.banking_types_hint_title),
+                note = stringResource(R.string.banking_types_hint_detail),
+                value = "",
+                action = null,
+                titleLines = 2,
+                noteLines = 5,
+            )
+        }
 
         if (!notificationsAllowed) {
             Card {

@@ -56,6 +56,36 @@
         </receiver>
         <activity android:name=".TargetImePickerActivity" android:exported="false"
             android:label="@string/banking_target_title" />
+        <!-- Share target: save shared text or image directly into Hex+ encrypted clipboard history. -->
+        <activity android:name=".keyboard.ShareToClipboardActivity" android:exported="true"
+            android:label="@string/share_to_clipboard_title" android:theme="@style/HexSheet"
+            android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <!-- System text selection menu (opt-in, aliases disabled by default until enabled in AI settings). -->
+        <activity android:name=".ProcessTextActivity" android:exported="false"
+            android:theme="@style/HexSheet" android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity-alias android:name=".ProcessTextFix" android:targetActivity=".ProcessTextActivity"
+            android:exported="true" android:enabled="false" android:label="@string/process_text_fix_title">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ProcessTextTranslate" android:targetActivity=".ProcessTextActivity"
+            android:exported="true" android:enabled="false" android:label="@string/process_text_translate_title">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
         <!-- Hex words files (docs/specs/hex-words.md): opened from Files, mail or the share sheet into a review
              sheet that changes nothing until Add. Content addresses only, no BROWSABLE category. -->
         <activity android:name=".words.WordsActivity" android:exported="true" android:label="@string/words_open_label">

@@ -12,6 +12,10 @@ internal interface KeyboardSurface {
     fun shown(slots: List<Suggestion?>)
     /** Offer Undo dictation, or stop offering it. */
     fun undoDictation(shown: Boolean)
+    /** Offer inline calculator result pill, or stop offering it. */
+    fun calcResult(offer: CalcOffer?) {}
+    /** Offer Undo Delete chip, or stop offering it. */
+    fun undoDelete(shown: Boolean) {}
     /** The strip's tools changed (Labs › Keyboard › Keyboard tools): Undo follows the last autocorrection. */
     fun toolsChanged() {}
 }

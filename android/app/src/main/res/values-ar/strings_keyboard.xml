@@ -191,4 +191,38 @@
     <string name="keyboard_try_close">إخفاء شريط التجربة</string>
     <string name="arabic_layout_selected">مُختار</string>
     <string name="arabic_layout_picker_hint">انقر على أي تخطيط لتطبيقه فورًا، أو اضغط «جرّب الكيبورد» بالأسفل لتجربته مباشرة.</string>
+    <!-- شريط الكيبورد وشبكة الخدمات وإضافات الحافظة 0.3.7-plus -->
+    <string name="keyboard_undo_delete">تراجع عن الحذف</string>
+    <string name="keyboard_calc_chip">= %1$s</string>
+    <string name="keyboard_insert_calc_result">إدراج الناتج</string>
+    <string name="services_hub_title">الخدمات</string>
+    <string name="services_hub_button">الخدمات</string>
+    <string name="services_writing_assistant">مساعد الكتابة</string>
+    <string name="services_clipboard">الحافظة</string>
+    <string name="services_fix_layout">تصحيح تخطيط</string>
+    <string name="services_copy_all">نسخ الكل</string>
+    <string name="services_cut_all">قص الكل</string>
+    <string name="services_delete_all">حذف الكل</string>
+    <string name="services_dictation_options">خيارات الإملاء</string>
+    <string name="services_keyboard_settings">إعدادات الكيبورد</string>
+    <string name="services_hide_keyboard">إخفاء الكيبورد</string>
+    <string name="keyboard_clipboard_encrypted_hint">مشفّرة</string>
+    <string name="keyboard_clipboard_hidden">مخفي</string>
+    <string name="keyboard_clipboard_show">إظهار</string>
+    <string name="keyboard_clipboard_hide">إخفاء</string>
+    <string name="keyboard_copied_hidden_image">صورة مخفية</string>
+    <string name="keyboard_clipboard_clean_link">لصق رابط نظيف</string>
+    <string name="keyboard_clipboard_search_hint">البحث في الحافظة…</string>
+    <string name="keyboard_clipboard_search_none">لا توجد نتائج</string>
+    <string name="keyboard_clipboard_move_up">تحريك لأعلى</string>
+    <string name="keyboard_clipboard_move_down">تحريك لأسفل</string>
+    <string name="keyboard_clipboard_paste_compact_iban">لصق الآيبان (بدون مسافات)</string>
+    <string name="keyboard_clipboard_paste_formatted_iban">لصق الآيبان (منسّق)</string>
+    <string name="keyboard_clipboard_paste_digits">لصق رقم الهاتف فقط</string>
+    <string name="keyboard_clipboard_paste_code">لصق الرمز فقط</string>
+    <string name="coach_tip_space_language">تلميح: اسحب مفتاح المسافة جانبيًا لتبديل العربية والإنجليزية</string>
+    <string name="coach_tip_space_cursor">تلميح: اضغط مطولًا على المسافة لتحريك المؤشر</string>
+    <string name="coach_tip_services_hub">تلميح: انقر ◎ لفتح الخدمات — الحافظة، تصحيح التخطيط، الحاسبة والمزيد</string>
+    <string name="coach_tip_hold_key_hints">تلميح: اضغط مطولًا على أي حرف للهمزات والأرقام والرموز</string>
+    <string name="coach_tip_inline_calc">تلميح: اكتب 25+17 ثم انقر = في الشريط لإدراج الناتج</string>
 </resources>

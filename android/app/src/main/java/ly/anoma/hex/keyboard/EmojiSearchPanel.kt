@@ -104,7 +104,7 @@ internal fun emojiSearchStartScrollX(isRtl: Boolean, contentWidth: Int, viewport
 /** The emoji panel's search: a single ready horizontal row of matching emojis on top (Gboard-style) and the search
  * field right below it with back button + clear button, above the automatically opened keys. [pick] inserts an emoji
  * into the app's field; [clearQuery] clears the text; [close] ends the search, back to the panel. */
-internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int,
+internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int, pressed: Int,
                                private val pick: (String) -> Unit,
                                private val clearQuery: () -> Unit,
                                close: () -> Unit) : LinearLayout(context) {
@@ -112,6 +112,7 @@ internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int
     private fun dp(value: Float) = (value * density).roundToInt()
     private val ink = ink
     private val quiet = quiet
+    private val pressed = pressed
     private val results = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -236,7 +237,7 @@ internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int
             setTextColor(ink); contentDescription = name(e) ?: e; isFocusable = true
             background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat() }.let { shape ->
                 android.graphics.drawable.StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(context.getColor(R.color.emoji_pressed)) })
+                    addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(pressed) })
                     addState(intArrayOf(), shape)
                 }
             }

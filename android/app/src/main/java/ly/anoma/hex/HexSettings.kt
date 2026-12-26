@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import ly.anoma.hex.diagnostics.DiagnosticsPage
 import ly.anoma.hex.feedback.Feedback
 import ly.anoma.hex.feedback.FeedbackForm
+import ly.anoma.hex.keyboard.AppProfiles
 import ly.anoma.hex.keyboard.ArabicLayoutStyle
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.ClipboardHistory
@@ -77,7 +78,10 @@ import ly.anoma.hex.words.WordsRows
 import ly.anoma.hex.words.WordsStore
 
 private enum class Page(val title: Int) {
-    Home(R.string.app_name), Dictation(R.string.settings_dictation), Keyboard(R.string.settings_keyboard), Privacy(R.string.settings_privacy),
+    Home(R.string.app_name), Dictation(R.string.settings_dictation), Keyboard(R.string.settings_keyboard),
+    Themes(R.string.settings_themes),
+    Help(R.string.settings_help),
+    Privacy(R.string.settings_privacy),
     Labs(R.string.settings_labs),
     LabsDictation(R.string.labs_cat_dictation), LabsAppearance(R.string.labs_cat_appearance),
     LabsClipboard(R.string.labs_cat_clipboard), LabsTyping(R.string.labs_cat_typing), LabsHardware(R.string.labs_cat_hardware),
@@ -185,10 +189,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
             MainActivity.PAGE_BANKS -> Page.Banks
+            MainActivity.PAGE_AI -> Page.Ai
             MainActivity.PAGE_DIAGNOSTICS -> if (BuildConfig.DIAGNOSTICS) Page.Diagnostics else Page.Home
             else -> Page.Home
         })
     }
+    var themesFromPage by rememberSaveable { mutableStateOf(false) }
     var licence by rememberSaveable { mutableStateOf("") }
     var practice by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -197,7 +203,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     // Observe them even while trying the keyboard inside this page.
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {
-        val stores = listOf("speech", "typing", AdaptiveTouchStore.FILE, ModelChoiceStore.FILE, "ai").map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
+        val stores = listOf("speech", "typing", AdaptiveTouchStore.FILE, ModelChoiceStore.FILE, "ai", AppProfiles.PREFS)
+            .map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
         val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }
         stores.forEach { it.registerOnSharedPreferenceChangeListener(changed) }
         onDispose { stores.forEach { it.unregisterOnSharedPreferenceChangeListener(changed) } }
@@ -234,7 +241,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val signature = remember(revision) { speech.signature }
     val signatureSameLine = remember(revision) { speech.signatureSameLine }
     val soundSet = remember(revision) { speech.soundSet }
-    val keyColor = remember(revision) { typing.keyColor }
+    val keyColor = remember(revision) { typing.drawnKeyColor }
+    val appProfilesOn = remember(revision) { typing.appProfiles }
+    val inlineCalculator = remember(revision) { typing.inlineCalculator }
+    val appProfilesCount = remember(revision, appProfilesOn) { if (appProfilesOn) AppProfiles.count(context) else 0 }
+    var confirmingClearProfiles by remember { mutableStateOf(false) }
     val fastEnglish = remember(revision) { speech.fastEnglish }
     val pickModel = remember(revision) { speech.pickModel }
     // Labs › Pick the English model for this phone chose faster English dictation, and nobody turned it off since.
@@ -281,6 +292,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val swipe = remember(revision) { typing.swipe }
     val popups = remember(revision) { typing.popups }
     val haptics = remember(revision) { typing.haptics }
+    val coachTips = remember(revision) { typing.coachTips }
     // Live Labs counters for Home's Labs row.
     val quickDictation = remember(revision) { QuickDictation.enabled(context) }
     val speechRequests = remember(revision) { SpeechRequests.enabled(context) }
@@ -289,15 +301,19 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
         activeLabsCounts(speech, typing, quickDictation, speechRequests, speechRecognizer)
     }
     var settingsAgentFromAi by rememberSaveable { mutableStateOf(false) }
-    fun backTarget(p: Page): Page =
-        if (p == Page.SettingsAgent && settingsAgentFromAi) Page.Ai else p.parent
-    val showTryKeyboard = page in setOf(Page.ArabicStyle, Page.Keyboard, Page.Height, Page.SpaceSlide, Page.LabsAppearance, Page.SettingsAgent)
+    fun backTarget(p: Page): Page = when {
+        p == Page.SettingsAgent && settingsAgentFromAi -> Page.Ai
+        (p == Page.Height || p == Page.ArabicStyle) && themesFromPage -> Page.Themes
+        else -> p.parent
+    }
+    val showTryKeyboard = page in setOf(Page.Themes, Page.ArabicStyle, Page.Keyboard, Page.Height, Page.SpaceSlide, Page.LabsAppearance, Page.SettingsAgent)
     var quickTryOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(page) { if (!showTryKeyboard) quickTryOpen = false }
     var copied by remember(transcript) { mutableStateOf(false) }
     fun open(next: Page) {
         // A send in progress keeps the form; leaving it otherwise drops what was written.
         if (page == Page.Feedback && next != Page.Feedback) { if (Feedback.sending) return; Feedback.close() }
+        if (next == Page.Keyboard || next == Page.Themes) themesFromPage = false
         if (phase != SpeechPhase.Idle) cancel(); page = next
     }
     BackHandler(page != Page.Home) { open(backTarget(page)) }
@@ -446,9 +462,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             },
                         )
                         Card {
-                            listOf(Page.Dictation, Page.Keyboard, Page.Ai, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
+                            listOf(Page.Dictation, Page.Keyboard, Page.Themes, Page.Ai, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
                                 if (i != 0) Rule()
                                 when (dest) {
+                                    Page.Themes -> Entry(stringResource(dest.title), stringResource(keyColor.label), action = { open(dest) })
                                     Page.Ai -> {
                                         val aiOn = remember(revision) { ai.enabled || ai.assistant }
                                         val aiHasKey = remember(revision) { ai.hasKey }
@@ -475,6 +492,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         }
                         Card {
                             Entry(stringResource(R.string.home_keyboard_settings), value = "↗", action = systemSettings)
+                            Rule(); Entry(stringResource(R.string.settings_help), action = { open(Page.Help) })
                             Rule(); Entry(stringResource(R.string.home_run_setup), action = { setupPage(1) })
                             if (Feedback.available) { Rule(); Entry(stringResource(R.string.feedback_send_feedback), action = ::sendFeedback) }
                         }
@@ -563,6 +581,29 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 value = "›", action = { open(Page.Clipboard) })
                             Rule(); Toggle(stringResource(R.string.predictive_text), stringResource(R.string.predictive_text_detail),
                                 predictiveText, noteLines = 2) { typing.predictiveText = it }
+                            Rule(); Toggle(stringResource(R.string.app_profiles_title), stringResource(R.string.app_profiles_detail),
+                                appProfilesOn, noteLines = 2) { typing.appProfiles = it }
+                            if (appProfilesOn && appProfilesCount > 0) {
+                                Rule()
+                                if (confirmingClearProfiles) {
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Label(stringResource(R.string.app_profiles_clear_confirm), size = 14, lines = 2, mod = Modifier.weight(1f))
+                                        Action(stringResource(R.string.learn_fixes_cancel)) { confirmingClearProfiles = false }
+                                        Action(stringResource(R.string.app_profiles_clear_action)) {
+                                            AppProfiles.clear(context); confirmingClearProfiles = false
+                                        }
+                                    }
+                                } else {
+                                    Entry(
+                                        title = stringResource(R.string.app_profiles_clear),
+                                        value = appProfilesCount.toString(),
+                                        action = { confirmingClearProfiles = true },
+                                    )
+                                }
+                            }
+                            Rule(); Toggle(stringResource(R.string.inline_calculator_title), stringResource(R.string.inline_calculator_detail),
+                                inlineCalculator, noteLines = 2) { typing.inlineCalculator = it }
                             Rule(); Toggle(stringResource(R.string.arabic_learn_words), stringResource(R.string.arabic_learn_words_detail),
                                 arabicLearnWords, noteLines = 2) { typing.arabicLearnWords = it }
                             if (arabicLearnedCount > 0) {
@@ -613,10 +654,24 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 { try { context.startActivity(Intent(Settings.ACTION_USER_DICTIONARY_SETTINGS)) } catch (_: android.content.ActivityNotFoundException) {} })
                             Rule(); Toggle(stringResource(R.string.settings_popups), stringResource(R.string.settings_popups_detail), popups) { typing.popups = it }
                             Rule(); Toggle(stringResource(R.string.settings_haptics), stringResource(R.string.settings_haptics_detail), haptics) { typing.haptics = it }
+                            Rule(); Toggle(stringResource(R.string.coach_tips_title), stringResource(R.string.coach_tips_detail), coachTips, noteLines = 2) { typing.coachTips = it }
                         }
                         // With Labs › Keyboard › Test keyboard on Home, the field is on Home instead.
                         if (!testOnHome) PracticeCard(practice) { practice = it }
                     }
+                    Page.Themes -> {
+                        ThemesSettingsPage(
+                            typing = typing,
+                            revision = revision,
+                            heightSummary = if (customHeight != null)
+                                stringResource(R.string.custom_height_percent, customHeight)
+                            else stringResource(height.label),
+                            arabicStyleSummary = stringResource(arabicStyle.label),
+                            openHeight = { themesFromPage = true; open(Page.Height) },
+                            openArabicStyle = { themesFromPage = true; open(Page.ArabicStyle) },
+                        )
+                    }
+                    Page.Help -> HelpSettingsPage()
                     Page.Privacy -> {
                         // A statement, not rows that look tappable.
                         // The promise is never cut short: it wraps, with the lock beside its first line.
@@ -710,7 +765,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Entry(stringResource(it.label), value = if (ticked) "✓" else "", action = {
                                 typing.height = it
                                 if (customHeight != null) typing.customHeightPercent = it.percent
-                                open(Page.Keyboard)
+                                open(if (themesFromPage) Page.Themes else Page.Keyboard)
                             })
                         }
                     }

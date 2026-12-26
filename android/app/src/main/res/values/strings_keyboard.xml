@@ -192,4 +192,38 @@
     <string name="keyboard_try_close">Hide test keyboard</string>
     <string name="arabic_layout_selected">Selected</string>
     <string name="arabic_layout_picker_hint">Tap any layout to apply it immediately, or tap Try keyboard below to test live.</string>
+    <!-- 0.3.7-plus keyboard strip, services hub & clipboard extras -->
+    <string name="keyboard_undo_delete">Undo delete</string>
+    <string name="keyboard_calc_chip">= %1$s</string>
+    <string name="keyboard_insert_calc_result">Insert result</string>
+    <string name="services_hub_title">Services</string>
+    <string name="services_hub_button">Services</string>
+    <string name="services_writing_assistant">Writing assistant</string>
+    <string name="services_clipboard">Clipboard</string>
+    <string name="services_fix_layout">Fix layout</string>
+    <string name="services_copy_all">Copy all</string>
+    <string name="services_cut_all">Cut all</string>
+    <string name="services_delete_all">Delete all</string>
+    <string name="services_dictation_options">Dictation options</string>
+    <string name="services_keyboard_settings">Keyboard settings</string>
+    <string name="services_hide_keyboard">Hide keyboard</string>
+    <string name="keyboard_clipboard_encrypted_hint">Encrypted</string>
+    <string name="keyboard_clipboard_hidden">Hidden</string>
+    <string name="keyboard_clipboard_show">Show</string>
+    <string name="keyboard_clipboard_hide">Hide</string>
+    <string name="keyboard_copied_hidden_image">Hidden image</string>
+    <string name="keyboard_clipboard_clean_link">Paste clean link</string>
+    <string name="keyboard_clipboard_search_hint">Search clipboard…</string>
+    <string name="keyboard_clipboard_search_none">No matches</string>
+    <string name="keyboard_clipboard_move_up">Move up</string>
+    <string name="keyboard_clipboard_move_down">Move down</string>
+    <string name="keyboard_clipboard_paste_compact_iban">Paste IBAN (compact)</string>
+    <string name="keyboard_clipboard_paste_formatted_iban">Paste IBAN (formatted)</string>
+    <string name="keyboard_clipboard_paste_digits">Paste phone digits</string>
+    <string name="keyboard_clipboard_paste_code">Paste code only</string>
+    <string name="coach_tip_space_language">Tip: slide the space bar sideways to switch Arabic and English</string>
+    <string name="coach_tip_space_cursor">Tip: hold the space bar to move the cursor</string>
+    <string name="coach_tip_services_hub">Tip: tap ◎ for Services — clipboard, Fix layout, calculator, and more</string>
+    <string name="coach_tip_hold_key_hints">Tip: hold a letter key for hamzas, digits, and symbols</string>
+    <string name="coach_tip_inline_calc">Tip: type 25+17 and tap = in the strip to insert the result</string>
 </resources>

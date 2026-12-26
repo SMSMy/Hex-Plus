@@ -95,7 +95,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
     /** The keys above the bottom row on [page], the number row included. */
     private fun upperHeight(page: KeyboardPage?) = bands(page).sumOf { it.pitch } + if (page?.digits != null) digitBand.pitch else 0
-    private val bottomExtra = px(if (landscape) KeyboardMetrics.BOTTOM_LANDSCAPE else KeyboardMetrics.BOTTOM)
+    private val bottomExtra = px((if (landscape) KeyboardMetrics.BOTTOM_LANDSCAPE else KeyboardMetrics.BOTTOM) +
+        if (landscape) 0f else ime.feedback.keyboardBottomSpace.extraDp)
     private val reach = if (landscape) 0 else px(KeyboardMetrics.ROW1_REACH)
     private val side = KeyboardMetrics.SIDE * density
     private val gap = KeyboardMetrics.GAP * density
@@ -132,7 +133,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private var searchBar: EmojiSearchBar? = null
     private var search: EmojiSearchView? = null
     val searching get() = ime.engine.emojiQuery != null
-    private val typingInBar get() = searching || ime.engine.assistantQuery != null
+    private val typingInBar get() = searching || ime.engine.assistantQuery != null || ime.engine.clipboardQuery != null
     private var searchGrow = 0
     private var searchStrip = 0
     private val roll = Rollover()
@@ -182,7 +183,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         if (!spaceKey.isPressed || !spaceGesture.still || typingInBar) return@Runnable
         when (ime.feedback.holdSpace.hold) {
             HoldSpace.Hold.LanguageList -> { spaceKey.isPressed = false; spaceKey.performLongClick() }
-            HoldSpace.Hold.Trackpad -> { spaceGesture.hold(); tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent) }
+            HoldSpace.Hold.Trackpad -> { CoachTips.markUsed(context, CoachTip.SpaceCursor); spaceGesture.hold(); tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent) }
             // As the Hex key held: the key leaves the rollover, so other keys type around it, and it types no space.
             HoldSpace.Hold.Dictation -> if (ime.beginSpeech()) { talkingSpace = true; roll.up(spaceKey); clearCallout() }
         }
@@ -294,11 +295,11 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         typesOnLift(emojiKey, preview = { null }, holds = { emptyList() },
             longAction = { if (current?.symbols != true && ime.feedback.globeKey) host::openEmoji else null },
             type = { emojiKey.performClick() })
-        spaceKey = caps.cap("", context.getString(R.string.keyboard_space), caps.key, 14f) {
+        spaceKey = caps.cap("", context.getString(R.string.keyboard_space), caps.paints.space, 14f) {
             ime.engine.space(spacePoint, if (current?.symbols == false) geometry() else null); spacePoint = null
         }
         spaceKey.sound = AudioManager.FX_KEYPRESS_SPACEBAR
-        spaceKey.label?.setTextColor(quiet)
+        spaceKey.label?.setTextColor(caps.paints.spaceQuiet)
         // TalkBack's long click is one action, not a hold, so it follows the choice: dictate on and off while Hold space
         // is Dictate (as the Hex key's tap does), and the language list otherwise.
         spaceKey.setOnLongClickListener {
@@ -346,6 +347,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                         when (move) {
                             is SpaceMove.SwitchLanguage -> {
                                 removeCallbacks(holdSpace)
+                                CoachTips.markUsed(context, CoachTip.SpaceLanguage)
                                 val switchedTo = ime.switchTypingLanguage()
                                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
                                 showLanguageHint(switchedTo.label)
@@ -353,6 +355,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                             is SpaceMove.Cursor -> {
                                 // After a hold the trackpad starts at the first whole character, not on a drift under one.
                                 if (move.characters != 0 || cursorSlide != null) {
+                                    CoachTips.markUsed(context, CoachTip.SpaceCursor)
                                     val moved = (cursorSlide ?: ime.engine.cursorSlide().also { cursorSlide = it }).moveTo(move.characters)
                                     if (moved) slideTick()
                                 }
@@ -502,6 +505,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private var slidTap = false
 
     fun showPage(page: KeyboardPage) {
+        host.stripPageContext(page)
         val shown = current
         val letterSymbols = ime.feedback.letterSymbols
         val globeKey = ime.feedback.globeKey
@@ -953,10 +957,15 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val favs = favouritesRow(px(EmojiFavourites.HEIGHT))
         val gridHeight = height - if (favs?.shown == true) px(EmojiFavourites.HEIGHT) else 0
         val searchBarVisible = ime.feedback.emojiSearch
+        val nightBit = if (host.paints.isLightBackground) Configuration.UI_MODE_NIGHT_NO else Configuration.UI_MODE_NIGHT_YES
+        val emojiConfig = Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBit
+        }
+        val emojiNightCtx = ContextThemeWrapper(context.createConfigurationContext(emojiConfig), R.style.HexEmoji)
         val p = picker?.also {
             it.setRecentEmojiProvider(recents)
             it.post { it.attachHeaderSearchButton(searchBarVisible); it.scaleEmojiCells(0.78f); it.toTop() }
-        } ?: EmojiPickerView(ContextThemeWrapper(context, R.style.HexEmoji)).also { p ->
+        } ?: EmojiPickerView(emojiNightCtx).also { p ->
             p.setRecentEmojiProvider(recents)
             p.setOnEmojiPickedListener { item ->
                 // Gboard's tap as an emoji is chosen; the picker's own view plays the click.
@@ -1045,7 +1054,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun beginSearch() {
         if (!emojiOpen || searching) return
         cancelGestures()
-        val view = search ?: EmojiSearchView(context, ink, quiet, caps.key, pick = { emoji ->
+        val view = search ?: EmojiSearchView(context, ink, quiet, caps.key, host.paints.pressed, pick = { emoji ->
             tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
             ime.engine.typeIntoField(emoji)
             recents.recordSelection(emoji)
@@ -1175,6 +1184,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             if (strokeKey === k && swipe == null) forgetStroke()
             val option = if (feedback.choosing) feedback.selected() else null
             val pressed = k.isPressed; k.isPressed = false; clearCallout()
+            if (pressed && option != null) CoachTips.markUsed(context, CoachTip.HoldKeyHints)
             if (pressed) type(option)
             done()
             return pressed && option == null
@@ -1429,13 +1439,15 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         (shiftIcon?.parent?.parent as? View)?.contentDescription = shiftDescription(page)
     }
 
-    /** Labs › Key colors: in a Send, Go, Search or Done field a theme's enter key takes its action colour under a
-     * white symbol or label, as iPhone Hex's; elsewhere, and always with Automatic, it is a special key. */
+    /** Key themes: enter takes the theme's accent colour (accentReturn or Send/Go/Search/Done action fields). */
     private fun actionColors(enter: KeyCap, page: KeyboardPage, fill: Int = modifier) {
-        if (caps.paints.color == KeyColor.Automatic) return
-        val action = caps.paints.action(page.enter.action)
-        enter.fill(action ?: fill, if (action != null) caps.paints.actionPressed else caps.paints.pressed)
-        val tint = if (action != null) Color.WHITE else ink
+        val action = caps.paints.enterFill(page.enter.action)
+        if (action != null) {
+            enter.fill(action, caps.paints.enterPressed)
+        } else {
+            enter.fill(fill, caps.paints.pressed)
+        }
+        val tint = if (action != null) caps.paints.accentInk else ink
         for (v in enter.face.children) when (v) {
             is ImageView -> v.imageTintList = ColorStateList.valueOf(tint)
             is TextView -> v.setTextColor(tint)

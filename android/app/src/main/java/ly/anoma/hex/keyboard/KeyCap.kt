@@ -2,7 +2,9 @@ package ly.anoma.hex.keyboard
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
 import android.graphics.Rect
@@ -17,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import ly.anoma.hex.useInter
+import ly.anoma.hex.useKeyFont
 import kotlin.math.roundToInt
 
 /** One key. The whole view is its touch target; its padding places the drawn keycap (KeyRowLayout sets it). */
@@ -53,10 +56,28 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     }
     /** The keycap's colour, and its colour pressed: enter takes a theme's action colour in an action field. */
     fun fill(fill: Int, pressed: Int = paints.pressed) {
-        fun shape(c: Int) = GradientDrawable().apply { cornerRadius = KeyboardMetrics.CORNER * resources.displayMetrics.density; setColor(c) }
+        val density = resources.displayMetrics.density
+        val radius = paints.cornerDp * density
+        fun shape(c: Int) = GradientDrawable().apply { cornerRadius = radius; setColor(c) }
+        val shadow = paints.keyShadow && fill != Color.TRANSPARENT
+        if (!shadow) {
+            face.background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), shape(pressed))
+                addState(intArrayOf(), shape(fill))
+            }
+            return
+        }
+        val shadowInset = (1.2f * density).roundToInt().coerceAtLeast(1)
+        val pressInset = (0.6f * density).roundToInt().coerceAtLeast(1)
+        fun liftDrawable(c: Int) = LayerDrawable(arrayOf(shape(paints.shadowColor), shape(c))).apply {
+            setLayerInset(1, 0, 0, 0, shadowInset)
+        }
+        fun pressedDrawable(c: Int) = LayerDrawable(arrayOf(shape(c))).apply {
+            setLayerInset(0, 0, pressInset, 0, 0)
+        }
         face.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), shape(pressed))
-            addState(intArrayOf(), shape(fill))
+            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable(pressed))
+            addState(intArrayOf(), liftDrawable(fill))
         }
     }
     // A tap as each key goes down, as on Gboard. The click is the system's own, so it follows Touch
@@ -79,7 +100,7 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     fun hint(text: String?) {
         if (text == null) { if (hint?.visibility == VISIBLE) { hint?.visibility = GONE; requestLayout() }; return }
         val h = hint ?: TextView(context).apply {
-            useInter(500); includeFontPadding = false; setTextColor(paints.quiet)
+            useKeyFont(500, paints.usePlexFont); includeFontPadding = false; setTextColor(paints.quiet)
             face.addView(this, LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         }.also { hint = it }
         if (h.text != text || h.visibility != VISIBLE) requestLayout()
@@ -174,7 +195,7 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
         val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
         c.labelSize = size; c.labelBase = labelBase
         c.label = TextView(context).apply {
-            text = s; useInter(if (size >= 20f) 400 else 500)
+            text = s; useKeyFont(if (size >= 20f) 400 else 500, paints.usePlexFont)
             gravity = Gravity.CENTER; includeFontPadding = false
             maxLines = 1; setTextColor(ink)
             c.face.addView(this, FrameLayout.LayoutParams(-1, -1))

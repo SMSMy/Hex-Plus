@@ -8,6 +8,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
+import ly.anoma.hex.keyboard.ShareToClipboard
 import ly.anoma.hex.typing.TypingPreferences
 
 /** Settings › Keyboard › Clipboard: enable/disable history, permanent (Samsung-style) vs temporary (SwiftKey/Gboard 1h,
@@ -20,6 +21,8 @@ internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
     val images = remember(revision) { typing.clipboardImages }
     val offerCopied = remember(revision) { typing.offerCopied }
     val otp = remember(revision) { typing.otpFromClipboard }
+    val cleanLinks = remember(revision) { typing.smartPasteCleanLinks }
+    val shareToClip = remember(revision) { typing.shareToClipboard }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card {
@@ -64,7 +67,37 @@ internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
             ) {
                 typing.otpFromClipboard = it
             }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.smart_paste_clean_links),
+                note = stringResource(R.string.smart_paste_clean_links_detail),
+                on = cleanLinks,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.smartPasteCleanLinks = it
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.share_to_clipboard_title),
+                note = stringResource(R.string.share_to_clipboard_detail),
+                on = history && shareToClip,
+                enabled = history,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.shareToClipboard = it
+                ShareToClipboard.setEnabled(context, it && history)
+            }
         }
+
+        Label(
+            stringResource(R.string.clipboard_encrypted_note),
+            muted = true,
+            size = 13,
+            lines = Int.MAX_VALUE,
+            mod = Modifier.padding(horizontal = 16.dp),
+        )
 
         Label(
             stringResource(R.string.clipboard_retention_title),

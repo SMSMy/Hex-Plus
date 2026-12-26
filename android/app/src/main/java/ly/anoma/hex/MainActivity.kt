@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
         /** The keyboard's "Speed test done" line opens Labs › Diagnostics. */
         const val PAGE_DIAGNOSTICS = "diagnostics"
         const val PAGE_BANKS = "banks"
+        const val PAGE_AI = "ai"
     }
     private val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
     private val imm by lazy { getSystemService(InputMethodManager::class.java) }

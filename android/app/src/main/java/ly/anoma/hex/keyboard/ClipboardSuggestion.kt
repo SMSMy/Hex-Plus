@@ -70,9 +70,12 @@ internal object LiveClipRules {
         return ClipKind.None
     }
 
-    /** What a tap types for a copied text: OTP extracted when verification codes are enabled, else raw text. */
-    fun pasteText(raw: String, extractOtp: Boolean): String =
-        if (extractOtp) OtpCode.find(raw) ?: raw else raw
+    /** What a tap types for a copied text: OTP extracted when verification codes are enabled, smart link cleaning
+     * when enabled, else raw text. */
+    fun pasteText(raw: String, extractOtp: Boolean, cleanLinks: Boolean = false): String {
+        val base = if (extractOtp) OtpCode.find(raw) ?: raw else raw
+        return if (base === raw && cleanLinks) SmartPaste.smartTransform(raw, cleanLinks = true) else base
+    }
 
     /** The pill's label for a text clip: the OTP itself if recognized, else the first non-blank line. */
     fun chipLabel(raw: String, extractOtp: Boolean): String {

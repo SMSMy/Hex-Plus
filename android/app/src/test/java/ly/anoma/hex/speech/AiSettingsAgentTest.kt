@@ -16,13 +16,14 @@ class AiSettingsAgentTest {
         SettingId.TranslateSpeech to SettingValue.Bool(false),
         SettingId.OfferCopied to SettingValue.Bool(true),
         SettingId.KeyColor to SettingValue.Choice("automatic"),
+        SettingId.CoachTips to SettingValue.Bool(true),
         SettingId.AiAssistant to SettingValue.Bool(false),
         SettingId.AiAutoCheck to SettingValue.Bool(false),
     )
 
     @Test fun catalogCoversEveryWhitelistedSettingAndNeverExposesSecretsOrForeignLanguages() {
         assertEquals(SettingId.entries.size, SettingsCatalog.specs.size)
-        assertEquals(47, SettingId.entries.size)
+        assertEquals(58, SettingId.entries.size)
         val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
         for (id in SettingId.entries) {
             assertTrue("Prompt missing ${id.id}", prompt.contains("- ${id.id} |"))
@@ -157,7 +158,7 @@ class AiSettingsAgentTest {
 
     @Test fun honestUnsupportedAndClarifyPlans() {
         val unsupported = AiSettingsAgent.parsePlan(
-            """{"status":"unsupported","reply":"عذرًا، تغيير الخط غير متاح في Hex AR.","changes":[]}""",
+            """{"status":"unsupported","reply":"عذرًا، الإضاءة الخلفية RGB غير متاحة في Hex+ حاليًا.","changes":[]}""",
             baseSnapshot(),
         ) as SettingsPlanResult.Valid
         assertEquals(SettingsPlanStatus.Unsupported, unsupported.status)
@@ -338,5 +339,61 @@ class AiSettingsAgentTest {
         val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
         assertTrue(prompt.contains("الأرقام بالإنجليزي"))
         assertTrue(prompt.contains("arabic_latin_digits"))
+    }
+
+    @Test fun parsesAllModernThemesAndTenNewSettings() {
+        val appearanceRaw = """
+            {
+              "status": "apply",
+              "reply": "تغيير الثيم وشكل المفاتيح.",
+              "changes": [
+                {"id": "key_color", "value": "emerald"},
+                {"id": "key_corner_style", "value": "rounded"},
+                {"id": "key_shadow", "value": false},
+                {"id": "keyboard_font", "value": "system"},
+                {"id": "idle_bar_mode", "value": "tools"},
+                {"id": "keyboard_bottom_space", "value": "comfortable"}
+              ]
+            }
+        """.trimIndent()
+        val appearance = AiSettingsAgent.parsePlan(appearanceRaw, baseSnapshot()) as SettingsPlanResult.Valid
+        assertEquals(SettingsPlanStatus.Ready, appearance.status)
+        assertEquals(0, appearance.rejectedCount)
+        assertEquals(6, appearance.changes.size)
+        assertTrue(appearance.changes.any { it.id == SettingId.KeyColor && it.to == SettingValue.Choice("emerald") })
+        assertTrue(appearance.changes.any { it.id == SettingId.KeyboardFont && it.to == SettingValue.Choice("system") })
+
+        val featureRaw = """
+            {
+              "status": "apply",
+              "reply": "تفعيل المزايا الجديدة.",
+              "changes": [
+                {"id": "app_profiles", "value": true},
+                {"id": "inline_calculator", "value": true},
+                {"id": "smart_paste_clean_links", "value": true},
+                {"id": "share_to_clipboard", "value": true},
+                {"id": "process_text", "value": true},
+                {"id": "coach_tips", "value": false}
+              ]
+            }
+        """.trimIndent()
+        val features = AiSettingsAgent.parsePlan(featureRaw, baseSnapshot()) as SettingsPlanResult.Valid
+        assertEquals(SettingsPlanStatus.Ready, features.status)
+        assertEquals(0, features.rejectedCount)
+        assertEquals(6, features.changes.size)
+        for (id in listOf(SettingId.AppProfiles, SettingId.InlineCalculator, SettingId.SmartPasteCleanLinks,
+            SettingId.ShareToClipboard, SettingId.ProcessText)) {
+            assertTrue("Missing feature $id", features.changes.any { it.id == id && it.to == SettingValue.Bool(true) })
+        }
+        assertTrue(features.changes.any { it.id == SettingId.CoachTips && it.to == SettingValue.Bool(false) })
+        val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
+        for (theme in listOf("obsidian", "emerald", "graphite", "parchment", "sandstone", "lavender", "dynamic")) {
+            assertTrue("Prompt missing theme $theme", prompt.contains(theme))
+        }
+        for (id in listOf("key_corner_style", "key_shadow", "keyboard_font", "idle_bar_mode",
+            "keyboard_bottom_space", "app_profiles", "inline_calculator",
+            "smart_paste_clean_links", "share_to_clipboard", "process_text", "coach_tips")) {
+            assertTrue("Prompt missing $id", prompt.contains("- $id |"))
+        }
     }
 }

@@ -100,6 +100,7 @@ internal fun AiSettingsPage(
     val assistant = remember(revision) { ai.assistant }
     val autoCheck = remember(revision) { ai.autoCheck }
     val learn = remember(revision) { ai.learn }
+    val processText = remember(revision) { ai.processText }
     val config = remember(revision) { ai.tools }
     val usage = remember(revision) { ai.usage() }
     val visibleTools = remember(revision, config) { AiToolCatalog.visible(config).size }
@@ -276,6 +277,12 @@ internal fun AiSettingsPage(
             Toggle(stringResource(R.string.ai_learn_enable), stringResource(R.string.ai_learn_enable_detail),
                 learn, noteLines = Int.MAX_VALUE, titleLines = 2) {
                 ai.learn = it
+            }
+            Rule()
+            Toggle(stringResource(R.string.process_text_toggle_title), stringResource(R.string.process_text_toggle_detail),
+                processText, noteLines = Int.MAX_VALUE, titleLines = 2) {
+                ai.processText = it
+                ProcessTextMenu.setEnabled(context, it)
             }
             Rule()
             if (confirmingClearExamples) {

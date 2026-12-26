@@ -29,6 +29,7 @@ import ly.anoma.hex.typing.SmartQuotes
 import ly.anoma.hex.typing.SpatialDecoder
 import ly.anoma.hex.typing.Suggestion
 import ly.anoma.hex.typing.SwipeReader
+import ly.anoma.hex.typing.TextShortcuts
 import ly.anoma.hex.typing.TypingModel
 import ly.anoma.hex.typing.TypingPreferences
 import ly.anoma.hex.typing.TypingWord
@@ -65,6 +66,8 @@ internal class KeyboardEngine(
     private val arabicPredictor: (() -> ArabicPredictor?)? = null,
     /** Persists locally learned Arabic words and bigrams off the main thread. */
     private val learnArabic: ((String, String?) -> Unit)? = null,
+    /** Personal dictionary text shortcuts for the Arabic literal layout. */
+    private val arabicShortcuts: (() -> TextShortcuts?)? = null,
 ) {
     private companion object {
         /** The fix and the decoder's readings wait for this pause in typing: working them out costs a
@@ -243,6 +246,10 @@ internal class KeyboardEngine(
     private var replacingDictation = false
     private val dropDictation = Runnable { offerUndo(null) }
     private val continuation = DictationContinuation()
+    // Quick Undo Delete (10s in-memory) and Inline Calculator offer.
+    private val undoDeleteState = UndoDeleteState()
+    private val dropUndoDelete = Runnable { dismissUndoDelete() }
+    private var calcOffer: CalcOffer? = null
     // Labs › Learn from my fixes: the dictation just inserted, followed by anchors until it settles (60 s, a new
     // dictation, or leaving the field). It holds text only in memory and reports only what it saw in place.
     private val tracker = DictationTracker(target, clock) { learned?.invoke(it) }
@@ -289,6 +296,8 @@ internal class KeyboardEngine(
         tracker.finish()
         recallPendingPolish()
         edited()
+        undoDeleteState.clear()
+        surface?.undoDelete(false)
         // The previous field's word, composing region and all, is gone with it.
         composing = false; composingStart = -1; hangul.reset()
         editor = attribute
@@ -369,6 +378,8 @@ internal class KeyboardEngine(
             refreshCaps()
             // The strip's Undo tool follows the autocorrection still being right before the cursor.
             if (feedback.keyboardTools && undo != null) surface?.toolsChanged()
+            if (undoDeleteState.hasRecord && undoDeleteState.current(clock()) == null) surface?.undoDelete(false)
+            if (calcOffer != null) evaluateCalc()
             if (word == null && literalLayout && layoutLanguage() == Spoken.Arabic && !swiping) refreshIdleStrip()
         }
     }
@@ -413,7 +424,13 @@ internal class KeyboardEngine(
 
     /** Labs › Keyboard › Emoji suggestions changed: the current word's strip follows at once,
      * reading the bundled list then if it was never read. */
-    fun emojiSuggestionsChanged() { word?.let { showSuggestions(it) } }
+    fun emojiSuggestionsChanged() {
+        val w = word
+        if (w != null) showSuggestions(w)
+        else if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !symbols && !secure && !keyEventEditor && !queryActive) {
+            showArabicSuggestions()
+        }
+    }
 
     /** Labs › Keyboard › Keyboard tools (or Keyboard tools between words) changed: the strip's tools follow at once,
      * and a field with nothing before the cursor or a sentence's end before it asks for its predictions again
@@ -647,7 +664,7 @@ internal class KeyboardEngine(
         if (partial.isNotEmpty()) {
             val (prev2, prev1) = ArabicPredictor.previousWords(b)
             val words = engineAr.completions(partial, prev1, prev2, limit = 3)
-            showStrip(words.map { Suggestion(it, Suggestion.Kind.Word) })
+            showStrip(Suggestion.withEmoji(words.map { Suggestion(it, Suggestion.Kind.Word) }, emojiForArabic(partial)))
             return
         }
         // After space or empty field: next-word predictions (respecting keyboard tools emptiness rules).
@@ -655,7 +672,8 @@ internal class KeyboardEngine(
             showStrip(emptyList())
             return
         }
-        if (b.isEmpty() && KeyboardTools.showsInEmptyField(feedback.keyboardTools, b) { afterOnce() }) {
+        if (b.isEmpty() && (feedback.idleBarMode == IdleBarMode.Numbers ||
+                KeyboardTools.showsInEmptyField(feedback.keyboardTools, b) { afterOnce() })) {
             showStrip(emptyList())
             return
         }
@@ -734,6 +752,28 @@ internal class KeyboardEngine(
         return hit
     }
 
+    /** The current Arabic word's emoji when Labs › Keyboard › Emoji suggestions is on and the word names one. */
+    private fun emojiForArabic(partial: String): String? {
+        if (!feedback.emojiSuggestions) return null
+        val list = emoji ?: return null
+        val hit = list.match(partial, Spoken.Arabic.layoutCode)
+        if (hit == null && !list.requested) list.load {
+            val refresh = Runnable {
+                if (word == null && literalLayout && layoutLanguage() == Spoken.Arabic && feedback.emojiSuggestions) {
+                    showArabicSuggestions()
+                }
+            }
+            main?.post(refresh) ?: refresh.run()
+        }
+        return hit
+    }
+
+    private fun arabicShortcutFor(textBefore: String): Correction? {
+        if (!literalLayout || layoutLanguage() != Spoken.Arabic || !wordField || secure || exactField ||
+            keyEventEditor || symbols || queryActive) return null
+        return arabicShortcuts?.invoke()?.replacement(textBefore)
+    }
+
     /** Next words for the text before the cursor, capitalised as shift would be. An empty field with
      * Keyboard tools on leaves the strip's line to the tools instead of sentence starters, and so does a
      * sentence's end with Labs › Keyboard › Keyboard tools between words on too. */
@@ -742,6 +782,7 @@ internal class KeyboardEngine(
         if (literalLayout && layoutLanguage() == Spoken.Arabic) { showArabicSuggestions(before); return }
         val w = word
         showStrip(if (w != null && before != null && !symbols && canEndWord() &&
+            !(before.isEmpty() && feedback.idleBarMode == IdleBarMode.Numbers) &&
             !KeyboardTools.showsInEmptyField(feedback.keyboardTools, before) { afterOnce() } &&
             !KeyboardTools.showsAfterSentence(feedback.keyboardTools && feedback.toolsBetweenWords, before))
             w.predictions(before, capitalize = capsWanted()).map { shown(Suggestion(it, Suggestion.Kind.Next)) } else emptyList())
@@ -795,7 +836,11 @@ internal class KeyboardEngine(
     var assistantQuery: AssistantQuery? = null
         private set
 
-    private val queryActive get() = emojiQuery != null || assistantQuery != null
+    /** Live clipboard search query while the clipboard search bar is open ([searchClipboard]). */
+    var clipboardQuery: ClipboardQuery? = null
+        private set
+
+    private val queryActive get() = emojiQuery != null || assistantQuery != null || clipboardQuery != null
 
     /** The emoji search opened ([query]) or closed (null): the word in progress ends, and shift follows the search
      * (no capital to start it) or the field again. */
@@ -812,6 +857,13 @@ internal class KeyboardEngine(
         refreshCaps(force = true)
     }
 
+    /** Live clipboard search bar opened ([query]) or closed (null): keys route to the clipboard search field. */
+    fun searchClipboard(query: ClipboardQuery?) {
+        clipboardQuery = query
+        adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
+        refreshCaps(force = true)
+    }
+
     /** A pick from the emoji search goes into the app's field, as a pick from the panel does. */
     fun typeIntoField(value: String) {
         val query = emojiQuery
@@ -819,10 +871,11 @@ internal class KeyboardEngine(
         try { type(value) } finally { emojiQuery = query }
     }
 
-    /** While the emoji search or assistant request bar is open, [text] goes into its query: true when it did. */
+    /** While the emoji search, assistant request bar or clipboard search is open, [text] goes into its query: true when it did. */
     private fun searched(text: String): Boolean {
         emojiQuery?.let { it.type(text); inputDone(); return true }
         assistantQuery?.let { it.type(text); inputDone(); return true }
+        clipboardQuery?.let { it.type(text); inputDone(); return true }
         return false
     }
 
@@ -1147,6 +1200,17 @@ internal class KeyboardEngine(
         val afterSwipe = sameAnchor(swipeAnchor, b)
         clearSpaces()
         val w = word
+        if (w == null && literalLayout && layoutLanguage() == Spoken.Arabic && !symbols && !exactField && canEndWord()) {
+            val arSwap = arabicShortcutFor(b)
+            if (arSwap != null) {
+                val inserted = arSwap.replacement + " "
+                if (replace(arSwap.original, inserted)) {
+                    resetTyping()
+                    afterSpace(now, advanceBefore(b, arSwap.original.length, inserted))
+                    return
+                }
+            }
+        }
         if (w != null && !symbols && !exactField && canEndWord() && !afterSwipe) {
             val old = w.token; val lang = w.decoder.model.language
             // Your text replacements first, whatever autocorrect is set to; they never offer an undo.
@@ -1260,6 +1324,19 @@ internal class KeyboardEngine(
         val text = if (value.any { it in SpaceRules.JOINERS || it.isWhitespace() }) b else takeHeldSpace(b)
         clearSpaces()
         val w = word
+        if (mark && w == null && literalLayout && layoutLanguage() == Spoken.Arabic && !exactField && canEndWord()) {
+            val arSwap = arabicShortcutFor(text)
+            if (arSwap != null) {
+                val inserted = arSwap.replacement + value
+                if (replace(arSwap.original, inserted)) {
+                    resetTyping()
+                    val after = advanceBefore(text, arSwap.original.length, inserted)
+                    showArabicSuggestions(after)
+                    inputDone()
+                    return
+                }
+            }
+        }
         if (mark && w != null && pad == null && !exactField && canEndWord() && !afterSwipe) {
             val swap = w.textReplacement(text)
             if (swap != null) {
@@ -1292,16 +1369,21 @@ internal class KeyboardEngine(
         if (mark) learnKept(b)
         resetTyping()
         val ok = commitToTarget(value)
+        val after = if (ok) advanceBefore(text, 0, value) else null
         if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !secure && !keyEventEditor) {
-            showArabicSuggestions(if (ok) advanceBefore(text, 0, value) else null)
+            showArabicSuggestions(after)
         } else {
-            showPredictions(if (w != null && ok) advanceBefore(text, 0, value) else null)
+            showPredictions(if (w != null && ok) after else null)
+        }
+        if (after != null && InlineCalculator.isMathTrigger(value)) {
+            evaluateCalc(beforeOverride = after)
         }
         inputDone()
     }
     fun delete() {
         emojiQuery?.let { it.delete(); return }
         assistantQuery?.let { it.delete(); return }
+        clipboardQuery?.let { it.delete(); return }
         if (!target.connected) return
         if (composeHangul(null)) return
         endComposing()
@@ -1329,12 +1411,19 @@ internal class KeyboardEngine(
         }
         val w = word
         val track = w != null && w.token.isNotEmpty() && !hasSelection() && wordBeforeCursorMatches(w, b)
-        if (hasSelection()) { adaptive?.forget(); commitToTarget(""); resetTyping() }
-        else {
+        var postDelete = ""
+        if (hasSelection()) {
+            val selected = if (secure) null else runCatching { target.selected() }.getOrNull()?.takeIf { it.length >= 2 }
+            adaptive?.forget(); commitToTarget("")
+            if (selected != null) recordUndoDelete(selected)
+            resetTyping()
+        } else {
             // Adaptive touch: a letter erased and retyped at the same place teaches where the first tap meant to go.
             teacher?.willDelete(b)
             // A whole character as people see it: 👍🏽, a flag or a family is one, as on Gboard.
             val cluster = if (track || secure) 1 else DeleteSlide.lastCharacter(b.takeLast(32))
+            val removed = if (cluster > 1) cluster else if (b.isNotEmpty()) Character.charCount(b.codePointBefore(b.length)) else 0
+            postDelete = b.dropLast(removed.coerceAtMost(b.length))
             // Drop the letter before the editor does: an editor in Hex's own process reports the new
             // selection during the delete call, and that report must find the word already shorter.
             if (track) { w!!.pop(); if (expectedCaret >= 0) recordExpectedCaret(expectedCaret - 1) }
@@ -1344,14 +1433,25 @@ internal class KeyboardEngine(
             if (!track) resetTyping()
         }
         if (w != null && w.token.isNotEmpty()) showSuggestions(w) else refreshIdleStrip()
+        if (!keyEventEditor && !secure) {
+            if (postDelete.isNotEmpty() && InlineCalculator.isMathTrigger(postDelete.takeLast(1))) {
+                evaluateCalc(beforeOverride = postDelete)
+            } else if (calcOffer != null) {
+                dismissCalcResult()
+            }
+        }
     }
     /** Text went in through the editor's own paste (the strip's Paste tool): the word in progress is not
      * what is before the cursor any more. */
-    fun pasted() { edited(); adaptive?.forget(); resetTyping(); clearSpaces(); refreshIdleStrip() }
+    fun pasted() {
+        edited(); adaptive?.forget(); resetTyping(); clearSpaces(); dismissUndoDelete(); refreshIdleStrip()
+        evaluateCalc(beforeOverride = if (keyEventEditor) null else before())
+    }
 
     fun enter() {
         emojiQuery?.let { it.enter(); return }
         assistantQuery?.let { it.enter(); return }
+        clipboardQuery?.let { it.enter(); return }
         edited()
         endComposing()
         val b = if (keyEventEditor) "" else before()
@@ -1362,8 +1462,15 @@ internal class KeyboardEngine(
             teachEnd(b, swap)
             advanceBefore(b, swap.original.length, smartWord(swap.replacement))
         } else {
-            if (!keyEventEditor) teachEnd(b)
-            b
+            val arSwap = if (word == null && !keyEventEditor && literalLayout && layoutLanguage() == Spoken.Arabic && canEndWord()) {
+                arabicShortcutFor(b)?.let { sw -> if (replace(sw.original, sw.replacement)) advanceBefore(b, sw.original.length, sw.replacement) else null }
+            } else null
+            if (arSwap != null) {
+                arSwap
+            } else {
+                if (!keyEventEditor) teachEnd(b)
+                b
+            }
         }
         resetTyping(); clearSpaces(); showStrip(emptyList())
         val info = editor
@@ -1410,14 +1517,24 @@ internal class KeyboardEngine(
         val length = DeleteSlide.wordLengths(before).firstOrNull() ?: return 0
         tracker.keyboardRemoved()
         edited(); adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
-        return if (deleteBeforeTarget(length)) length else -1
+        val ok = if (deleteBeforeTarget(length)) length else -1
+        if (ok > 0) {
+            undoDeleteState.recordHeldWord(before.takeLast(ok), clock(), secure)
+            main?.removeCallbacks(dropUndoDelete)
+            main?.postDelayed(dropUndoDelete, UndoDeleteState.TTL_MS)
+            surface?.undoDelete(undoDeleteState.current(clock()) != null)
+        }
+        evaluateCalc(beforeOverride = before.dropLast(length.coerceAtMost(before.length)))
+        return ok
     }
     /** The delete slide lifted with words selected: they go. */
     fun deleteSelection() {
         if (queryActive || !target.connected) return
+        val selected = if (secure) null else runCatching { target.selected() }.getOrNull()?.takeIf { it.isNotEmpty() }
         tracker.keyboardRemoved()
         edited(); adaptive?.forget()
         commitToTarget(""); resetTyping(); showStrip(emptyList())
+        if (selected != null) recordUndoDelete(selected)
     }
 
     /** Dictation starts: the word in progress is left as typed. The signed dictation before still makes this
@@ -1436,6 +1553,7 @@ internal class KeyboardEngine(
         adaptive?.forget(); adaptive?.save()
         shift.reset()
         edited(); resetTyping(); clearSpaces(); word = null; showStrip(emptyList())
+        dismissUndoDelete(); dismissCalcResult()
     }
 
     /** Dictated text with only the separators missing at the cursor; mid-sentence its first word loses
@@ -1686,6 +1804,75 @@ internal class KeyboardEngine(
         edits++
         recallPendingPolish()
         if (dictated != null) offerUndo(null); continuation.clear(); forgetSwipe(); retries.forget()
+        if (calcOffer != null) dismissCalcResult()
+        if (undoDeleteState.hasRecord) dismissUndoDelete()
+    }
+
+    // MARK: Quick Undo Delete & Inline Calculator
+
+    /** Stores [text] deleted from a selection, word-slide, or Services Cut/Delete All for 10s in memory. */
+    fun recordUndoDelete(text: String?) {
+        if (secure || text.isNullOrEmpty()) return
+        undoDeleteState.record(text, clock(), secure = false)
+        surface?.undoDelete(true)
+        main?.removeCallbacks(dropUndoDelete)
+        main?.postDelayed(dropUndoDelete, UndoDeleteState.TTL_MS)
+    }
+
+    val hasUndoDelete: Boolean get() = undoDeleteState.current(clock()) != null
+
+    /** Re-inserts the recently deleted text at the cursor if still within 10 seconds. */
+    fun undoDelete(): Boolean {
+        val saved = undoDeleteState.current(clock()) ?: run { surface?.undoDelete(false); return false }
+        undoDeleteState.clear()
+        surface?.undoDelete(false)
+        if (secure || !target.connected) return false
+        main?.removeCallbacks(dropUndoDelete)
+        val ok = commitToTarget(saved)
+        if (ok) {
+            adaptive?.forget(); resetTyping(); clearSpaces(); showPredictions(before()); inputDone()
+        }
+        return ok
+    }
+
+    fun dismissUndoDelete() {
+        main?.removeCallbacks(dropUndoDelete)
+        val had = undoDeleteState.hasRecord
+        undoDeleteState.clear()
+        if (had) surface?.undoDelete(false)
+    }
+
+    /** Evaluates the trailing arithmetic expression before the cursor (up to the last newline) when enabled. */
+    fun evaluateCalc(beforeOverride: String? = null): CalcOffer? {
+        if (!feedback.inlineCalculator || secure || keyEventEditor || queryActive) {
+            if (calcOffer != null) { calcOffer = null; surface?.calcResult(null) }
+            return null
+        }
+        val b = beforeOverride ?: if (selStart == selEnd && selStart >= 0) before() else ""
+        val line = b.substringAfterLast('\n')
+        val next = if (line.isEmpty()) null else InlineCalculator.evaluateLine(line)
+        if (next != calcOffer) {
+            calcOffer = next
+            surface?.calcResult(next)
+        }
+        return next
+    }
+
+    /** Inserts the inline calculator's result in place of the trailing expression. */
+    fun applyCalcResult(): Boolean {
+        val offer = calcOffer ?: return false
+        dismissCalcResult()
+        if (secure || !target.connected) return false
+        val replaced = if (offer.hasEquals) commitToTarget(offer.result) else replace(offer.expression, offer.result)
+        if (replaced) {
+            adaptive?.forget(); resetTyping(); clearSpaces(); showPredictions(before()); inputDone()
+        }
+        return replaced
+    }
+
+    fun dismissCalcResult(clearOffer: Boolean = true) {
+        if (clearOffer && calcOffer != null) calcOffer = null
+        surface?.calcResult(null)
     }
 
     // MARK: Swipe typing (Keyboard › Swipe typing; SwipeTyping.kt and KeyPlaneView)

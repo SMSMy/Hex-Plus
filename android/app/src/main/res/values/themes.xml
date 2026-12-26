@@ -20,7 +20,7 @@
         <item name="android:fontFamily">@font/inter_variable</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
         <item name="android:navigationBarColor">@color/keyboard</item>
-        <item name="android:windowBackground">@color/keyboard</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
     <!-- The emoji picker's colours in Hex's flat keyboard look: ink for the chosen category, quiet icons and labels. -->
     <style name="HexEmoji" parent="HexIme">

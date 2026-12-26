@@ -33,7 +33,7 @@ internal enum class ClipboardRetention(val key: String, val lifetimeMs: Long?) {
     }
 }
 
-/** A text or image kept by Clipboard history: what was copied, when Android says it was, whether pinned, and
+/** A text or image kept by Clipboard history: what was copied, when Android says it was, whether pinned/hidden, and
  * for images the local cached file name + MIME type. */
 internal data class CopiedText(
     val text: String,
@@ -41,6 +41,8 @@ internal data class CopiedText(
     val pinned: Boolean = false,
     val imagePath: String? = null,
     val mimeType: String? = null,
+    val hidden: Boolean = false,
+    val pinOrder: Int? = null,
 ) {
     val isImage: Boolean get() = imagePath != null
 }
@@ -75,18 +77,23 @@ internal object ClipboardRules {
     /** A clip is one of Hex's own copies ([hexClip]). */
     fun own(extra: (String) -> Boolean) = extra(OWN)
 
-    /** [text] copied at [at]: a text kept already moves to the top and keeps its pin. */
-    fun add(items: List<CopiedText>, text: String, at: Long): List<CopiedText> {
-        val pinned = items.any { !it.isImage && it.text == text && it.pinned }
+    /** [text] copied at [at]: a text kept already moves to the top and keeps its pin/hidden flags. */
+    fun add(items: List<CopiedText>, text: String, at: Long, pinned: Boolean = false, hidden: Boolean = false): List<CopiedText> {
         val previous = items.firstOrNull { !it.isImage && it.text == text }
-        return ordered(listOf(CopiedText(text, at, pinned, previous?.imagePath, previous?.mimeType)) +
+        val keepPinned = previous?.pinned == true || pinned
+        val keepHidden = previous?.hidden == true || hidden
+        val keepOrder = if (keepPinned) previous?.pinOrder else null
+        return ordered(listOf(CopiedText(text, at, keepPinned, previous?.imagePath, previous?.mimeType, keepHidden, keepOrder)) +
             items.filter { it.isImage || it.text != text })
     }
 
-    /** [imagePath] copied at [at]: an image entry keyed by [imagePath], keeping its pin if re-added. */
-    fun addImage(items: List<CopiedText>, imagePath: String, mimeType: String, at: Long): List<CopiedText> {
-        val pinned = items.any { it.imagePath == imagePath && it.pinned }
-        return ordered(listOf(CopiedText(imagePath, at, pinned, imagePath, mimeType)) +
+    /** [imagePath] copied at [at]: an image entry keyed by [imagePath], keeping its pin/hidden if re-added. */
+    fun addImage(items: List<CopiedText>, imagePath: String, mimeType: String, at: Long, pinned: Boolean = false, hidden: Boolean = false): List<CopiedText> {
+        val previous = items.firstOrNull { it.imagePath == imagePath }
+        val keepPinned = previous?.pinned == true || pinned
+        val keepHidden = previous?.hidden == true || hidden
+        val keepOrder = if (keepPinned) previous?.pinOrder else null
+        return ordered(listOf(CopiedText(imagePath, at, keepPinned, imagePath, mimeType, keepHidden, keepOrder)) +
             items.filter { it.imagePath != imagePath })
     }
 
@@ -191,17 +198,81 @@ internal object ClipboardRules {
 
     private fun ordered(items: List<CopiedText>): List<CopiedText> {
         val (pinned, recent) = items.partition { it.pinned }
-        return pinned.sortedByDescending { it.copiedAt }.take(PINNED) + recent.sortedByDescending { it.copiedAt }.take(RECENT)
+        val orderedPinned = if (pinned.any { it.pinOrder != null }) {
+            pinned.sortedWith(compareBy<CopiedText>({ it.pinOrder ?: Int.MAX_VALUE }, { -it.copiedAt }))
+        } else {
+            pinned.sortedByDescending { it.copiedAt }
+        }
+        return orderedPinned.take(PINNED) + recent.sortedByDescending { it.copiedAt }.take(RECENT)
     }
 
-    fun pin(items: List<CopiedText>, text: String, on: Boolean) =
-        ordered(items.map { if (!it.isImage && it.text == text) it.copy(pinned = on) else it })
+    fun pin(items: List<CopiedText>, text: String, on: Boolean): List<CopiedText> {
+        val hasExplicitOrder = items.any { it.pinned && it.pinOrder != null }
+        val nextOrder = if (on && hasExplicitOrder) (items.filter { it.pinned }.minOfOrNull { it.pinOrder ?: Int.MAX_VALUE } ?: 0) - 1 else null
+        return ordered(items.map {
+            if (!it.isImage && it.text == text) {
+                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder)
+                else it.copy(pinned = false, pinOrder = null)
+            } else it
+        })
+    }
+    fun setHidden(items: List<CopiedText>, text: String, on: Boolean) =
+        items.map { if (!it.isImage && it.text == text) it.copy(hidden = on) else it }
     fun delete(items: List<CopiedText>, text: String) = items.filter { it.isImage || it.text != text }
     fun deleteImage(items: List<CopiedText>, imagePath: String) = items.filter { it.imagePath != imagePath }
-    fun pinImage(items: List<CopiedText>, imagePath: String, on: Boolean) =
-        ordered(items.map { if (it.imagePath == imagePath) it.copy(pinned = on) else it })
+    fun pinImage(items: List<CopiedText>, imagePath: String, on: Boolean): List<CopiedText> {
+        val hasExplicitOrder = items.any { it.pinned && it.pinOrder != null }
+        val nextOrder = if (on && hasExplicitOrder) (items.filter { it.pinned }.minOfOrNull { it.pinOrder ?: Int.MAX_VALUE } ?: 0) - 1 else null
+        return ordered(items.map {
+            if (it.imagePath == imagePath) {
+                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder)
+                else it.copy(pinned = false, pinOrder = null)
+            } else it
+        })
+    }
+    fun setImageHidden(items: List<CopiedText>, imagePath: String, on: Boolean) =
+        items.map { if (it.imagePath == imagePath) it.copy(hidden = on) else it }
     /** Clear: every unpinned item goes, pinned ones stay. */
     fun clear(items: List<CopiedText>) = items.filter { it.pinned }
+
+    /** Moves a pinned item up or down one position among pinned items, assigning sequential pinOrder values. */
+    fun movePinned(items: List<CopiedText>, key: String, isImage: Boolean, up: Boolean): List<CopiedText> {
+        val orderedItems = ordered(items)
+        val pinned = orderedItems.filter { it.pinned }.toMutableList()
+        val idx = pinned.indexOfFirst { if (isImage) it.imagePath == key else (!it.isImage && it.text == key) }
+        if (idx < 0) return orderedItems
+        val target = if (up) idx - 1 else idx + 1
+        if (target !in pinned.indices) return orderedItems
+        val tmp = pinned[idx]
+        pinned[idx] = pinned[target]
+        pinned[target] = tmp
+        val orderMap = HashMap<String, Int>()
+        val imageOrderMap = HashMap<String, Int>()
+        pinned.forEachIndexed { i, item ->
+            if (item.isImage) imageOrderMap[item.imagePath!!] = i else orderMap[item.text] = i
+        }
+        return ordered(orderedItems.map { item ->
+            if (!item.pinned) item
+            else if (item.isImage) item.copy(pinOrder = imageOrderMap[item.imagePath])
+            else item.copy(pinOrder = orderMap[item.text])
+        })
+    }
+
+    /** Filters clipboard history by [query]. Blank returns all items; non-blank searches only visible text items
+     * (never hidden items and never images), matching case-insensitively and Arabic-normalized text. */
+    fun search(items: List<CopiedText>, query: String): List<CopiedText> {
+        val q = query.trim()
+        if (q.isEmpty()) return items
+        val lower = q.lowercase(java.util.Locale.ROOT)
+        val norm = ly.anoma.hex.typing.ArabicPredictor.normalize(q)
+        return items.filter { item ->
+            if (item.isImage || item.hidden) return@filter false
+            val textLower = item.text.lowercase(java.util.Locale.ROOT)
+            if (textLower.contains(lower)) return@filter true
+            val textNorm = ly.anoma.hex.typing.ArabicPredictor.normalize(item.text)
+            norm.isNotEmpty() && textNorm.contains(norm)
+        }
+    }
 
     /** How a kept text reads in the panel: its own lines, each trimmed, without the blank ones. */
     fun preview(text: String) = text.lines().map(String::trim).filter(String::isNotEmpty).joinToString("\n")
@@ -545,8 +616,51 @@ internal object ClipboardHistory {
     @Synchronized fun pin(context: Context, text: String, on: Boolean) =
         update(context, ClipboardRules.pin(items(context), text, on))
 
+    @Synchronized fun setHidden(context: Context, text: String, on: Boolean) =
+        update(context, ClipboardRules.setHidden(items(context), text, on))
+
     @Synchronized fun pinImage(context: Context, imagePath: String, on: Boolean) =
         update(context, ClipboardRules.pinImage(items(context), imagePath, on))
+
+    @Synchronized fun movePinned(context: Context, text: String, up: Boolean) =
+        update(context, ClipboardRules.movePinned(items(context), text, isImage = false, up = up))
+
+    @Synchronized fun movePinnedImage(context: Context, imagePath: String, up: Boolean) =
+        update(context, ClipboardRules.movePinned(items(context), imagePath, isImage = true, up = up))
+
+    @Synchronized fun setImageHidden(context: Context, imagePath: String, on: Boolean) =
+        update(context, ClipboardRules.setImageHidden(items(context), imagePath, on))
+
+    /** Explicit save from Share to Clipboard or Process Text: adds text with optional pin/hidden flags. */
+    @Synchronized fun addExplicitText(
+        context: Context,
+        text: String,
+        now: Long = System.currentTimeMillis(),
+        pinned: Boolean = false,
+        hidden: Boolean = false,
+    ): Boolean {
+        if (text.isBlank() || text.length > ClipboardRules.MAX_LENGTH) return false
+        val items = items(context, now)
+        val next = ClipboardRules.add(items, text, now, pinned = pinned, hidden = hidden)
+        update(context, next, now)
+        return true
+    }
+
+    /** Explicit save from Share to Clipboard for a shared image URI (runs image decoding synchronously off main). */
+    @Synchronized fun addExplicitImage(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        now: Long = System.currentTimeMillis(),
+        pinned: Boolean = false,
+        hidden: Boolean = false,
+    ): Boolean {
+        val cached = cacheCopiedImage(context, uri, mimeType, now) ?: return false
+        val items = items(context, now)
+        val next = ClipboardRules.addImage(items, cached.first, cached.second, now, pinned = pinned, hidden = hidden)
+        update(context, next, now)
+        return true
+    }
 
     @Synchronized fun delete(context: Context, text: String) = update(context, ClipboardRules.delete(items(context), text))
 
@@ -578,12 +692,13 @@ internal object ClipboardHistory {
         val app = context.applicationContext
         val currentItems = items(app)
         val snapshot = Snapshot(seen, currentItems.toList())
-        val bytes = encodeSnapshot(snapshot) ?: return false
+        val plain = encodeSnapshot(snapshot) ?: return false
+        val sealed = ClipboardCrypto.seal(plain) ?: return false
         return ClipboardRules.writeUndoBackup(
             backupDir = backupDir,
             metaFileName = FILE,
             imagesDirName = IMAGES_DIR,
-            metadataBytes = bytes,
+            metadataBytes = sealed,
             sourceImagesDir = imagesDir(app),
             imageNames = snapshot.items.mapNotNull { it.imagePath },
         )
@@ -595,7 +710,11 @@ internal object ClipboardHistory {
     @Synchronized fun restoreFromUndo(context: Context, backupDir: File): Boolean {
         val metaFile = File(backupDir, FILE)
         if (!metaFile.isFile) return false
-        val snapshot = runCatching { decodeSnapshot(metaFile.readBytes()) }.getOrNull() ?: return false
+        val snapshot = runCatching {
+            val raw = metaFile.readBytes()
+            val plain = if (ClipboardCrypto.isEncrypted(raw)) ClipboardCrypto.open(raw) else raw
+            decodeSnapshot(plain)
+        }.getOrNull() ?: return false
         val app = context.applicationContext
         val parent = backupDir.parentFile
         val stagedDir = if (parent != null) {
@@ -648,11 +767,11 @@ internal object ClipboardHistory {
      * backup folder name is also removed so no snapshot leaks on disk. */
     internal fun shouldDeleteUndoBackup(preserveBackup: Boolean): Boolean = !preserveBackup
 
-    private fun update(context: Context, items: List<CopiedText>) {
+    private fun update(context: Context, items: List<CopiedText>, now: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
         val ms = retentionMs(app)
         val before = loaded.orEmpty()
-        val next = ClipboardRules.current(items, System.currentTimeMillis(), ms)
+        val next = ClipboardRules.current(items, now, ms)
         val orphaned = ClipboardRules.orphanedImages(before + items, next)
         loaded = next
         // Write metadata before deleting orphaned files so a crash never leaves dangling JSON references.
@@ -672,8 +791,16 @@ internal object ClipboardHistory {
     }
 
     private fun read(context: Context): List<CopiedText> = runCatching {
-        val snapshot = decodeSnapshot(file(context).readFully()) ?: return@runCatching emptyList()
+        val raw = file(context).readFully()
+        val encrypted = ClipboardCrypto.isEncrypted(raw)
+        // Transparently opens HXC1 AES-GCM payloads or legacy plaintext JSON without data loss.
+        val plain = ClipboardCrypto.open(raw)
+        val snapshot = decodeSnapshot(plain) ?: return@runCatching emptyList()
         seen = snapshot.seen
+        // Immediately migrate any legacy plaintext JSON to encrypted HXC1 on disk.
+        if (!encrypted && snapshot.items.isNotEmpty()) {
+            persistence.save(targetFile(context.applicationContext), Snapshot(snapshot.seen, snapshot.items))
+        }
         snapshot.items
     }.getOrDefault(emptyList())
 
@@ -693,6 +820,8 @@ internal object ClipboardHistory {
                         pinned = o.optBoolean("pinned"),
                         imagePath = imgPath,
                         mimeType = if (o.has("mimeType")) o.getString("mimeType") else null,
+                        hidden = o.optBoolean("hidden"),
+                        pinOrder = if (o.has("pinOrder")) o.getInt("pinOrder") else null,
                     )
                 )
             }
@@ -707,8 +836,10 @@ internal object ClipboardHistory {
                     .put("text", it.text)
                     .put("at", it.copiedAt)
                     .put("pinned", it.pinned)
+                    .put("hidden", it.hidden)
                 if (it.imagePath != null) obj.put("imagePath", it.imagePath)
                 if (it.mimeType != null) obj.put("mimeType", it.mimeType)
+                if (it.pinOrder != null) obj.put("pinOrder", it.pinOrder)
                 put(obj)
             }
         })
@@ -722,7 +853,8 @@ internal object ClipboardHistory {
     }
 
     private fun writeSnapshot(target: File, snapshot: Snapshot) {
-        val bytes = encodeSnapshot(snapshot) ?: return
+        val plain = encodeSnapshot(snapshot) ?: return
+        val bytes = ClipboardCrypto.seal(plain) ?: return
         val f = AtomicFile(target)
         runCatching {
             val out = f.startWrite()

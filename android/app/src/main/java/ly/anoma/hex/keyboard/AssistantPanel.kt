@@ -160,20 +160,20 @@ internal class AssistantPanel(
         isFocusable = true
         minimumHeight = dp(if (primary) 40f else 36f)
         setPadding(dp(10f), 0, dp(10f), 0)
-        setTextColor(context.getColor(if (primary) R.color.page else R.color.ink))
+        setTextColor(if (primary) paints.onInk else paints.ink)
         background = GradientDrawable().apply {
             cornerRadius = dp(if (primary) 18f else 10f).toFloat()
-            setColor(context.getColor(if (primary) R.color.ink else R.color.key))
+            setColor(if (primary) paints.ink else paints.surface)
         }
         setOnClickListener { onClick() }
     }
 
-    private fun textLine(text: String, size: Float = 13f, colorRes: Int = R.color.quiet, maxLines: Int = 2): TextView =
+    private fun textLine(text: String, size: Float = 13f, color: Int = paints.quiet, maxLines: Int = 2): TextView =
         TextView(context).apply {
             this.text = text
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
             useInter(450)
-            setTextColor(context.getColor(colorRes))
+            setTextColor(color)
             this.maxLines = maxLines
             ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
@@ -185,7 +185,7 @@ internal class AssistantPanel(
         val snap = snapshot
         val banner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(context.getColor(R.color.sheet)) }
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(paints.surfaceAlt) }
             setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
         }
         val sourceLabel = when {
@@ -194,12 +194,12 @@ internal class AssistantPanel(
             snap.text.isBlank() -> context.getString(R.string.ai_assistant_source_empty)
             else -> context.getString(R.string.ai_assistant_source_field, AssistantText.preview(snap.text))
         }
-        banner.addView(textLine(sourceLabel, size = 12.5f, colorRes = R.color.ink, maxLines = 2))
+        banner.addView(textLine(sourceLabel, size = 12.5f, color = paints.ink, maxLines = 2))
         if (snap?.truncated == true) {
-            banner.addView(textLine(context.getString(R.string.ai_assistant_truncated_note), size = 11.5f, colorRes = R.color.quiet, maxLines = 2))
+            banner.addView(textLine(context.getString(R.string.ai_assistant_truncated_note), size = 11.5f, color = paints.quiet, maxLines = 2))
         }
         if (applyNotice != null) {
-            banner.addView(textLine(applyNotice!!, size = 12.5f, colorRes = R.color.ink, maxLines = 2))
+            banner.addView(textLine(applyNotice!!, size = 12.5f, color = paints.ink, maxLines = 2))
         }
         content.addView(banner, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5f) })
 
@@ -219,7 +219,7 @@ internal class AssistantPanel(
             if (tools.isEmpty()) return
             content.addView(TextView(context).apply {
                 text = context.getString(titleRes)
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); useInter(500); setTextColor(context.getColor(R.color.quiet))
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); useInter(500); setTextColor(paints.quiet)
                 includeFontPadding = false
                 setPadding(dp(2f), dp(1f), dp(2f), dp(2f))
             })
@@ -288,20 +288,20 @@ internal class AssistantPanel(
             setPadding(0, dp(12f), 0, dp(8f))
         }
         box.addView(ProgressBar(context, null, 0, android.R.style.Widget_Material_ProgressBar_Small).apply {
-            indeterminateTintList = ColorStateList.valueOf(context.getColor(R.color.ink))
+            indeterminateTintList = ColorStateList.valueOf(paints.ink)
         }, LinearLayout.LayoutParams(dp(24f), dp(24f)))
         val toolName = activeTool?.let { it.customName ?: context.getString(it.labelRes) }.orEmpty()
         if (toolName.isNotEmpty()) {
             box.addView(TextView(context).apply {
                 text = toolName; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(550)
-                setTextColor(context.getColor(R.color.ink)); includeFontPadding = false
+                setTextColor(paints.ink); includeFontPadding = false
                 setPadding(0, dp(6f), 0, 0)
             })
         }
         box.addView(TextView(context).apply {
             text = context.getString(R.string.ai_assistant_loading)
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f); useInter(450)
-            setTextColor(context.getColor(R.color.quiet)); includeFontPadding = false
+            setTextColor(paints.quiet); includeFontPadding = false
             setPadding(0, dp(2f), 0, dp(10f))
         })
         box.addView(badge(context.getString(R.string.ai_assistant_cancel), primary = false) {
@@ -320,18 +320,18 @@ internal class AssistantPanel(
                 LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3f) })
         }
         if (applyNotice != null) {
-            content.addView(textLine(applyNotice!!, size = 12f, colorRes = R.color.ink, maxLines = 2),
+            content.addView(textLine(applyNotice!!, size = 12f, color = paints.ink, maxLines = 2),
                 LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3f) })
         }
         val box = TextView(context).apply {
             text = resultText
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
             useInter(450)
-            setTextColor(context.getColor(R.color.ink))
+            setTextColor(paints.ink)
             includeFontPadding = false
             setLineSpacing(0f, 1.15f)
             textDirection = TEXT_DIRECTION_ANY_RTL
-            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(context.getColor(R.color.sheet)) }
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(paints.surfaceAlt) }
             setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
         }
         content.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f) })
@@ -381,9 +381,9 @@ internal class AssistantPanel(
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
             setPadding(dp(12f), dp(12f), dp(12f), dp(10f))
-            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(context.getColor(R.color.sheet)) }
+            background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(paints.surfaceAlt) }
         }
-        box.addView(textLine(errorMessage, size = 14f, colorRes = R.color.ink, maxLines = 4).apply {
+        box.addView(textLine(errorMessage, size = 14f, color = paints.ink, maxLines = 4).apply {
             gravity = Gravity.CENTER
         })
         val row = LinearLayout(context).apply {

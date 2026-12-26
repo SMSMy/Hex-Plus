@@ -77,14 +77,14 @@ internal class AssistantRequestBar(
             if (current.isBlank()) return@setOnClickListener
             copy(current)
             copyIcon.setImageResource(R.drawable.ic_check)
-            copyIcon.imageTintList = ColorStateList.valueOf(context.getColor(R.color.agent_accent))
+            copyIcon.imageTintList = ColorStateList.valueOf(paints.highlight)
             removeCallbacks(resetCopyIcon)
             postDelayed(resetCopyIcon, 1_200L)
         }
         addView(copyIcon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
     }
     private val hexMark = ImageView(context).apply {
-        setImageResource(R.drawable.ic_hex_plus_mark); imageTintList = null
+        setImageResource(paints.hexMarkRes); imageTintList = null
     }
     private val hexCheck = ImageView(context).apply {
         setImageResource(R.drawable.ic_check); imageTintList = ColorStateList.valueOf(paints.ink)
@@ -179,7 +179,7 @@ internal class AssistantRequestBar(
         action.background = GradientDrawable().apply {
             cornerRadius = dp(16f).toFloat(); setColor(paints.ink)
         }
-        action.setTextColor(context.getColor(R.color.page))
+        action.setTextColor(paints.onInk)
         scroller.post { scroller.fullScroll(View.FOCUS_FORWARD) }
     }
 
@@ -194,7 +194,7 @@ internal class AssistantRequestBar(
         hexKey.background = if (listening || processing) {
             GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(context.getColor(R.color.agent_accent).let { (it and 0x00FFFFFF) or 0x26000000 })
+                setColor((paints.highlight and 0x00FFFFFF) or 0x26000000)
             }
         } else null
         hexKey.contentDescription = context.getString(when {
