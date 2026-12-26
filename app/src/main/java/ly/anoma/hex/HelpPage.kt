@@ -63,6 +63,7 @@ private val HELP_ENTRIES: List<HelpEntry> = listOf(
     HelpEntry("arabic_layouts", R.string.help_cat_typing, R.string.help_arabic_layouts_title, R.string.help_arabic_layouts_body, R.string.help_arabic_layouts_kw),
     HelpEntry("arabic_hints", R.string.help_cat_typing, R.string.help_arabic_hints_title, R.string.help_arabic_hints_body, R.string.help_arabic_hints_kw),
     HelpEntry("arabic_shortcuts", R.string.help_cat_typing, R.string.help_arabic_shortcuts_title, R.string.help_arabic_shortcuts_body, R.string.help_arabic_shortcuts_kw),
+    HelpEntry("arabic_hamza_fix", R.string.help_cat_typing, R.string.help_arabic_hamza_fix_title, R.string.help_arabic_hamza_fix_body, R.string.help_arabic_hamza_fix_kw),
     HelpEntry("fix_layout", R.string.help_cat_typing, R.string.help_fix_layout_title, R.string.help_fix_layout_body, R.string.help_fix_layout_kw),
     // 2. Local voice dictation
     HelpEntry("dictation_local", R.string.help_cat_dictation, R.string.help_dictation_local_title, R.string.help_dictation_local_body, R.string.help_dictation_local_kw),
@@ -72,8 +73,10 @@ private val HELP_ENTRIES: List<HelpEntry> = listOf(
     HelpEntry("clipboard_encrypted", R.string.help_cat_clipboard, R.string.help_clipboard_encrypted_title, R.string.help_clipboard_encrypted_body, R.string.help_clipboard_encrypted_kw),
     HelpEntry("clipboard_smart", R.string.help_cat_clipboard, R.string.help_clipboard_smart_title, R.string.help_clipboard_smart_body, R.string.help_clipboard_smart_kw),
     HelpEntry("clipboard_search", R.string.help_cat_clipboard, R.string.help_clipboard_search_title, R.string.help_clipboard_search_body, R.string.help_clipboard_search_kw),
+    HelpEntry("backup_widget", R.string.help_cat_clipboard, R.string.help_backup_widget_title, R.string.help_backup_widget_body, R.string.help_backup_widget_kw),
     // 4. Services hub & quick tools
     HelpEntry("services_hub", R.string.help_cat_tools, R.string.help_services_hub_title, R.string.help_services_hub_body, R.string.help_services_hub_kw),
+    HelpEntry("selection_enter", R.string.help_cat_tools, R.string.help_selection_and_enter_title, R.string.help_selection_and_enter_body, R.string.help_selection_and_enter_kw),
     HelpEntry("inline_calc", R.string.help_cat_tools, R.string.help_inline_calc_title, R.string.help_inline_calc_body, R.string.help_inline_calc_kw),
     HelpEntry("undo_profiles", R.string.help_cat_tools, R.string.help_undo_profiles_title, R.string.help_undo_profiles_body, R.string.help_undo_profiles_kw),
     // 5. Themes & Material You

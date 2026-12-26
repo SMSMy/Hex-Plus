@@ -43,6 +43,7 @@ internal fun ThemesSettingsPage(
     arabicStyleSummary: String,
     openHeight: () -> Unit,
     openArabicStyle: () -> Unit,
+    openServicesCustomize: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val dark = (LocalConfiguration.current.uiMode and
@@ -244,6 +245,12 @@ internal fun ThemesSettingsPage(
                 value = arabicStyleSummary,
                 action = openArabicStyle,
             )
+            Rule()
+            Entry(
+                title = stringResource(R.string.settings_services_customize),
+                value = "›",
+                action = openServicesCustomize,
+            )
         }
     }
 }
@@ -415,7 +422,7 @@ private fun ThemePreviewCard(
 }
 
 @Composable
-private fun SegmentChip(
+internal fun SegmentChip(
     text: String,
     active: Boolean,
     mod: Modifier = Modifier,

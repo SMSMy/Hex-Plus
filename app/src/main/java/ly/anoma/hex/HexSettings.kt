@@ -96,6 +96,8 @@ private enum class Page(val title: Int) {
     HardwareShortcuts(R.string.hardware_shortcut), Ai(R.string.settings_ai), AiProviders(R.string.ai_provider),
     AiModels(R.string.ai_model), AiTools(R.string.ai_tools_title), SettingsAgent(R.string.ai_settings_agent_title),
     Clipboard(R.string.settings_clipboard),
+    ServicesCustomize(R.string.settings_services_customize),
+    Backup(R.string.settings_backup_title),
     Banks(R.string.settings_banking);
     val parent get() = when (this) {
         Diagnostics, LabsDictation, LabsAppearance, LabsClipboard, LabsTyping, LabsHardware -> Labs
@@ -106,8 +108,8 @@ private enum class Page(val title: Int) {
         AiProviders, AiModels, AiTools -> Ai
         Ai -> Home
         Language, Styles, Replacements, WordsFile -> Dictation
-        Layout, Height, SpaceSlide, ArabicStyle, Clipboard, Banks -> Keyboard
-        Policy, Licences -> Privacy
+        Layout, Height, SpaceSlide, ArabicStyle, Clipboard, ServicesCustomize, Banks -> Keyboard
+        Policy, Licences, Backup -> Privacy
         Licence -> Licences
         else -> Home
     }
@@ -190,6 +192,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
             MainActivity.PAGE_BANKS -> Page.Banks
             MainActivity.PAGE_AI -> Page.Ai
+            MainActivity.PAGE_CLIPBOARD -> Page.Clipboard
             MainActivity.PAGE_DIAGNOSTICS -> if (BuildConfig.DIAGNOSTICS) Page.Diagnostics else Page.Home
             else -> Page.Home
         })
@@ -276,6 +279,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val arabicHarakatKey = remember(revision) { typing.arabicHarakatKey }
     val arabicKeyHints = remember(revision) { typing.arabicKeyHints }
     val arabicLatinDigits = remember(revision) { typing.arabicLatinDigits }
+    val arabicHamzaFix = remember(revision) { typing.arabicHamzaFix }
     val holdDelay = remember(revision) { typing.holdDelay }
     val clipboardRetention = remember(revision) { typing.clipboardRetention }
     val predictiveText = remember(revision) { typing.predictiveText }
@@ -303,10 +307,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     var settingsAgentFromAi by rememberSaveable { mutableStateOf(false) }
     fun backTarget(p: Page): Page = when {
         p == Page.SettingsAgent && settingsAgentFromAi -> Page.Ai
-        (p == Page.Height || p == Page.ArabicStyle) && themesFromPage -> Page.Themes
+        (p == Page.Height || p == Page.ArabicStyle || p == Page.ServicesCustomize) && themesFromPage -> Page.Themes
         else -> p.parent
     }
-    val showTryKeyboard = page in setOf(Page.Themes, Page.ArabicStyle, Page.Keyboard, Page.Height, Page.SpaceSlide, Page.LabsAppearance, Page.SettingsAgent)
+    val showTryKeyboard = page in setOf(Page.Keyboard, Page.Themes, Page.ArabicStyle, Page.Height, Page.SpaceSlide, Page.ServicesCustomize, Page.LabsAppearance, Page.SettingsAgent)
     var quickTryOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(page) { if (!showTryKeyboard) quickTryOpen = false }
     var copied by remember(transcript) { mutableStateOf(false) }
@@ -635,6 +639,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 stringResource(R.string.settings_arabic_key_hints_detail), arabicKeyHints) { typing.arabicKeyHints = it }
                             Rule(); Toggle(stringResource(R.string.settings_arabic_latin_digits),
                                 stringResource(R.string.settings_arabic_latin_digits_detail), arabicLatinDigits) { typing.arabicLatinDigits = it }
+                            Rule(); Toggle(stringResource(R.string.settings_arabic_hamza_fix),
+                                stringResource(R.string.settings_arabic_hamza_fix_detail), arabicHamzaFix, noteLines = Int.MAX_VALUE, titleLines = 2) { typing.arabicHamzaFix = it }
+                            Rule(); Entry(stringResource(R.string.settings_services_customize),
+                                note = stringResource(R.string.settings_services_customize_detail),
+                                action = { themesFromPage = false; open(Page.ServicesCustomize) })
                             Rule(); Entry(stringResource(R.string.settings_keyboard_height),
                                 value = if (customHeight != null) stringResource(R.string.custom_height_percent, customHeight) else stringResource(height.label),
                                 action = { open(Page.Height) })
@@ -669,8 +678,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             arabicStyleSummary = stringResource(arabicStyle.label),
                             openHeight = { themesFromPage = true; open(Page.Height) },
                             openArabicStyle = { themesFromPage = true; open(Page.ArabicStyle) },
+                            openServicesCustomize = { themesFromPage = true; open(Page.ServicesCustomize) },
                         )
                     }
+                    Page.ServicesCustomize -> ServicesCustomizePage(typing, revision)
+                    Page.Backup -> BackupSettingsPage(onRestored = { revision++ })
                     Page.Help -> HelpSettingsPage()
                     Page.Privacy -> {
                         // A statement, not rows that look tappable.
@@ -705,7 +717,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         }
                         Label(stringResource(R.string.settings_privacy_banking), muted = true, size = 14, lines = Int.MAX_VALUE)
                         Card {
-                            Entry(stringResource(R.string.settings_privacy_policy), action = { open(Page.Policy) })
+                            Entry(stringResource(R.string.settings_backup_title),
+                                note = stringResource(R.string.settings_backup_detail),
+                                action = { open(Page.Backup) }, titleLines = 2, noteLines = 2)
+                            Rule(); Entry(stringResource(R.string.settings_privacy_policy), action = { open(Page.Policy) })
                             Rule(); Entry(stringResource(R.string.settings_licences), action = { open(Page.Licences) })
                         }
                     }
@@ -718,6 +733,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         openModels = { open(Page.AiModels) },
                         openTools = { open(Page.AiTools) },
                         openSettingsAgent = { settingsAgentFromAi = true; open(Page.SettingsAgent) },
+                        typing = typing,
                     )
                     Page.SettingsAgent -> AiSettingsAssistantPage(
                         speech = speech,

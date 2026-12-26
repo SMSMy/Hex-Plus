@@ -23,7 +23,7 @@ class AiSettingsAgentTest {
 
     @Test fun catalogCoversEveryWhitelistedSettingAndNeverExposesSecretsOrForeignLanguages() {
         assertEquals(SettingId.entries.size, SettingsCatalog.specs.size)
-        assertEquals(58, SettingId.entries.size)
+        assertEquals(62, SettingId.entries.size)
         val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
         for (id in SettingId.entries) {
             assertTrue("Prompt missing ${id.id}", prompt.contains("- ${id.id} |"))
@@ -392,8 +392,34 @@ class AiSettingsAgentTest {
         }
         for (id in listOf("key_corner_style", "key_shadow", "keyboard_font", "idle_bar_mode",
             "keyboard_bottom_space", "app_profiles", "inline_calculator",
-            "smart_paste_clean_links", "share_to_clipboard", "process_text", "coach_tips")) {
+            "smart_paste_clean_links", "share_to_clipboard", "process_text", "coach_tips",
+            "arabic_hamza_fix", "selection_tools", "translate_long_press_enter", "translate_target")) {
             assertTrue("Prompt missing $id", prompt.contains("- $id |"))
         }
+    }
+
+    @Test fun parsesPhaseTwoSettingsAndQuickKeysIdleMode() {
+        val raw = """
+            {
+              "status": "apply",
+              "reply": "تم تفعيل التصحيح العربي وشريط التحديد وترجمة إنتر والمفاتيح السريعة.",
+              "changes": [
+                {"id": "arabic_hamza_fix", "value": true},
+                {"id": "selection_tools", "value": true},
+                {"id": "translate_long_press_enter", "value": true},
+                {"id": "translate_target", "value": "en"},
+                {"id": "idle_bar_mode", "value": "quick_keys"}
+              ]
+            }
+        """.trimIndent()
+        val result = AiSettingsAgent.parsePlan(raw, baseSnapshot()) as SettingsPlanResult.Valid
+        assertEquals(SettingsPlanStatus.Ready, result.status)
+        assertEquals(0, result.rejectedCount)
+        assertEquals(5, result.changes.size)
+        assertTrue(result.changes.any { it.id == SettingId.ArabicHamzaFix && it.to == SettingValue.Bool(true) })
+        assertTrue(result.changes.any { it.id == SettingId.SelectionTools && it.to == SettingValue.Bool(true) })
+        assertTrue(result.changes.any { it.id == SettingId.TranslateLongPressEnter && it.to == SettingValue.Bool(true) })
+        assertTrue(result.changes.any { it.id == SettingId.TranslateTarget && it.to == SettingValue.Choice("en") })
+        assertTrue(result.changes.any { it.id == SettingId.IdleBarMode && it.to == SettingValue.Choice("quick_keys") })
     }
 }

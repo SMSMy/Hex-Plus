@@ -1,5 +1,8 @@
 package ly.anoma.hex
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -8,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
+import ly.anoma.hex.keyboard.ClipboardWidgetProvider
 import ly.anoma.hex.keyboard.ShareToClipboard
 import ly.anoma.hex.typing.TypingPreferences
 
@@ -129,6 +133,30 @@ internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
                     noteLines = Int.MAX_VALUE,
                 )
             }
+        }
+
+        val widgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+        val canPinWidget = remember(widgetManager) {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && widgetManager?.isRequestPinAppWidgetSupported == true
+        }
+        Card {
+            Entry(
+                title = stringResource(R.string.clipboard_widget_pin_title),
+                note = stringResource(
+                    if (history) R.string.clipboard_widget_pin_detail else R.string.clipboard_widget_needs_history
+                ),
+                value = "",
+                action = if (history && canPinWidget) ({
+                    widgetManager?.requestPinAppWidget(
+                        ComponentName(context, ClipboardWidgetProvider::class.java),
+                        null,
+                        null,
+                    )
+                    Unit
+                }) else null,
+                titleLines = 2,
+                noteLines = Int.MAX_VALUE,
+            )
         }
     }
 }

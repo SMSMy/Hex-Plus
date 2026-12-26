@@ -1,5 +1,6 @@
 package ly.anoma.hex
 
+import ly.anoma.hex.keyboard.TranslateTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
@@ -68,6 +69,12 @@ private val AiProvider.detailRes: Int
         AiProvider.Custom -> R.string.ai_provider_custom_detail
     }
 
+private fun TranslateTarget.labelRes(): Int = when (this) {
+    TranslateTarget.Auto -> R.string.translate_target_auto
+    TranslateTarget.English -> R.string.translate_target_english
+    TranslateTarget.Arabic -> R.string.translate_target_arabic
+}
+
 private val AiProvider.keyHint: String
     get() = when (this) {
         AiProvider.OpenCode, AiProvider.OpenCodeGo -> "oc_sk_..."
@@ -89,6 +96,7 @@ internal fun AiSettingsPage(
     openModels: () -> Unit,
     openTools: () -> Unit,
     openSettingsAgent: () -> Unit,
+    typing: ly.anoma.hex.typing.TypingPreferences? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -283,6 +291,38 @@ internal fun AiSettingsPage(
                 processText, noteLines = Int.MAX_VALUE, titleLines = 2) {
                 ai.processText = it
                 ProcessTextMenu.setEnabled(context, it)
+            }
+            if (typing != null) {
+                val longPressTranslate = remember(revision) { typing.translateLongPressEnter }
+                val translateTarget = remember(revision) { typing.translateTarget }
+                Rule()
+                Toggle(
+                    title = stringResource(R.string.keyboard_enter_translate_title),
+                    note = stringResource(R.string.keyboard_enter_translate_detail),
+                    on = longPressTranslate,
+                    noteLines = Int.MAX_VALUE,
+                    titleLines = 2,
+                ) {
+                    typing.translateLongPressEnter = it
+                }
+                Rule()
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Label(stringResource(R.string.translate_target_title), weight = FontWeight.Medium)
+                    Label(stringResource(R.string.translate_target_detail), size = 13, muted = true, lines = Int.MAX_VALUE)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TranslateTarget.entries.forEach { target ->
+                            SegmentChip(
+                                text = stringResource(target.labelRes()),
+                                active = target == translateTarget,
+                                mod = Modifier.weight(1f),
+                                onClick = { typing.translateTarget = target },
+                            )
+                        }
+                    }
+                }
             }
             Rule()
             if (confirmingClearExamples) {

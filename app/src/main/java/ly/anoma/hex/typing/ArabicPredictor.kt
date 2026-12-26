@@ -755,6 +755,16 @@ internal object ArabicLearnedStore {
         }
     }
 
+    /** Replaces locally learned Arabic data (used by encrypted backup restore). */
+    fun replaceAll(context: Context, data: Data) {
+        val app = context.applicationContext
+        val gen = clearGen.incrementAndGet()
+        synchronized(lock) {
+            cache = data
+            if (gen == clearGen.get()) runCatching { writeSnapshot(app, data) }
+        }
+    }
+
     private fun writeSnapshot(context: Context?, data: Data) {
         if (data.totalEntries == 0) {
             file(context).delete()

@@ -56,6 +56,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
         loadThumbnail = ime::loadClipboardThumbnail,
         cleanLinks = { ime.feedback.smartPasteCleanLinks },
         openSearch = openClipboardSearch,
+        allowSearch = { !ime.engine.secure },
         redraw = { show(Page.Clipboard) },
     )
     private var direct = false
@@ -111,8 +112,8 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                 }
                 if (ime.assistantReady && !ime.engine.secure && ime.engine.learnsTyping)
                     navRow(s(R.string.ai_assistant_menu_row)) { ime.openAssistant() }
-                // Labs › Keyboard › Clipboard history; never in a password field.
-                if (ime.feedback.clipboardHistory && !ime.engine.secure)
+                // Labs › Keyboard › Clipboard history; also offered in secure fields for pasting saved items.
+                if (ime.feedback.clipboardHistory)
                     navRow(s(R.string.keyboard_menu_clipboard)) { clipboardPage(direct = false) }
                 // Dictation translation sits near the top with a clear switch, direction subtitle and instant next-dictation choice.
                 toggleRow(

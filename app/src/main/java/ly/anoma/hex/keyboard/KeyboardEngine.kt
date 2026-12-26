@@ -128,6 +128,7 @@ internal class KeyboardEngine(
     private var lastEmojiAvailable = true
     private var selStart = -1
     private var selEnd = -1
+    private var lastHadSelection = false
     // Labs › Keyboard › Hardware keyboard: the word a physical keyboard is typing is the editor's composing text,
     // replaced whole at each letter ([composeToTarget]), from [composingStart] in the field.
     private var composing = false
@@ -315,6 +316,7 @@ internal class KeyboardEngine(
         symbols = pad != null
         more = false; shift.reset()
         selStart = attribute.initialSelStart; selEnd = attribute.initialSelEnd
+        lastHadSelection = selStart >= 0 && selEnd >= 0 && selStart != selEnd
         refreshCaps(force = true)
     }
 
@@ -322,6 +324,11 @@ internal class KeyboardEngine(
         if (!replacingDictation) tracker.observe()
         selectionSeq++
         selStart = newSelStart; selEnd = newSelEnd
+        val nowSel = newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd
+        if (nowSel != lastHadSelection) {
+            lastHadSelection = nowSel
+            surface?.toolsChanged()
+        }
         if (pendingPolish != null && !replacingDictation) {
             if (pendingPolishMoved) {
                 // Already moved once; keep flag set for replaceDictation.
@@ -774,6 +781,13 @@ internal class KeyboardEngine(
         return arabicShortcuts?.invoke()?.replacement(textBefore)
     }
 
+    /** Opt-in light Arabic orthography fixer (hamza / taa marbuta / alif maqsura). Off by default. */
+    private fun arabicFixFor(textBefore: String): Correction? {
+        if (!feedback.arabicHamzaFix || !correctingField || !literalLayout || layoutLanguage() != Spoken.Arabic ||
+            !wordField || secure || exactField || keyEventEditor || symbols || queryActive) return null
+        return ArabicFixes.fixTrailing(textBefore) { orig, repl -> feedback.blocked("ar", orig, repl) }
+    }
+
     /** Next words for the text before the cursor, capitalised as shift would be. An empty field with
      * Keyboard tools on leaves the strip's line to the tools instead of sentence starters, and so does a
      * sentence's end with Labs › Keyboard › Keyboard tools between words on too. */
@@ -841,6 +855,7 @@ internal class KeyboardEngine(
         private set
 
     private val queryActive get() = emojiQuery != null || assistantQuery != null || clipboardQuery != null
+    internal val isQueryActive get() = queryActive
 
     /** The emoji search opened ([query]) or closed (null): the word in progress ends, and shift follows the search
      * (no capital to start it) or the field again. */
@@ -1210,6 +1225,19 @@ internal class KeyboardEngine(
                     return
                 }
             }
+            val arFix = arabicFixFor(b)
+            if (arFix != null) {
+                val inserted = arFix.replacement + " "
+                if (replace(arFix.original, inserted)) {
+                    cancelChip()
+                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = " ")
+                    if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + inserted.length - arFix.original.length)
+                    resetTyping()
+                    afterSpace(now, advanceBefore(b, arFix.original.length, inserted))
+                    if (feedback.keyboardTools) surface?.toolsChanged()
+                    return
+                }
+            }
         }
         if (w != null && !symbols && !exactField && canEndWord() && !afterSwipe) {
             val old = w.token; val lang = w.decoder.model.language
@@ -1332,6 +1360,21 @@ internal class KeyboardEngine(
                     resetTyping()
                     val after = advanceBefore(text, arSwap.original.length, inserted)
                     showArabicSuggestions(after)
+                    inputDone()
+                    return
+                }
+            }
+            val arFix = arabicFixFor(text)
+            if (arFix != null) {
+                val inserted = arFix.replacement + value
+                if (replace(arFix.original, inserted)) {
+                    cancelChip()
+                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = value.toString())
+                    if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + inserted.length - arFix.original.length)
+                    resetTyping()
+                    val after = advanceBefore(text, arFix.original.length, inserted)
+                    showArabicSuggestions(after)
+                    if (feedback.keyboardTools) surface?.toolsChanged()
                     inputDone()
                     return
                 }
@@ -1463,7 +1506,20 @@ internal class KeyboardEngine(
             advanceBefore(b, swap.original.length, smartWord(swap.replacement))
         } else {
             val arSwap = if (word == null && !keyEventEditor && literalLayout && layoutLanguage() == Spoken.Arabic && canEndWord()) {
-                arabicShortcutFor(b)?.let { sw -> if (replace(sw.original, sw.replacement)) advanceBefore(b, sw.original.length, sw.replacement) else null }
+                val short = arabicShortcutFor(b)?.let { sw -> if (replace(sw.original, sw.replacement)) advanceBefore(b, sw.original.length, sw.replacement) else null }
+                if (short != null) {
+                    short
+                } else {
+                    val fix = arabicFixFor(b)?.let { fx ->
+                        if (replace(fx.original, fx.replacement)) {
+                            cancelChip()
+                            undo = Undo("ar", fx.original, fx.replacement, speed = 0.0, trailing = "")
+                            if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + fx.replacement.length - fx.original.length)
+                            advanceBefore(b, fx.original.length, fx.replacement)
+                        } else null
+                    }
+                    if (fix != null) fix else { if (!keyEventEditor) teachEnd(b); b }
+                }
             } else null
             if (arSwap != null) {
                 arSwap

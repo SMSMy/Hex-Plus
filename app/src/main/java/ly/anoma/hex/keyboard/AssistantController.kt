@@ -71,6 +71,7 @@ internal class AssistantController {
         config: AiToolConfig,
         retryBusy: Boolean = true,
         readTimeoutMs: Int = 15_000,
+        translationTarget: TranslateTarget = TranslateTarget.Auto,
         onResult: (AiCallResult) -> Unit,
     ) {
         cancel()
@@ -78,7 +79,7 @@ internal class AssistantController {
         activeToken = token
         val mySeq = seq
         dispatch(tool, input, keyboardLanguage, optionsProvider, about, examplesProvider, config,
-            retryBusy, readTimeoutMs, token, { mySeq == seq }, {
+            retryBusy, readTimeoutMs, translationTarget, token, { mySeq == seq }, {
                 if (activeToken === token) activeToken = null
             }, onResult)
     }
@@ -101,7 +102,7 @@ internal class AssistantController {
         activeAutoToken = token
         val mySeq = autoSeq
         dispatch(tool, input, keyboardLanguage, optionsProvider, about, examplesProvider, config,
-            retryBusy, readTimeoutMs, token, { mySeq == autoSeq }, {
+            retryBusy, readTimeoutMs, TranslateTarget.Auto, token, { mySeq == autoSeq }, {
                 if (activeAutoToken === token) activeAutoToken = null
             }, onResult)
     }
@@ -116,6 +117,7 @@ internal class AssistantController {
         config: AiToolConfig,
         retryBusy: Boolean,
         readTimeoutMs: Int,
+        translationTarget: TranslateTarget,
         token: CancelToken,
         isCurrent: () -> Boolean,
         clearActive: () -> Unit,
@@ -133,7 +135,7 @@ internal class AssistantController {
                 return@execute
             }
             val examples = if (tool.learnStyle) examplesProvider() else emptyList()
-            val target = if (tool.id == "translate") AiPrompts.detectTranslationTarget(input, keyboardLanguage) else null
+            val target = if (tool.id == "translate") AiPrompts.resolveTranslationTarget(translationTarget, input, keyboardLanguage) else null
             val toolPrompt = AiToolCatalog.promptFor(tool, config, target ?: "English")
             val system = AiPrompts.systemPrompt(
                 toolPrompt = toolPrompt,

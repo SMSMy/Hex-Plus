@@ -32,6 +32,7 @@ internal class ClipboardPage(
     },
     private val cleanLinks: () -> Boolean = { false },
     private val openSearch: () -> Unit = {},
+    private val allowSearch: () -> Boolean = { true },
     private val redraw: () -> Unit,
 ) {
     /** The text or image path held for Pin/Delete/Hide, and whether Clear is asking. Reset when the page opens. */
@@ -49,7 +50,7 @@ internal class ClipboardPage(
             }, LinearLayout.LayoutParams(-1, -2))
             return
         }
-        searchBar()
+        if (allowSearch()) searchBar()
         header(items.count { !it.pinned })
         val pinnedItems = items.filter { it.pinned }
         val pinnedCount = pinnedItems.size

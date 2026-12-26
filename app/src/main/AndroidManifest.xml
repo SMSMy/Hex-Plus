@@ -54,6 +54,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".keyboard.ClipboardWidgetProvider" android:exported="true"
+            android:label="@string/clipboard_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/clipboard_widget_info" />
+        </receiver>
         <activity android:name=".TargetImePickerActivity" android:exported="false"
             android:label="@string/banking_target_title" />
         <!-- Share target: save shared text or image directly into Hex+ encrypted clipboard history. -->

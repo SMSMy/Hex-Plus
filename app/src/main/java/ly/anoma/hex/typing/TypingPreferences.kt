@@ -19,7 +19,11 @@ import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.HoldSpace
+import ly.anoma.hex.keyboard.QuickKey
+import ly.anoma.hex.keyboard.ServiceCardId
+import ly.anoma.hex.keyboard.ServicesHubConfig
 import ly.anoma.hex.keyboard.SpaceSlide
+import ly.anoma.hex.keyboard.TranslateTarget
 import ly.anoma.hex.speech.Spoken
 
 internal class TypingPreferences(private val prefs: SharedPreferences) {
@@ -424,10 +428,34 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var shareToClipboard: Boolean
         get() = prefs.getBoolean(SHARE_TO_CLIPBOARD, true)
         set(value) { prefs.edit().putBoolean(SHARE_TO_CLIPBOARD, value).apply() }
-    /** Keyboard › Learning tips: occasional progressive tips in the strip. On by default. */
+    /** Settings › Keyboard › Learning tips: occasional progressive tips in the strip. On by default. */
     var coachTips: Boolean
         get() = prefs.getBoolean(COACH_TIPS, true)
         set(value) { prefs.edit().putBoolean(COACH_TIPS, value).apply() }
+    /** Settings › Keyboard › Light Arabic fix (hamza / taa marbuta / alif maqsura). OFF by default; opt-in. */
+    var arabicHamzaFix: Boolean
+        get() = prefs.getBoolean(ARABIC_HAMZA_FIX, false)
+        set(value) { prefs.edit().putBoolean(ARABIC_HAMZA_FIX, value).apply() }
+    /** Settings › Keyboard › Selection toolbar above the strip when text is selected. On by default. */
+    var selectionTools: Boolean
+        get() = prefs.getBoolean(SELECTION_TOOLS, true)
+        set(value) { prefs.edit().putBoolean(SELECTION_TOOLS, value).apply() }
+    /** Settings › Keyboard › Services Hub 3×3 card order. */
+    var servicesHubOrder: List<ServiceCardId>
+        get() = ServicesHubConfig.decodeOrder(prefs.getString(SERVICES_HUB_ORDER, null))
+        set(value) { prefs.edit().putString(SERVICES_HUB_ORDER, ServicesHubConfig.encodeOrder(value)).apply() }
+    /** Settings › Keyboard › Quick keys (up to 4 custom marks/text pills). */
+    var quickBarKeys: List<QuickKey>
+        get() = ServicesHubConfig.decodeQuickKeys(prefs.getString(QUICK_BAR_KEYS, null))
+        set(value) { prefs.edit().putString(QUICK_BAR_KEYS, ServicesHubConfig.encodeQuickKeys(value)).apply() }
+    /** Settings › AI › Long-press Enter to translate field text / selection. On by default. */
+    var translateLongPressEnter: Boolean
+        get() = prefs.getBoolean(TRANSLATE_LONG_PRESS_ENTER, true)
+        set(value) { prefs.edit().putBoolean(TRANSLATE_LONG_PRESS_ENTER, value).apply() }
+    /** Settings › AI › Translation target language (Auto / English / Arabic). */
+    var translateTarget: TranslateTarget
+        get() = TranslateTarget.of(prefs.getString(TRANSLATE_TARGET, null))
+        set(value) { prefs.edit().putString(TRANSLATE_TARGET, value.key).apply() }
     /** Labs › Keyboard › Hardware keyboard: with a Bluetooth or USB keyboard attached, Hex keeps a strip with the mic
      * and the suggestions instead of letting Android hide the whole input view, and reads the physical keys' typing
      * through its own autocorrect ([ly.anoma.hex.keyboard.HardwareKeyboard]). Off by default; off, no physical key is
@@ -553,6 +581,12 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val SMART_PASTE_CLEAN_LINKS = "smartPasteCleanLinks"
         const val SHARE_TO_CLIPBOARD = "shareToClipboard"
         const val COACH_TIPS = "coachTips"
+        const val ARABIC_HAMZA_FIX = "arabicHamzaFix"
+        const val SELECTION_TOOLS = "selectionTools"
+        const val SERVICES_HUB_ORDER = "servicesHubOrder"
+        const val QUICK_BAR_KEYS = "quickBarKeys"
+        const val TRANSLATE_LONG_PRESS_ENTER = "translateLongPressEnter"
+        const val TRANSLATE_TARGET = "translateTarget"
         const val HARDWARE_KEYBOARD = "hardwareKeyboard"
         const val HARDWARE_SHORTCUT = "hardwareShortcut"
         const val HARDWARE_SHORTCUT_HOLD = "hardwareShortcutHold"

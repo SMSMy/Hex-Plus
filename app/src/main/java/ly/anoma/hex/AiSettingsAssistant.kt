@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ly.anoma.hex.keyboard.AppProfiles
 import ly.anoma.hex.keyboard.ArabicLayoutStyle
+import ly.anoma.hex.keyboard.TranslateTarget
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
 import ly.anoma.hex.keyboard.HoldDelay
@@ -104,6 +105,10 @@ internal object HexSettingsAdapter {
                     else -> "auto"
                 }
             ),
+            SettingId.ArabicHamzaFix to SettingValue.Bool(typing.arabicHamzaFix),
+            SettingId.SelectionTools to SettingValue.Bool(typing.selectionTools),
+            SettingId.TranslateLongPressEnter to SettingValue.Bool(typing.translateLongPressEnter),
+            SettingId.TranslateTarget to SettingValue.Choice(typing.translateTarget.key),
             SettingId.KeyboardHeight to SettingValue.Choice(typing.height.key),
             SettingId.SpaceSlide to SettingValue.Choice(typing.spaceSlide.key),
             SettingId.HoldSpace to SettingValue.Choice(typing.holdSpace.key),
@@ -297,6 +302,10 @@ internal object HexSettingsAdapter {
                     ProcessTextMenu.setEnabled(context, v.value)
                 }
                 SettingId.CoachTips -> (value as? SettingValue.Bool)?.let { typing.coachTips = it.value }
+                SettingId.SelectionTools -> (value as? SettingValue.Bool)?.let { typing.selectionTools = it.value }
+                SettingId.TranslateLongPressEnter -> (value as? SettingValue.Bool)?.let { typing.translateLongPressEnter = it.value }
+                SettingId.TranslateTarget -> (value as? SettingValue.Choice)?.let { typing.translateTarget = TranslateTarget.of(it.value) }
+                SettingId.ArabicHamzaFix -> (value as? SettingValue.Bool)?.let { typing.arabicHamzaFix = it.value }
                 SettingId.HoldDelay -> (value as? SettingValue.Choice)?.let { v ->
                     typing.holdDelay = HoldDelay.entries.firstOrNull { it.key == v.value } ?: HoldDelay.Default
                 }
@@ -381,6 +390,10 @@ internal object HexSettingsAdapter {
         SettingId.ShareToClipboard -> R.string.share_to_clipboard_title
         SettingId.ProcessText -> R.string.process_text_toggle_title
         SettingId.CoachTips -> R.string.coach_tips_title
+        SettingId.SelectionTools -> R.string.selection_tools_title
+        SettingId.TranslateLongPressEnter -> R.string.keyboard_enter_translate_title
+        SettingId.TranslateTarget -> R.string.translate_target_title
+        SettingId.ArabicHamzaFix -> R.string.settings_arabic_hamza_fix
         SettingId.HoldDelay -> R.string.hold_delay
         SettingId.HexKeyLeft -> R.string.hex_key_left
         SettingId.LocalCurrency -> R.string.local_currency
@@ -425,6 +438,13 @@ internal object HexSettingsAdapter {
             SettingId.KeyCornerStyle -> context.getString(KeyCornerStyle.of(value.value).label)
             SettingId.KeyboardFont -> context.getString(KeyboardFont.of(value.value).label)
             SettingId.IdleBarMode -> context.getString(IdleBarMode.of(value.value).label)
+            SettingId.TranslateTarget -> context.getString(
+                when (TranslateTarget.of(value.value)) {
+                    TranslateTarget.Auto -> R.string.translate_target_auto
+                    TranslateTarget.English -> R.string.translate_target_english
+                    TranslateTarget.Arabic -> R.string.translate_target_arabic
+                }
+            )
             SettingId.KeyboardBottomSpace -> context.getString(KeyboardBottomSpace.of(value.value).label)
             SettingId.HoldDelay -> context.getString((HoldDelay.entries.firstOrNull { it.key == value.value } ?: HoldDelay.Default).label)
             SettingId.KeyboardLayout -> when (value.value) {

@@ -219,6 +219,20 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         assistant.open()
         ime.assistantUiChanged()
     }
+    fun openAssistantWithTool(toolId: String) {
+        if (compact || strip.recording || !ime.assistantReady || ime.engine.secure || !ime.engine.learnsTyping) return
+        closeClipboardSearch(returnToClipboard = false)
+        closeServices(configure = false); closeMenu(configure = false); closeEmoji()
+        if (assistantBar.visibility == VISIBLE || ime.engine.assistantQuery != null) {
+            ime.engine.askAssistant(null); assistantBar.visibility = GONE; strip.visibility = VISIBLE
+        }
+        ime.engine.clearForDictation()
+        resizeMenu()
+        keys.visibility = GONE; menu.visibility = GONE; servicesHub.visibility = GONE; assistant.visibility = VISIBLE
+        strip.choosing = true; strip.menuOpened(); strip.title(context.getString(R.string.ai_assistant_title)); strip.update()
+        assistant.openAndRunTool(toolId)
+        ime.assistantUiChanged()
+    }
     fun closeAssistant(configure: Boolean = true) {
         ime.cancelAssistant()
         if (!assistantOpen && !assistantRequestOpen && ime.engine.assistantQuery == null) return

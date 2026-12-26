@@ -77,6 +77,12 @@ internal class AssistantPanel(
         render()
     }
 
+    fun openAndRunTool(toolId: String) {
+        open()
+        val tool = AiToolCatalog.byId(toolId, ime.aiPrefs.tools) ?: return
+        onPickTool(tool, isClip = false)
+    }
+
     fun runWriteRequest(prompt: String) {
         val tool = AiToolCatalog.byId("write", ime.aiPrefs.tools) ?: return
         activeTool = tool

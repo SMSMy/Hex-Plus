@@ -316,6 +316,10 @@ class HexKeyboard : InputMethodService() {
         }
         if (key == TypingPreferences.SMART_PASTE_CLEAN_LINKS) view?.toolsChanged()
         if (key == TypingPreferences.ARABIC_LEARN_WORDS) reloadArabicEngine()
+        if (key == TypingPreferences.SELECTION_TOOLS || key == TypingPreferences.QUICK_BAR_KEYS ||
+            key == TypingPreferences.SERVICES_HUB_ORDER) view?.toolsChanged()
+        if (key == TypingPreferences.TRANSLATE_LONG_PRESS_ENTER || key == TypingPreferences.TRANSLATE_TARGET)
+            view?.refreshSpace()
     }
     private val aiChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshAssistantReady() }
     private fun refreshAssistantReady() {
@@ -326,7 +330,7 @@ class HexKeyboard : InputMethodService() {
         if (!aiPrefs.isAssistantConfiguredFast) {
             assistantReady = false
             cancelAutoCheck(clearHistory = false)
-            main.post { view?.toolsChanged() }
+            main.post { view?.toolsChanged(); view?.refreshSpace() }
             return
         }
         val gen = ++assistantReadyGen
@@ -337,6 +341,7 @@ class HexKeyboard : InputMethodService() {
                     assistantReady = ok
                     if (!ok) cancelAutoCheck(clearHistory = false)
                     view?.toolsChanged()
+                    view?.refreshSpace()
                 }
             }
         }
@@ -501,8 +506,23 @@ class HexKeyboard : InputMethodService() {
             about = about,
             examplesProvider = { if (tool.learnStyle && learn) AiExamplesFile.forTool(applicationContext, tool) else emptyList() },
             config = config,
+            translationTarget = feedback.translateTarget,
             onResult = onResult,
         )
+    }
+    internal fun triggerEnterTranslate() {
+        if (!EnterTranslateRules.isAvailable(
+                enabled = feedback.translateLongPressEnter,
+                assistantReady = assistantReady,
+                secure = engine.secure,
+                learnsTyping = engine.learnsTyping,
+                keyEventEditor = engine.keyEventEditor,
+                queryActive = engine.isQueryActive,
+            )
+        ) return
+        cancelAutoCheck(clearHistory = false)
+        view?.openAssistantWithTool("translate")
+        assistantController.warm { aiPrefs.assistantOptions() }
     }
     internal fun recordAssistantUsage(tokensIn: Long, tokensOut: Long) {
         aiPrefs.recordUsage(tokensIn, tokensOut)
@@ -855,9 +875,8 @@ class HexKeyboard : InputMethodService() {
         Updates.dismissKeyboardBadge(this)
     }
 
-    /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
+    /** A text from the Hex menu's Clipboard page goes in as typed (also available in password fields). */
     internal fun pasteCopied(text: String) {
-        if (engine.secure) return
         if (currentInputConnection?.commitText(text, 1) == true) engine.pasted()
     }
 
@@ -1222,9 +1241,33 @@ class HexKeyboard : InputMethodService() {
         return true
     }
 
-    /** The strip's Paste tool: the editor's own paste, so Hex never reads the clipboard itself. */
+    /** The strip's Paste tool: the editor's own paste, so Hex never reads the clipboard itself. Also offered in secure fields. */
     internal fun pasteClipboard() {
-        if (!engine.secure && currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) engine.pasted()
+        if (currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) engine.pasted()
+    }
+    /** Selection toolbar Copy: copies selected text via the editor's own copy action (never in secure fields). */
+    internal fun copySelection() {
+        if (engine.secure) return
+        val ic = currentInputConnection ?: return
+        if (ic.performContextMenuAction(android.R.id.copy)) return
+        val sel = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        clipboard?.setPrimaryClip(ClipData.newPlainText(null, sel))
+    }
+    /** Selection toolbar Cut: cuts selected text via the editor and saves it to Undo Delete (never in secure fields). */
+    internal fun cutSelection() {
+        if (engine.secure) return
+        val ic = currentInputConnection ?: return
+        val sel = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (ic.performContextMenuAction(android.R.id.cut)) {
+            if (sel != null) engine.recordUndoDelete(sel)
+            engine.pasted()
+            return
+        }
+        if (sel != null && ic.commitText("", 1)) {
+            clipboard?.setPrimaryClip(ClipData.newPlainText(null, sel))
+            engine.recordUndoDelete(sel)
+            engine.pasted()
+        }
     }
     /** Labs › Keyboard › Clipboard keys' Copy: the selection, or the whole field when nothing is selected, as an ordinary
      * copy (Android 13 and later show their own copied preview), so Clipboard history keeps it by its usual rules.

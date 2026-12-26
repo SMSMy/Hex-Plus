@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         const val PAGE_DIAGNOSTICS = "diagnostics"
         const val PAGE_BANKS = "banks"
         const val PAGE_AI = "ai"
+        const val PAGE_CLIPBOARD = "clipboard"
     }
     private val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
     private val imm by lazy { getSystemService(InputMethodManager::class.java) }

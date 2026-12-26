@@ -30,11 +30,23 @@ internal enum class KeyboardFont(val key: String, val label: Int, val usePlex: B
 /** What the idle top strip shows when there are no active suggestions. */
 internal enum class IdleBarMode(val key: String, val label: Int) {
     Numbers("numbers", R.string.idle_bar_numbers),
+    QuickKeys("quick_keys", R.string.idle_bar_quick_keys),
     Tools("tools", R.string.idle_bar_tools),
     Suggestions("suggestions", R.string.idle_bar_suggestions);
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Numbers
+    }
+}
+
+/** Target language for AI translation (long-press Enter / assistant translate tool). */
+internal enum class TranslateTarget(val key: String, val label: Int) {
+    Auto("auto", R.string.translate_target_auto),
+    English("en", R.string.translate_target_english),
+    Arabic("ar", R.string.translate_target_arabic);
+
+    companion object {
+        fun of(raw: String?) = entries.firstOrNull { it.key == raw } ?: Auto
     }
 }
 

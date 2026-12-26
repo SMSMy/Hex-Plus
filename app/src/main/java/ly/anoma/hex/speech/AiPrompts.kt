@@ -1,6 +1,7 @@
 package ly.anoma.hex.speech
 
 import java.util.Locale
+import ly.anoma.hex.keyboard.TranslateTarget
 
 /** Prompt builders and text/reply sanitization for OpenCode writing tools (C1, pure JVM). */
 internal object AiPrompts {
@@ -134,6 +135,14 @@ internal object AiPrompts {
                 "English" else "Arabic"
         }
     }
+
+    /** Resolves the translation target honoring the user's [target] preference or Auto detection. */
+    fun resolveTranslationTarget(target: TranslateTarget, input: String, keyboardLanguage: String): String =
+        when (target) {
+            TranslateTarget.Auto -> detectTranslationTarget(input, keyboardLanguage)
+            TranslateTarget.English -> "English"
+            TranslateTarget.Arabic -> "Arabic"
+        }
 
     private fun isArabicLetter(c: Char) = c.isLetter() && (
         c in '\u0600'..'\u06FF' || c in '\u0750'..'\u077F' || c in '\u08A0'..'\u08FF'

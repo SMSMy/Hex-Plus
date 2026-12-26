@@ -409,7 +409,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         enterKey = caps.cap("", context.getString(R.string.keyboard_return), modifier, 17f, ime.engine::enter)
         enterKey.sound = AudioManager.FX_KEYPRESS_RETURN
         enterKey.textEntry = false
-        typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() })
+        typesOnLift(enterKey, preview = { null }, holds = { emptyList() },
+            longAction = { if (canEnterTranslate()) ({ ime.triggerEnterTranslate() }) else null },
+            type = { enterKey.performClick() })
         enterIcon.setImageResource(R.drawable.ic_enter)
         enterIcon.imageTintList = ColorStateList.valueOf(ink)
         enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
@@ -740,8 +742,28 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         enterKey.label?.text = label.orEmpty(); enterKey.requestLayout()
         enterIcon.setImageResource(actionIcon(page.enter.action))
         enterIcon.visibility = if (label == null) View.VISIBLE else View.GONE
+        updateEnterTranslateHint(page)
         actionColors(enterKey, page)
         enterKey.contentDescription = label ?: actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return)
+    }
+
+    private fun canEnterTranslate(): Boolean = EnterTranslateRules.isAvailable(
+        enabled = ime.feedback.translateLongPressEnter,
+        assistantReady = ime.assistantReady,
+        secure = ime.engine.secure,
+        learnsTyping = ime.engine.learnsTyping,
+        keyEventEditor = ime.engine.keyEventEditor,
+        queryActive = ime.engine.isQueryActive,
+    )
+
+    /** Subtle corner badge on Enter when long-press Enter translates the field/selection is active. */
+    private fun updateEnterTranslateHint(page: KeyboardPage?) {
+        val show = page != null && canEnterTranslate()
+        enterKey.hintIcon(if (show) R.drawable.ic_translate_hint else null)
+        enterKey.isLongClickable = show
+        enterKey.longClickLabel = if (show) context.getString(R.string.keyboard_enter_translate_desc) else null
+        enterKey.setOnLongClickListener(if (show) View.OnLongClickListener { ime.triggerEnterTranslate(); true } else null)
+        enterKey.contentDescription = page?.enter?.label ?: actionLabel(page?.enter?.action ?: 0) ?: context.getString(R.string.keyboard_return)
     }
 
     /** The number row: 1 to 0 across the letters' cells, with the ?123 page's digit keys' feedback,
@@ -1552,6 +1574,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         spaceKey.label?.text = label
         spaceKey.labelSize = if (next.translate) 12f else 14f
         spaceKey.requestLayout() // A longer language name is fitted to the bar again.
+        current?.let { page ->
+            updateEnterTranslateHint(page)
+            actionColors(enterKey, page)
+        }
     }
     fun flushRollover() = roll.flush()
 

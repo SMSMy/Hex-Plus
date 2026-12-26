@@ -683,6 +683,7 @@ internal object ClipboardHistory {
                 deleteUndoBackupIn(app.noBackupFilesDir)
             }
         }
+        ClipboardWidgetProvider.requestUpdate(app)
         changed?.invoke()
     }
 
@@ -747,6 +748,7 @@ internal object ClipboardHistory {
                 }
             }
         }
+        ClipboardWidgetProvider.requestUpdate(app)
         changed?.invoke()
         return true
     }
@@ -777,6 +779,7 @@ internal object ClipboardHistory {
         // Write metadata before deleting orphaned files so a crash never leaves dangling JSON references.
         write(app)
         if (orphaned.isNotEmpty()) deleteImageFiles(app, orphaned)
+        ClipboardWidgetProvider.requestUpdate(app)
         changed?.invoke()
     }
 

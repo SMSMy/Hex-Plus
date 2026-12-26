@@ -17,7 +17,8 @@ import ly.anoma.hex.useKeyFont
 import kotlin.math.roundToInt
 
 /** 3×3 «الخدمات» (Services) hub grid replacing the keys while open, matching phone_2_white.png.
- * Uses LAYOUT_DIRECTION_LOCALE so Arabic cards read RTL naturally (first card top-right, 3 columns). */
+ * Cards follow the user-configured order in [TypingPreferences.servicesHubOrder] and optional quick keys
+ * appear above the grid. Uses LAYOUT_DIRECTION_LOCALE so Arabic cards read RTL naturally. */
 internal class ServicesHubView(
     context: Context,
     private val ime: HexKeyboard,
@@ -27,6 +28,7 @@ internal class ServicesHubView(
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Number) = (value.toFloat() * density).roundToInt()
+    private val quickBar = LinearLayout(context)
     private val grid = LinearLayout(context)
 
     init {
@@ -34,64 +36,131 @@ internal class ServicesHubView(
         layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         setBackgroundColor(paints.background)
         setPadding(dp(10), dp(8), dp(10), dp(14))
+        quickBar.orientation = HORIZONTAL
+        quickBar.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        quickBar.gravity = Gravity.CENTER_VERTICAL
+        quickBar.visibility = GONE
+        addView(quickBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
         grid.orientation = VERTICAL
         grid.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     private data class CardSpec(
+        val id: ServiceCardId,
         val labelRes: Int,
         val iconRes: Int?,
-        val emoji: String? = null,
         val action: () -> Unit,
     )
 
     fun fill() {
+        quickBar.removeAllViews()
         grid.removeAllViews()
         val secure = ime.engine.secure
         val learns = ime.engine.learnsTyping
-        val cards = ArrayList<CardSpec>(9)
-        if (!secure && learns) {
-            cards += CardSpec(R.string.services_writing_assistant, R.drawable.ic_sparkles) {
-                close()
-                if (ime.assistantReady) host.openAssistant() else ime.openAiSettings()
+        val quickKeys = if (!secure) ime.feedback.quickBarKeys else emptyList()
+        if (quickKeys.isNotEmpty()) {
+            quickBar.visibility = VISIBLE
+            val gap = dp(6)
+            for ((idx, qk) in quickKeys.withIndex()) {
+                val chip = TextView(context).apply {
+                    text = qk.label
+                    useKeyFont(500, paints.usePlexFont)
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                    setTextColor(paints.ink)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+                    isFocusable = true
+                    contentDescription = qk.label
+                    background = StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                            cornerRadius = dp(11).toFloat(); setColor(paints.pressed)
+                        })
+                        addState(intArrayOf(), GradientDrawable().apply {
+                            cornerRadius = dp(11).toFloat(); setColor(paints.key)
+                        })
+                    }
+                    setOnClickListener {
+                        tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                        close()
+                        ime.engine.type(qk.text)
+                    }
+                }
+                quickBar.addView(chip, LayoutParams(0, dp(34), 1f).apply {
+                    if (idx > 0) marginStart = gap
+                })
             }
+        } else {
+            quickBar.visibility = GONE
         }
-        if (!secure) {
-            cards += CardSpec(R.string.services_clipboard, R.drawable.ic_clipboard) {
-                close()
-                host.openClipboard()
-            }
+
+        val byId = HashMap<ServiceCardId, CardSpec>(9)
+        byId[ServiceCardId.WritingAssistant] = CardSpec(
+            ServiceCardId.WritingAssistant, R.string.services_writing_assistant, R.drawable.ic_sparkles,
+        ) {
+            close()
+            if (ime.assistantReady) host.openAssistant() else ime.openAiSettings()
         }
-        cards += CardSpec(R.string.services_fix_layout, R.drawable.ic_fix_layout) {
+        byId[ServiceCardId.Clipboard] = CardSpec(
+            ServiceCardId.Clipboard, R.string.services_clipboard, R.drawable.ic_clipboard,
+        ) {
+            close()
+            host.openClipboard()
+        }
+        byId[ServiceCardId.FixLayout] = CardSpec(
+            ServiceCardId.FixLayout, R.string.services_fix_layout, R.drawable.ic_fix_layout,
+        ) {
             close()
             ime.fixWrongLayout()
         }
-        if (!secure) {
-            cards += CardSpec(R.string.services_copy_all, R.drawable.ic_copy) {
-                close()
-                ime.copyAllField()
-            }
-            cards += CardSpec(R.string.services_cut_all, R.drawable.ic_cut) {
-                close()
-                ime.cutAllField()
-            }
+        byId[ServiceCardId.CopyAll] = CardSpec(
+            ServiceCardId.CopyAll, R.string.services_copy_all, R.drawable.ic_copy,
+        ) {
+            close()
+            ime.copyAllField()
         }
-        cards += CardSpec(R.string.services_delete_all, R.drawable.ic_clear_all) {
+        byId[ServiceCardId.CutAll] = CardSpec(
+            ServiceCardId.CutAll, R.string.services_cut_all, R.drawable.ic_cut,
+        ) {
+            close()
+            ime.cutAllField()
+        }
+        byId[ServiceCardId.DeleteAll] = CardSpec(
+            ServiceCardId.DeleteAll, R.string.services_delete_all, R.drawable.ic_clear_all,
+        ) {
             close()
             ime.deleteAllField()
         }
-        cards += CardSpec(R.string.services_dictation_options, R.drawable.ic_mic) {
+        byId[ServiceCardId.DictationOptions] = CardSpec(
+            ServiceCardId.DictationOptions, R.string.services_dictation_options, R.drawable.ic_mic,
+        ) {
             close()
             host.openMenu()
         }
-        cards += CardSpec(R.string.services_keyboard_settings, R.drawable.ic_settings) {
+        byId[ServiceCardId.KeyboardSettings] = CardSpec(
+            ServiceCardId.KeyboardSettings, R.string.services_keyboard_settings, R.drawable.ic_settings,
+        ) {
             close()
             ime.openKeyboardSettings()
         }
-        cards += CardSpec(R.string.services_hide_keyboard, R.drawable.ic_hide_keyboard) {
+        byId[ServiceCardId.HideKeyboard] = CardSpec(
+            ServiceCardId.HideKeyboard, R.string.services_hide_keyboard, R.drawable.ic_hide_keyboard,
+        ) {
             close()
             ime.hideKeyboard()
+        }
+
+        val cards = ArrayList<CardSpec>(9)
+        for (id in ime.feedback.servicesHubOrder) {
+            when (id) {
+                ServiceCardId.WritingAssistant -> if (!secure && learns) byId[id]?.let(cards::add)
+                // Clipboard stays available in secure fields whenever History is on so users can paste saved items.
+                ServiceCardId.Clipboard -> if (!secure || ime.feedback.clipboardHistory) byId[id]?.let(cards::add)
+                ServiceCardId.CopyAll, ServiceCardId.CutAll -> if (!secure) byId[id]?.let(cards::add)
+                else -> byId[id]?.let(cards::add)
+            }
         }
 
         val rows = (cards.size + 2) / 3
@@ -150,21 +219,11 @@ internal class ServicesHubView(
                 spec.action()
             }
         }
-        val iconView: View = when {
-            spec.iconRes != null -> ImageView(context).apply {
-                setImageResource(spec.iconRes)
-                imageTintList = ColorStateList.valueOf(paints.ink)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            spec.emoji != null -> TextView(context).apply {
-                text = spec.emoji
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19f)
-                setTextColor(paints.ink)
-                includeFontPadding = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            else -> View(context)
-        }
+        val iconView: View = if (spec.iconRes != null) ImageView(context).apply {
+            setImageResource(spec.iconRes)
+            imageTintList = ColorStateList.valueOf(paints.ink)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        } else View(context)
         card.addView(iconView, LayoutParams(dp(22), dp(22)))
         card.addView(View(context), LayoutParams(1, 0, 1f))
         card.addView(TextView(context).apply {
