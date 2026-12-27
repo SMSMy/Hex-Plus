@@ -366,6 +366,55 @@ class KeyboardAuditFixesTest {
         assertEquals(listOf("a", "pick"), events)
     }
 
+    @Test fun rolloverDefersSecondKeyAndCancelClearsWithoutLeaking() {
+        val typed = ArrayList<String>()
+        val roll = Rollover()
+        roll.down("k1") { typed += "k1" }
+        roll.down("k2") { typed += "k2" }
+        // Second lift-typing key must NOT prematurely commit k1.
+        assertTrue(typed.isEmpty())
+        // Two-finger gesture intercept cancels both without typing either.
+        assertTrue(roll.cancel("k1"))
+        assertTrue(roll.cancel("k2"))
+        assertEquals(emptyList<String>(), typed)
+        // Subsequent lift returns false.
+        assertFalse(roll.up("k1"))
+        assertFalse(roll.up("k2"))
+
+        // Same-key repeat from second finger updates commit without losing original.
+        roll.down("a") { typed += "a" }
+        roll.down("b") { typed += "b" }
+        assertTrue(typed.isEmpty())
+        // Third overlapping key commits the oldest ("a") and shifts queue.
+        roll.down("c") { typed += "c" }
+        assertEquals(listOf("a"), typed)
+        assertTrue(roll.up("b")); typed += "b"
+        assertTrue(roll.up("c")); typed += "c"
+        assertEquals(listOf("a", "b", "c"), typed)
+
+        // Inverted lift order: lifting k1 first commits k0 and returns true for k1, then lifting k0 returns false.
+        typed.clear()
+        roll.down("m") { typed += "m" }
+        roll.down("n") { typed += "n" }
+        assertTrue(typed.isEmpty())
+        assertTrue(roll.up("n")); typed += "n"
+        assertFalse(roll.up("m"))
+        assertEquals(listOf("m", "n"), typed)
+
+        // Flush clears and commits remaining in order.
+        typed.clear()
+        roll.down("x") { typed += "x" }
+        roll.down("y") { typed += "y" }
+        roll.flush()
+        assertEquals(listOf("x", "y"), typed)
+        // Clear drops pending keys cleanly.
+        typed.clear()
+        roll.down("p") { typed += "p" }
+        roll.down("q") { typed += "q" }
+        roll.clear()
+        assertTrue(typed.isEmpty())
+    }
+
     @Test fun punctuationAutocorrectSupportsBackspaceUndoAndBlocksRepeatedRejections() {
         val h = Harness("say ")
         h.tap("teh")

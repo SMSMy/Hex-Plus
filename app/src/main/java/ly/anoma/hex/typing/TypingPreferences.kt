@@ -17,6 +17,7 @@ import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardBottomSpace
 import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.KeyboardShape
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.keyboard.QuickKey
@@ -54,10 +55,11 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var haptics: Boolean
         get() = prefs.getBoolean("haptics", true)
         set(value) { prefs.edit().putBoolean("haptics", value).apply() }
-    /** Labs › Keyboard › Symbols on letter keys: a held second or third row key offers its symbol first. */
+    /** Settings › Keyboard › Symbols on letter keys: punctuation/symbol corner hints and hold-and-lift symbols on
+     * English/other Latin letter keys. On by default so English punctuation hints are always visible unless turned off. */
     var letterSymbols: Boolean
-        get() = prefs.getBoolean("letterSymbols", false)
-        set(value) { prefs.edit().putBoolean("letterSymbols", value).apply() }
+        get() = prefs.getBoolean(LETTER_SYMBOLS, true)
+        set(value) { prefs.edit().putBoolean(LETTER_SYMBOLS, value).apply() }
     /** Labs › Keyboard › Number row: the digits above the letters. Off by default. */
     var numberRow: Boolean
         get() = prefs.getBoolean(NUMBER_ROW, false)
@@ -134,6 +136,18 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var arabicStyle: ArabicLayoutStyle
         get() = ArabicLayoutStyle.of(prefs.getString(ARABIC_STYLE, null))
         set(value) { prefs.edit().putString(ARABIC_STYLE, value.key).apply() }
+    /** Settings › Keyboard › Keyboard shape: Full width, One-handed (left/right with trackpad), or Split. */
+    var keyboardShape: KeyboardShape
+        get() = KeyboardShape.of(prefs.getString(KEYBOARD_SHAPE, null))
+        set(value) { prefs.edit().putString(KEYBOARD_SHAPE, value.key).apply() }
+    /** Two-finger shape gestures on the keyboard (spread to split/expand, pinch to merge/dock, slide to switch sides). On by default. */
+    var shapeGestures: Boolean
+        get() = prefs.getBoolean(SHAPE_GESTURES, true)
+        set(value) { prefs.edit().putBoolean(SHAPE_GESTURES, value).apply() }
+    /** Optional Shizuku instant auto-return from banking apps to Hex+ when leaving the bank. Off by default. */
+    var bankShizukuReturn: Boolean
+        get() = prefs.getBoolean(BANK_SHIZUKU_RETURN, false)
+        set(value) { prefs.edit().putBoolean(BANK_SHIZUKU_RETURN, value).apply() }
     /** Settings › Keyboard › Arabic diacritics key: shows the visible ◌َ / ◌ُ key at the end of row 3. On by default. */
     var arabicHarakatKey: Boolean
         get() = prefs.getBoolean(ARABIC_HARAKAT_KEY, true)
@@ -502,6 +516,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     }
     companion object {
         const val SUGGEST_SWEAR_WORDS = "suggestSwearWords"
+        const val LETTER_SYMBOLS = "letterSymbols"
         const val NUMBER_ROW = "numberRow"
         const val LOCAL_CURRENCY = "localCurrency"
         const val EMOJI_SUGGESTIONS = "emojiSuggestions"
@@ -526,6 +541,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val HUNGARIAN_QWERTY = "hungarianQwerty"
         const val ARABIC_LAYOUT = "arabicLayout"
         const val ARABIC_STYLE = "arabicStyle"
+        const val KEYBOARD_SHAPE = "keyboardShape"
+        const val SHAPE_GESTURES = "shapeGestures"
+        const val BANK_SHIZUKU_RETURN = "bankShizukuReturn"
         const val ARABIC_HARAKAT_KEY = "arabicHarakatKey"
         const val ARABIC_KEY_HINTS = "arabicKeyHints"
         const val ARABIC_LATIN_DIGITS = "arabicLatinDigits"

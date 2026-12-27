@@ -53,6 +53,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     private val idleRow = LinearLayout(context)
     private val statusText = TextView(context)
+    private val shapeHeaderRow = LinearLayout(context)
+    private val shapeHeaderChips = ArrayList<Pair<KeyboardShape, TextView>>(4)
     private val slotRow = LinearLayout(context)
     private val inlineArea = LinearLayout(context)
     private val inlineRow = HorizontalScrollView(context)
@@ -187,6 +189,36 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolsKey.visibility = GONE
         idleRow.addView(toolsKey, LinearLayout.LayoutParams(dp(40), -1))
         idleRow.addView(statusText, LinearLayout.LayoutParams(0, -1, 1f))
+
+        shapeHeaderRow.orientation = LinearLayout.HORIZONTAL
+        shapeHeaderRow.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        shapeHeaderRow.gravity = Gravity.CENTER_VERTICAL
+        shapeHeaderRow.setPadding(dp(4), 0, dp(4), 0)
+        shapeHeaderRow.visibility = GONE
+        for ((idx, shape) in KeyboardShape.entries.withIndex()) {
+            val chip = TextView(context).apply {
+                text = context.getString(shape.shortLabel)
+                contentDescription = context.getString(shape.label)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+                isFocusable = true
+                setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_DIP)
+                setPadding(dp(2), 0, dp(2), 0)
+                setOnClickListener {
+                    host.flushRollover()
+                    tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                    host.closeServices()
+                    ime.feedback.keyboardShape = shape
+                }
+            }
+            shapeHeaderRow.addView(chip, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                if (idx > 0) marginStart = dp(4)
+            })
+            shapeHeaderChips.add(shape to chip)
+        }
+        idleRow.addView(shapeHeaderRow, LinearLayout.LayoutParams(0, -1, 1f))
 
         noticeText.apply {
             useKeyFont(500, paints.usePlexFont); setTextColor(ink); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
@@ -1027,7 +1059,10 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         val showStatusHint = idle && !show && !showIdleNumbers && !showQuickKeys && !showSecureClip && !hasSelectionBar && !chips && (!undo || spoken) && !undoDel && !currentCalc &&
             !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null
-        statusText.visibility = if (showStatusHint) VISIBLE else GONE
+        val showShapeHeader = showStatusHint && host.servicesOpen
+        shapeHeaderRow.visibility = if (showShapeHeader) VISIBLE else GONE
+        if (showShapeHeader) styleShapeHeaderChips()
+        statusText.visibility = if (showStatusHint && !showShapeHeader) VISIBLE else GONE
         val auraActive = showHexAura(idle = idle, choosing = choosing, secure = ime.engine.secure)
         val updateHighlight = showUpdateDot(hasBadge = badge != null, idle = idle, choosing = choosing, secure = ime.engine.secure)
         hexAura.setAura(active = auraActive, highlighted = updateHighlight)
@@ -1043,6 +1078,30 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             statusText.gravity = Gravity.CENTER_VERTICAL
             statusText.setTextColor(quiet)
             statusText.setPadding(dp(10), 0, dp(4), 0)
+        }
+    }
+
+    private fun styleShapeHeaderChips() {
+        val cur = ime.feedback.keyboardShape
+        for ((shape, chip) in shapeHeaderChips) {
+            val active = shape == cur
+            chip.useKeyFont(if (active) 600 else 500, paints.usePlexFont)
+            chip.setTextColor(if (active) paints.choiceInk else paints.ink)
+            chip.background = if (active) {
+                GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(paints.choice)
+                }
+            } else {
+                StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat(); setColor(paints.pressed)
+                    })
+                    addState(intArrayOf(), GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat(); setColor(paints.key)
+                    })
+                }
+            }
         }
     }
 

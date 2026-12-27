@@ -14,14 +14,23 @@ import android.view.inputmethod.InputMethodManager
 /** Opened from the "Back to Hex+" notification: brings up Android's keyboard picker so returning to Hex+ is one tap.
  * Falls back to Android's keyboard settings when the picker cannot be shown. */
 class ReturnToHexActivity : Activity() {
+    companion object {
+        const val EXTRA_ALLOW_WHEN_HEX = "allow_when_hex"
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var pickerRequested = false
     private var leftForPicker = false
     private var observerRegistered = false
+    private var allowWhenHex = false
 
     private val imeObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
-            if (BankSwitch.isHexDefault(this@ReturnToHexActivity)) {
+            val isHex = BankSwitch.isHexDefault(this@ReturnToHexActivity)
+            if (allowWhenHex) {
+                if (isHex) BankSwitch.cancelReturnNotification(this@ReturnToHexActivity)
+                finishQuietly()
+            } else if (isHex) {
                 BankSwitch.cancelReturnNotification(this@ReturnToHexActivity)
                 finishQuietly()
             }
@@ -53,7 +62,8 @@ class ReturnToHexActivity : Activity() {
         super.onCreate(savedInstanceState)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
-        if (BankSwitch.isHexDefault(this)) {
+        allowWhenHex = intent?.getBooleanExtra(EXTRA_ALLOW_WHEN_HEX, false) == true
+        if (!allowWhenHex && BankSwitch.isHexDefault(this)) {
             BankSwitch.cancelReturnNotification(this)
             finishQuietly()
             return

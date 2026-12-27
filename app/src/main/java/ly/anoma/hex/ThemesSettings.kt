@@ -31,6 +31,7 @@ import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.KeyCornerStyle
 import ly.anoma.hex.keyboard.KeyboardBottomSpace
 import ly.anoma.hex.keyboard.KeyboardFont
+import ly.anoma.hex.keyboard.KeyboardShape
 import ly.anoma.hex.typing.TypingPreferences
 
 /** Settings › Themes: 2-column live theme previews (6 modern + 7 classic), key font, corner shape, key shadow,
@@ -55,6 +56,8 @@ internal fun ThemesSettingsPage(
     val idleBarMode = remember(revision) { typing.idleBarMode }
     val bottomSpace = remember(revision) { typing.keyboardBottomSpace }
     val hexKeyLeft = remember(revision) { typing.hexKeyLeft }
+    val keyboardShape = remember(revision) { typing.keyboardShape }
+    val shapeGestures = remember(revision) { typing.shapeGestures }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1) Modern adaptive themes — 2-column grid of 6 live miniature previews
@@ -212,6 +215,28 @@ internal fun ThemesSettingsPage(
                     action = { typing.idleBarMode = mode },
                 )
             }
+            Rule()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label(stringResource(R.string.settings_keyboard_shape), weight = FontWeight.Medium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KeyboardShape.entries.forEach { shape ->
+                        SegmentChip(
+                            text = stringResource(shape.label),
+                            active = shape == keyboardShape,
+                            mod = Modifier.weight(1f),
+                            onClick = { typing.keyboardShape = shape },
+                        )
+                    }
+                }
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.settings_shape_gestures),
+                note = stringResource(R.string.settings_shape_gestures_detail),
+                on = shapeGestures,
+                noteLines = 3,
+            ) { typing.shapeGestures = it }
             Rule()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {

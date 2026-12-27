@@ -197,6 +197,7 @@ class HexKeyboard : InputMethodService() {
         nextEnglish = null
         engine.configureTyping()
         view?.refreshSpace()
+        view?.showLanguagePill(target.label)
         return target
     }
     /** The keys' typing model, or none when the layout is only English's stand-in for a dictation language
@@ -274,6 +275,8 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.HUNGARIAN_QWERTY) engine.hungarianQwertyChanged()
         if (key == TypingPreferences.ARABIC_STYLE || key == TypingPreferences.ARABIC_KEY_HINTS ||
             key == TypingPreferences.ARABIC_HARAKAT_KEY || key == TypingPreferences.ARABIC_LATIN_DIGITS) engine.arabicStyleChanged()
+        if (key == TypingPreferences.LETTER_SYMBOLS) engine.configureTyping(keepWord = true)
+        if (key == TypingPreferences.KEYBOARD_SHAPE) view?.setKeyboardShape(feedback.keyboardShape, animate = true)
         // Labs › Keyboard › Arabic layout: turning it on or off draws العربية's keys, or the layout it falls back to.
         if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT) engine.configureTyping()
         if (key == TypingPreferences.LOCAL_CURRENCY) engine.localCurrencyChanged()
@@ -1162,9 +1165,20 @@ class HexKeyboard : InputMethodService() {
             feedback.bankTargetIme = target.id
         }
         cancelAutoCheck(clearHistory = true)
+        val bankPkg = pkg
+        val shizukuReady = feedback.bankShizukuReturn && bankPkg != null &&
+            ShizukuBankManager.status(this) == ShizukuBankManager.Status.Ready
+        if (shizukuReady && bankPkg != null) {
+            ShizukuBankManager.switchAndWatchAsync(this, target.id, bankPkg, selected)
+        }
         val switched = BankSwitch.switchToIme(this, target.id)
-        if (switched) BankSwitch.notifyBackToHex(this, pkg?.let { BankSwitch.appLabel(this, it) })
-        return switched
+        if (switched || shizukuReady) {
+            BankSwitch.notifyBackToHex(this, bankPkg?.let { BankSwitch.appLabel(this, it) })
+            if (!shizukuReady && feedback.bankShizukuReturn && bankPkg != null) {
+                ShizukuBankManager.startWatchingAfterBankSwitch(this, bankPkg, selected)
+            }
+        }
+        return switched || shizukuReady
     }
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
@@ -1245,6 +1259,26 @@ class HexKeyboard : InputMethodService() {
     internal fun pasteClipboard() {
         if (currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) engine.pasted()
     }
+    /** Selection toolbar Copy: copies selected text via the editor's own copy action (never in secure fields). */
+    internal fun sendCursorEdge(end: Boolean) {
+        val ic = currentInputConnection ?: return
+        val keyCode = if (end) android.view.KeyEvent.KEYCODE_MOVE_END else android.view.KeyEvent.KEYCODE_MOVE_HOME
+        val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode)
+        val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode)
+        ic.sendKeyEvent(down)
+        ic.sendKeyEvent(up)
+        tap(this, feedback.haptics, Tap.Press, feedback.vibrationPercent)
+    }
+
+    internal fun sendCursorVertical(up: Boolean) {
+        val ic = currentInputConnection ?: return
+        val keyCode = if (up) android.view.KeyEvent.KEYCODE_DPAD_UP else android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode)
+        val upEv = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode)
+        ic.sendKeyEvent(down)
+        ic.sendKeyEvent(upEv)
+    }
+
     /** Selection toolbar Copy: copies selected text via the editor's own copy action (never in secure fields). */
     internal fun copySelection() {
         if (engine.secure) return

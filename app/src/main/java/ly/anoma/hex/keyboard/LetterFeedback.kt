@@ -162,7 +162,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             // Labs › Keyboard › Arabic layout: the hamza seats and the forms Arabic writes a letter in, as Apple's
             // Arabic keyboard holds them (iPhone Hex's Arabic, #2433). Arabic has no capitals, and لا is a form of
             // its own rather than two letters.
-            if (language == KeyboardLetters.ARABIC_2) return when (lower) {
+            if (language == KeyboardLetters.ARABIC_2 || language == KeyboardLetters.ARABIC_CLASSIC) return when (lower) {
                 'ا' -> listOf("ا", "أ", "إ", "آ", "ء")
                 'ي' -> listOf("ي", "ى", "ئ")
                 else -> arabicHolds[lower].orEmpty()
@@ -356,7 +356,13 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             1, 2 -> when (c) {
                 'ش' -> "@"
                 'س' -> "#"
-                'ي' -> if (style == ArabicLayoutStyle.Arabic2) "ى" else "ئ"
+                'ي' -> when (style) {
+                    ArabicLayoutStyle.Arabic2, ArabicLayoutStyle.Classic -> "ى"
+                    else -> "ئ"
+                }
+                '؛' -> if (style == ArabicLayoutStyle.Classic) ":" else null
+                'ر' -> if (style == ArabicLayoutStyle.Classic) "آ" else "؛"
+                'ز' -> if (style == ArabicLayoutStyle.Classic) "إ" else (if (latinDigits) '%' else KeyboardLetters.ARABIC_PERCENT).toString()
                 'ب' -> "&"
                 'ل' -> "لا"
                 'ا' -> "أ"
@@ -370,8 +376,6 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
                 'ذ' -> ":"
                 'د' -> "*"
                 'ظ' -> "_"
-                'ز' -> (if (latinDigits) '%' else KeyboardLetters.ARABIC_PERCENT).toString()
-                'ر' -> "؛"
                 'ء' -> "أ"
                 'ؤ' -> "'"
                 'ى' -> "ئ"
@@ -386,7 +390,13 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
          * [options](c, "ar") (or Arabic 2's expanded forms so ء is reachable on ا). */
         fun arabicHoldsFor(c: Char, row: Int, index: Int, numberRow: Boolean, arabicHints: Boolean,
                            style: ArabicLayoutStyle, currency: Char? = null, latinDigits: Boolean = false): List<String> {
-            if (!arabicHints) return options(c, if (style == ArabicLayoutStyle.Arabic2) KeyboardLetters.ARABIC_2 else "ar")
+            if (!arabicHints) {
+                return when (style) {
+                    ArabicLayoutStyle.Arabic2 -> options(c, KeyboardLetters.ARABIC_2)
+                    ArabicLayoutStyle.Classic -> options(c, KeyboardLetters.ARABIC_CLASSIC)
+                    else -> options(c, "ar")
+                }
+            }
             return when {
                 row == 0 -> when {
                     !numberRow && index in 0..9 -> {
@@ -400,8 +410,8 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
                     else -> emptyList()
                 }
                 else -> when (c) {
-                    'ا' -> if (style == ArabicLayoutStyle.Arabic2) listOf("أ", "إ", "آ", "ء", "ا") else listOf("أ", "إ", "آ", "ا")
-                    'ي' -> if (style == ArabicLayoutStyle.Arabic2) listOf("ى", "ئ", "ي") else listOf("ئ", "ى", "ي")
+                    'ا' -> if (style == ArabicLayoutStyle.Arabic2 || style == ArabicLayoutStyle.Classic) listOf("أ", "إ", "آ", "ء", "ا") else listOf("أ", "إ", "آ", "ا")
+                    'ي' -> if (style == ArabicLayoutStyle.Arabic2 || style == ArabicLayoutStyle.Classic) listOf("ى", "ئ", "ي") else listOf("ئ", "ى", "ي")
                     'ل' -> listOf("لا", "لأ", "لإ", "لآ", "ل")
                     'و' -> listOf("ؤ", "و")
                     'ش' -> listOf("@", "ش")
@@ -416,8 +426,10 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
                     'ذ' -> listOf(":", "؛", "ذ")
                     'د' -> listOf("*", "×", "د")
                     'ظ' -> listOf("_", "ـ", "ظ")
-                    'ز' -> if (latinDigits) listOf("%", "٪", "ز") else listOf("٪", "%", "ز")
-                    'ر' -> listOf("؛", "،", "ر")
+                    'ز' -> if (style == ArabicLayoutStyle.Classic) listOf("إ", "ئ", "ز") else if (latinDigits) listOf("%", "٪", "ز") else listOf("٪", "%", "ز")
+                    'ر' -> if (style == ArabicLayoutStyle.Classic) listOf("آ", "أ", "ر") else listOf("؛", "،", "ر")
+                    '؛' -> listOf(":", ";", "؛")
+                    'ئ' -> listOf("ئ", "ء", "ي")
                     'ء' -> listOf("أ", "إ", "ؤ", "ئ", "ء")
                     'ؤ' -> listOf("'", "و", "ؤ")
                     'ى' -> listOf("ئ", "ي", "ى")

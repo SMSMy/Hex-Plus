@@ -7,6 +7,15 @@ import android.os.Build
 import java.util.Locale
 
 internal enum class Style { Polished, Casual, Notes, Verbatim }
+/** On-device dictation engine chosen by the user (Settings › Dictation or Hex menu). */
+internal enum class SpeechEngine(val key: String) {
+    Cohere("cohere"),
+    TinyAsr("tinyasr"),
+    Whisper("whisper");
+    companion object {
+        fun of(key: String?): SpeechEngine = entries.firstOrNull { it.key == key } ?: Cohere
+    }
+}
 /** A keyboard layout's language: its keys, accents and typing model. Dictation languages are
  * [DictationLanguage]; a language can be dictated without a layout of its own, and a layout can have keys
  * without a typing model of its own yet ([hasModel] false): Русский's ЙЦУКЕН, Magyar's QWERTZ, Svenska's
@@ -149,7 +158,9 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
                                     * Automatic is chosen with the lab on. One candidate decodes as the lab off does. */
                                    val candidates: List<DictationLanguage> = emptyList(),
                                    /** Labs › OpenCode AI: optional post-processing request, null when off or unconfigured. */
-                                   val ai: AiOptions? = null) {
+                                   val ai: AiOptions? = null,
+                                   /** Selected on-device dictation engine (Cohere, TinyASR, Whisper). */
+                                   val engine: SpeechEngine = SpeechEngine.Cohere) {
     /** The languages the standard model may write in, [spoken] first. */
     val languages get() = candidates.ifEmpty { listOf(spoken) }
     /** These options once the decode chose [heard] among [candidates]: the text is formatted and inserted in it, and it
@@ -189,6 +200,9 @@ internal class SpeechPreferences internal constructor(
     var style: Style
         get() = Style.entries.firstOrNull { it.name == prefs.getString("style", null) } ?: Style.Polished
         set(value) { prefs.edit().putString("style", value.name).apply() }
+    var speechEngine: SpeechEngine
+        get() = SpeechEngine.of(prefs.getString("speechEngine", null))
+        set(value) { prefs.edit().putString("speechEngine", value.key).apply() }
     // Null means Automatic; never save the resolved locale over that choice. A language picked by hand is also kept as
     // "picked": Labs › Automatic listens for the language counts it once Automatic is chosen again.
     var language: DictationLanguage?
@@ -312,7 +326,7 @@ internal class SpeechPreferences internal constructor(
         return SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
             vocabulary, fastEnglish, learned, learnFixes, recognitionHints(terms, learned, learnFixes, translated),
             if (customVocabulary) wordReplacements else emptyList(), candidates,
-            gatedPolishOptions(allowAi) { ai.polishOptions() })
+            gatedPolishOptions(allowAi) { ai.polishOptions() }, speechEngine)
     }
 }
 

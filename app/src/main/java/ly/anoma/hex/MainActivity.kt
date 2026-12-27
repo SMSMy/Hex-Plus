@@ -143,6 +143,10 @@ class MainActivity : ComponentActivity() {
         Thread { BankSwitch.restorePinnedShortcuts(applicationContext) }.start()
         ModelStore.cohere.refresh(this)
         ModelStore.english.refresh(this)
+        ModelStore.tinyAsrAr.refresh(this)
+        ModelStore.tinyAsrVad.refresh(this)
+        ModelStore.tinyAsrEn.refresh(this)
+        ModelStore.tinyAsrLid.refresh(this)
         setContent {
             HexTheme {
                 BackHandler(page == 2) { go(1) }

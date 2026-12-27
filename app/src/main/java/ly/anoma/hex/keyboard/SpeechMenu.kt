@@ -15,6 +15,7 @@ import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.label
 import ly.anoma.hex.speech.DictationLanguage
+import ly.anoma.hex.speech.SpeechEngine
 import ly.anoma.hex.speech.SpokenCleanup
 import ly.anoma.hex.speech.Style
 import ly.anoma.hex.useInter
@@ -28,6 +29,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                           private val openClipboardSearch: () -> Unit = {}) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
+        Engine(R.string.keyboard_menu_engine),
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
         Accents(R.string.keyboard_menu_accents), Clipboard(R.string.keyboard_menu_clipboard),
     }
@@ -71,6 +73,11 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
 
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     private fun s(id: Int) = context.getString(id)
+    private fun engineLabel(e: SpeechEngine): String = s(when (e) {
+        SpeechEngine.Cohere -> R.string.speech_engine_cohere
+        SpeechEngine.TinyAsr -> R.string.speech_engine_tinyasr
+        SpeechEngine.Whisper -> R.string.speech_engine_whisper
+    })
     private fun more(value: String) = context.getString(R.string.keyboard_menu_more_value, value)
     private fun onOff(on: Boolean) = s(if (on) R.string.keyboard_on else R.string.keyboard_off)
     private val chosen get() = s(R.string.keyboard_menu_chosen)
@@ -132,6 +139,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
                     ) { english -> ime.nextEnglish = english; home() }
                 }
                 navRow(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
+                navRow(s(R.string.keyboard_menu_engine), more(engineLabel(prefs.speechEngine))) { show(Page.Engine) }
                 navRow(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
                 // Cleanup repairs English, Spanish, German, Norwegian and Indonesian: another language explains why disabled.
                 val cleanSupported = (prefs.language?.let { listOf(it) } ?: prefs.automaticCandidates).all { SpokenCleanup.supports(it.code) }
@@ -164,6 +172,9 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
             }
             Page.Style -> Style.entries.forEach { value ->
                 choiceRow(s(value.label), selected = prefs.style == value) { prefs.style = value; home() }
+            }
+            Page.Engine -> SpeechEngine.entries.forEach { value ->
+                choiceRow(engineLabel(value), selected = prefs.speechEngine == value) { prefs.speechEngine = value; home() }
             }
             // Labs › Keyboard › Recent languages first: the last languages picked here lead, after Automatic. Off, the
             // order is fixed and nothing is recorded.

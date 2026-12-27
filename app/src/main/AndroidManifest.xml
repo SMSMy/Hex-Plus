@@ -21,6 +21,7 @@
     <!-- The keyboard reads Android's personal dictionary (UserDictionary.Words), which only the enabled
          input method may read; declared so package visibility never hides the provider. -->
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <provider android:authorities="user_dictionary" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -114,6 +115,12 @@
             </intent-filter>
         </activity>
         <!-- Shares an exported words file from Hex's cache (res/xml/words_files.xml); not exported, per-share grants. -->
+        <provider android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.words"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/words_files" />
@@ -131,6 +138,13 @@
              over the app in front rather than bringing Hex forward, and kept out of Recents. -->
         <service android:name=".QuickDictationTile" android:exported="true" android:enabled="false"
             android:label="@string/quick_tile" android:icon="@drawable/ic_hex_plus_icon"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service android:name=".keyboard.ReturnToHexTileService" android:exported="true" android:enabled="true"
+            android:label="@string/banking_tile_label" android:icon="@drawable/ic_hex_plus_icon"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

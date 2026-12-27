@@ -213,7 +213,7 @@ internal class ServicesHubView(
                     cornerRadius = dp(16).toFloat(); setColor(paints.key)
                 })
             }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener {
                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
                 spec.action()
@@ -224,7 +224,8 @@ internal class ServicesHubView(
             imageTintList = ColorStateList.valueOf(paints.ink)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         } else View(context)
-        card.addView(iconView, LayoutParams(dp(22), dp(22)))
+        val iconSize = if (quickBar.visibility == VISIBLE) dp(19) else dp(22)
+        card.addView(iconView, LayoutParams(iconSize, iconSize))
         card.addView(View(context), LayoutParams(1, 0, 1f))
         card.addView(TextView(context).apply {
             text = context.getString(spec.labelRes)

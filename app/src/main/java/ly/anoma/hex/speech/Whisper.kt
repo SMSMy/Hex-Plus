@@ -69,8 +69,14 @@ internal object SpeechModel {
     private var english = 0L
     /** Primary Cohere Transcribe 2 Nano session, while it is the model loaded. */
     private var cohere = 0L
+    /** Lightweight TinyASR sessions (Arabic recognizer, English recognizer, TinyLID detector). */
+    private var tinyAr = 0L
+    private var tinyEn = 0L
+    private var tinyLid = 0L
     /** Whether libhexenglish.so has been loaded in this process: until then nothing touches [Parakeet]. */
     @Volatile private var englishUsed = false
+    /** Whether libhextinyasr.so has been loaded in this process: until then nothing touches [TinyAsr]. */
+    @Volatile private var tinyUsed = false
     /** Android's available memory below which an English dictation keeps today's model, when that is the one loaded,
      * rather than load another: loading is what gets the keyboard's process killed. */
     private const val SHORT_OF_MEMORY = 300_000_000L
@@ -119,6 +125,7 @@ internal object SpeechModel {
             Engine.Standard -> { load(app); ensurePool() }
             Engine.English -> if (openEnglish(app) != null) { load(app); ensurePool() }
             Engine.Cohere -> if (openCohere(app) != null) { load(app); ensurePool() }
+            Engine.TinyAsr -> if (openTinyAsrDefault(app) != null) { load(app); ensurePool() }
         }
         keep()
         return opened != before
@@ -151,7 +158,8 @@ internal object SpeechModel {
             standard = { audio, n -> decodeStandard(app, audio, n, options.languages.joinToString(",") { it.code }, options.translate,
                 whisperPrompt(options.recognitionHints), job) },
             cohere = { audio, n -> openCohere(app) ?: decodeCohere(audio, n, options.languages, options.clean && options.style != Style.Verbatim, job) },
-            candidates = options.candidates)
+            candidates = options.candidates,
+            tinyAsr = { audio, n -> decodeTinyAsr(app, audio, n, options, job) })
         val ended = System.nanoTime()
         val started = if (decodeAt != 0L) decodeAt else ended
         val processor = cpuMs().let { if (it < 0 || decodeCpu < 0) -1L else it - decodeCpu }
@@ -201,6 +209,78 @@ internal object SpeechModel {
             ?: return EnglishResult.Failed
         val (detected, text) = parseCohereOutput(raw)
         return if (text.isNotEmpty()) EnglishResult.Text(text, detected) else EnglishResult.Failed
+    }
+
+    /** Lightweight TinyASR decode (dkaraush/tinyasr). Strictly single-language:
+     * Automatic multi-candidate uses TinyLID (when downloaded) on "ar,en" defaulting to Arabic. */
+    private fun decodeTinyAsr(app: Context, pcm: ShortArray, count: Int, options: SpeechOptions, job: Long): EnglishResult {
+        if (options.candidates.size <= 1) {
+            ensureTinyAsrModel(app, isArabic = options.spoken == DictationLanguage.Arabic)?.let { return it }
+        } else {
+            val arErr = ensureTinyAsrModel(app, isArabic = true)
+            val enErr = ensureTinyAsrModel(app, isArabic = false)
+            if (arErr != null && enErr != null) return arErr
+        }
+        val arReady = tinyAr != 0L && ModelStore.tinyAsrAr.installed(app) != null
+        val enReady = tinyEn != 0L && ModelStore.tinyAsrEn.installed(app) != null
+        if (!arReady && !enReady) {
+            return EnglishResult.Unavailable(Unready.LoadFailed)
+        }
+        val detected: String? = if (options.candidates.size > 1 && arReady && enReady) {
+            ensureTinyLid(app)?.let { lid -> runCatching { TinyAsr.detectLanguage(lid, pcm, count, "ar,en") }.getOrNull() }
+        } else null
+        val chosen = resolveTinyAsrLanguage(options.spoken, options.candidates, arReady, enReady, detected) ?: return EnglishResult.Failed
+        val handle = if (chosen == DictationLanguage.Arabic) tinyAr else tinyEn
+        if (handle == 0L) return EnglishResult.Failed
+        decodeStarts()
+        val raw = TinyAsr.decode(handle, pcm, count, chosen.code, 4, job)?.decodeToString() ?: return EnglishResult.Failed
+        val text = parseTinyAsrFileChunks(raw)
+        return if (text.isNotEmpty()) EnglishResult.Text(text, if (options.candidates.size > 1) chosen else null) else EnglishResult.Failed
+    }
+
+    private fun openTinyAsrDefault(app: Context): EnglishResult.Unavailable? {
+        if (tinyAr != 0L) return null
+        return ensureTinyAsrModel(app, isArabic = true)
+    }
+
+    private fun ensureTinyAsrModel(app: Context, isArabic: Boolean): EnglishResult.Unavailable? {
+        if (isArabic && tinyAr != 0L) return null
+        if (!isArabic && tinyEn != 0L) return null
+        val store = if (isArabic) ModelStore.tinyAsrAr else ModelStore.tinyAsrEn
+        val file = store.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
+        if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
+        // Keep the primary (Arabic) model loaded alongside English so Automatic mode never reloads per utterance.
+        if (isArabic) { unload(); freeEnglish(); freeCohere() }
+        else if (tinyAr == 0L && handle != 0L) { unload(); freeEnglish(); freeCohere() }
+        return loadTinyAsrModel(app, file, isArabic)
+    }
+
+    private fun loadTinyAsrModel(app: Context, asrFile: File, isArabic: Boolean): EnglishResult.Unavailable? {
+        val vadFile = ModelStore.tinyAsrVad.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
+        val loadedHandle = try {
+            TinyAsr.load(asrFile.absolutePath, vadFile.absolutePath, threads)
+        } catch (_: UnsatisfiedLinkError) {
+            return EnglishResult.Unavailable(Unready.LoadFailed)
+        }
+        opened++
+        if (loadedHandle == 0L) return EnglishResult.Unavailable(Unready.LoadFailed)
+        if (isArabic) tinyAr = loadedHandle else tinyEn = loadedHandle
+        tinyUsed = true
+        return null
+    }
+
+    private fun ensureTinyLid(app: Context): Long? {
+        if (tinyLid != 0L) return tinyLid
+        val lidFile = ModelStore.tinyAsrLid.verified(app) ?: return null
+        val vadFile = ModelStore.tinyAsrVad.verified(app) ?: return null
+        if (shortOfMemory(app)) return null
+        val loaded = try {
+            TinyAsr.loadLid(lidFile.absolutePath, vadFile.absolutePath, threads)
+        } catch (_: UnsatisfiedLinkError) {
+            return null
+        }
+        if (loaded != 0L) { tinyLid = loaded; tinyUsed = true }
+        return loaded.takeIf { it != 0L }
     }
 
     /** English's typing model, shared with the keyboard when both run in the same process, for [SentenceEnds]. */
@@ -270,18 +350,18 @@ internal object SpeechModel {
 
     /** Ends [job]'s decode at whisper.cpp's next check (after an encoder pass or a token). Not under the lock,
      * which that decode holds. */
-    fun abort(job: Long) { abandoned = job; Whisper.abort(job); if (englishUsed) Parakeet.abort(job) }
+    fun abort(job: Long) { abandoned = job; Whisper.abort(job); if (englishUsed) Parakeet.abort(job); if (tinyUsed) TinyAsr.abort(job) }
 
     /** Frees the model off the caller's thread (it may wait for a dictation in progress). */
     fun releaseSoon() { timer.execute(::release) }
 
-    @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish(); freeCohere() }
+    @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish(); freeCohere(); freeTinyAsr() }
 
     /** Returns whether the downloaded model is the one loaded. */
     private fun load(app: Context): Boolean {
         val installed = ModelStore.small.installed(app)?.absolutePath
         if (handle != 0L && loaded == (installed ?: "")) return installed != null
-        unload(); freeEnglish(); freeCohere()
+        unload(); freeEnglish(); freeCohere(); freeTinyAsr()
         val path = ModelStore.small.verified(app)?.absolutePath
         if (path != null) {
             if (open(app, path)) return true
@@ -309,7 +389,7 @@ internal object SpeechModel {
         if (english != 0L) return null
         val file = ModelStore.english.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
         if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
-        unload(); freeCohere()
+        unload(); freeCohere(); freeTinyAsr()
         val loadedSession = try {
             Parakeet.load(file.absolutePath, threads)
         } catch (_: UnsatisfiedLinkError) {
@@ -329,7 +409,7 @@ internal object SpeechModel {
         if (cohere != 0L) return null
         val file = ModelStore.cohere.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
         if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
-        unload(); freeEnglish()
+        unload(); freeEnglish(); freeTinyAsr()
         val loadedSession = try {
             Parakeet.load(file.absolutePath, threads)
         } catch (_: UnsatisfiedLinkError) {
@@ -346,6 +426,11 @@ internal object SpeechModel {
 
     private fun freeEnglish() { if (english != 0L) Parakeet.free(english); english = 0L }
     private fun freeCohere() { if (cohere != 0L) Parakeet.free(cohere); cohere = 0L }
+    private fun freeTinyAsr() {
+        if (tinyAr != 0L) TinyAsr.free(tinyAr); tinyAr = 0L
+        if (tinyEn != 0L) TinyAsr.free(tinyEn); tinyEn = 0L
+        if (tinyLid != 0L) TinyAsr.freeLid(tinyLid); tinyLid = 0L
+    }
 
     private fun shortOfMemory(app: Context): Boolean {
         // Debug builds only: "adb shell setprop log.tag.HexLowMemory DEBUG" acts out a shortage, to see the fallback.

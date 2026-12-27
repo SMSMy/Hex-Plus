@@ -36,6 +36,8 @@ internal object KeyboardLetters {
         ARABIC_MICROSOFT to listOf("ضصثقفغعهخحجد", "شسيبلاتنمكذ", "ءؤرىةوزظط"),
         ARABIC_PC to listOf("ضصثقفغعهخحجد", "شسيبلاتنمكط", "ءؤرىةوزظذ"),
         ARABIC_2 to listOf("ضصقفغعهخحج", "شسيبلاتنمك", "ظطذدزروةث"),
+        ARABIC_CLASSIC to listOf("ضصثقفغعهخحج", "شسيبلاتنمكة", "؛ظطذدزرو" + ARABIC_HARAKAT),
+        ARABIC_FULL_PC to listOf("ضصثقفغعهخحجد", "شسيبلاتنمكذ", "ئءؤرىةوزطظ"),
         // Labs › Keyboard › Korean layout: the standard 두벌식 rows of Apple's Korean keyboard, as iPhone Hex draws them
         // (#2339), 10, 9 and 7 jamo. Shift doubles ㅂㅈㄷㄱㅅ and gives ㅒ ㅖ (LetterCase), and HangulComposer joins the
         // jamo into syllables as they are typed.
@@ -56,9 +58,12 @@ internal object KeyboardLetters {
     const val ARABIC_MICROSOFT = "ar-microsoft"
     const val ARABIC_PC = "ar-pc"
     const val ARABIC_2 = "ar-arabic2"
+    const val ARABIC_CLASSIC = "ar-classic"
+    const val ARABIC_FULL_PC = "ar-full-pc"
 
     fun isArabic(layoutCode: String) = layoutCode == "ar" || layoutCode == ARABIC_DEFAULT ||
-        layoutCode == ARABIC_MICROSOFT || layoutCode == ARABIC_PC || layoutCode == ARABIC_2
+        layoutCode == ARABIC_MICROSOFT || layoutCode == ARABIC_PC || layoutCode == ARABIC_2 ||
+        layoutCode == ARABIC_CLASSIC || layoutCode == ARABIC_FULL_PC
 
     /** The digits a layout's ?123 page and number row draw and type: Arabic's own for العربية, else 1 to 0. */
     fun digits(layoutCode: String) = if (isArabic(layoutCode)) ARABIC_DIGITS else DIGITS

@@ -5,6 +5,13 @@
 -keep class ly.anoma.hex.speech.Parakeet {
     native <methods>;
 }
+-keep class ly.anoma.hex.speech.TinyAsr {
+    native <methods>;
+}
+-keep class ly.anoma.hex.keyboard.ShizukuImeBridge { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class rikka.sui.** { *; }
+-keep class moe.shizuku.** { *; }
 
 # Drop diagnostic calls from managed release code, including dependencies.
 -assumenosideeffects class android.util.Log {

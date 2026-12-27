@@ -1,24 +1,36 @@
 package ly.anoma.hex.keyboard
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Rect
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.typing.Suggestion
 import ly.anoma.hex.typing.TypingPreferences
+import ly.anoma.hex.useKeyFont
 import kotlin.math.roundToInt
 
-/** The keyboard's root view: the strip, then the keys, the 3×3 Services Hub, the Hex menu or the assistant in their place. */
-internal class KeyboardView(context: Context, private val ime: HexKeyboard, val compact: Boolean = false) : LinearLayout(context), KeyboardSurface {
+/** The keyboard's root view: the strip, then the keys, the 3×3 Services Hub, the Hex menu or the assistant in their place,
+ * wrapped in a frame so One-Handed (docked + trackpad side panel), Smooth Split, and the top-bar language pill can animate fluidly. */
+internal class KeyboardView(context: Context, private val ime: HexKeyboard, val compact: Boolean = false) : FrameLayout(context), KeyboardSurface {
     /** Keyboard › Themes & appearance as these keys were built: any change builds a new view. */
     val paints = KeyPaints(context, ime.feedback.drawnKeyColor, ime.feedback.keyCornerStyle.cornerDp,
         ime.feedback.keyShadow, ime.feedback.keyboardFont.usePlex)
@@ -28,6 +40,22 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     private val size = KeySize.of(resources, ime.feedback.heightShare)
     private val strip = StripView(context, ime, this, compact)
     private val keys = KeyPlaneView(context, ime, this, feedback, size)
+    private val stage = LinearLayout(context)
+    private val oneHandedPanel = OneHandedPanelView(context, ime, paints)
+    private val languagePill = LanguagePillView(context, paints)
+    private var curWidthFraction = 1f
+    private var curStartFraction = 0f
+    private var curSplitFraction = 0f
+    private var curSideAlpha = 0f
+    private var targetShape = KeyboardShape.Normal
+    private val shapeGesture = KeyboardShapeGesture(resources.displayMetrics.density)
+    private var gestureIntercepting = false
+    private var gestureSelfDown = false
+    private var shapeAnim: ValueAnimator? = null
+    private var stageLeft = 0
+    private var stageTop = 0
+    private var stageWidth = 0
+    private var stageHeight = 0
     private val servicesHub: ServicesHubView
     private val menu: SpeechMenu
     private val assistant: AssistantPanel
@@ -58,8 +86,8 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     )
 
     init {
-        orientation = VERTICAL
-        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        stage.orientation = LinearLayout.VERTICAL
+        stage.layoutDirection = View.LAYOUT_DIRECTION_LTR
         setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             if (paddingLeft != bars.left || paddingRight != bars.right || paddingBottom != bars.bottom) {
@@ -74,8 +102,10 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             setColor(paints.background)
             cornerRadii = floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
         }
+        clipChildren = false
 
-        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
+        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        stage.addView(strip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, strip.stripHeight))
         assistantBar = AssistantRequestBar(
             context,
             paints,
@@ -88,7 +118,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             hexHoldEnd = { ime.finishSpeech() },
             hexCancel = { ime.cancelAssistantSpeech() },
         ).apply { visibility = GONE }
-        addView(assistantBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        stage.addView(assistantBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         clipboardSearchBar = ClipboardSearchView(
             context,
             paints,
@@ -100,24 +130,164 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             clearQuery = { ime.engine.clipboardQuery?.clear() },
             close = { closeClipboardSearch(returnToClipboard = true) },
         ).apply { visibility = GONE }
-        addView(clipboardSearchBar, LayoutParams(LayoutParams.MATCH_PARENT, dpToPxFloor(92)))
-        addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        stage.addView(clipboardSearchBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPxFloor(92)))
+        stage.addView(keys, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         if (compact) keys.visibility = GONE
         servicesHub = ServicesHubView(context, ime, this, paints, ::closeServices).apply { visibility = GONE }
-        addView(servicesHub, LayoutParams(-1, keys.menuHeight))
+        stage.addView(servicesHub, LinearLayout.LayoutParams(-1, keys.menuHeight))
         menu = SpeechMenu(context, ime, paints, strip::title, ::closeMenu, ::openClipboardSearch).apply { visibility = GONE }
-        addView(menu, LayoutParams(-1, keys.menuHeight))
+        stage.addView(menu, LinearLayout.LayoutParams(-1, keys.menuHeight))
         assistant = AssistantPanel(context, ime, paints,
             openRequestBar = { openAssistantRequest() },
             close = { closeAssistant() }).apply { visibility = GONE }
-        addView(assistant, LayoutParams(-1, keys.menuHeight))
+        stage.addView(assistant, LinearLayout.LayoutParams(-1, keys.menuHeight))
+
+        oneHandedPanel.initHeight(keys.menuHeight)
+        oneHandedPanel.visibility = GONE
+        oneHandedPanel.alpha = 0f
+        addView(oneHandedPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        languagePill.visibility = GONE
+        addView(languagePill, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dpToPxFloor(4)
+        })
+
         status(SpeechPhase.Idle, if (compact) ime.feedback.hardwareShortcut.hint(context)
             else context.getString(R.string.keyboard_hint_hold))
+        applyShapeInstant(if (compact) KeyboardShape.Normal else ime.feedback.keyboardShape)
     }
 
     /** Whether these keys are still the size Settings asks for: a new height needs a new view. */
     fun sized(share: Float) = size.share == share
     fun colored(color: ly.anoma.hex.keyboard.KeyColor) = paints.color == color
+    private val isLandscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private val splitGapPx get() = (width * KeyboardShapeMath.splitGapShare(isLandscape)).roundToInt()
+
+    fun showLanguagePill(label: String) {
+        if (!compact) languagePill.show(label)
+    }
+
+    /** Smoothly animates between Full, One-Handed (Left/Right + trackpad), and Split at 60/120fps. */
+    fun setKeyboardShape(shape: KeyboardShape, animate: Boolean = true) {
+        val target = if (compact) KeyboardShape.Normal else shape
+        if (animate && shapeAnim?.isRunning == true && target == targetShape) return
+        targetShape = target
+        val targetW = KeyboardShapeMath.dockWidthFraction(target, isLandscape)
+        val targetStart = KeyboardShapeMath.dockStartFraction(target, isLandscape)
+        val targetSplit = if (target == KeyboardShape.Split) 1f else 0f
+        val targetSideAlpha = if (target.isOneHanded) 1f else 0f
+        shapeAnim?.cancel()
+        if (!animate) {
+            applyShapeInstant(target)
+            return
+        }
+        val startW = curWidthFraction
+        val startStart = curStartFraction
+        val startSplit = curSplitFraction
+        val startSide = curSideAlpha
+        if (target.isOneHanded && oneHandedPanel.visibility != VISIBLE) {
+            oneHandedPanel.updateState(ime.engine.secure)
+            oneHandedPanel.visibility = VISIBLE
+        }
+        val crossDock = startSide > 0.01f && targetSideAlpha > 0.01f && kotlin.math.abs(startStart - targetStart) > 0.01f
+        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            addUpdateListener { a ->
+                val t = a.animatedValue as Float
+                curWidthFraction = startW + (targetW - startW) * t
+                curStartFraction = startStart + (targetStart - startStart) * t
+                curSplitFraction = startSplit + (targetSplit - startSplit) * t
+                curSideAlpha = if (crossDock) kotlin.math.abs(2f * t - 1f) else startSide + (targetSideAlpha - startSide) * t
+                oneHandedPanel.alpha = curSideAlpha
+                keys.setSplitFraction(curSplitFraction, splitGapPx)
+                requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (shapeAnim !== animation) return
+                    if (targetSideAlpha == 0f) oneHandedPanel.visibility = GONE
+                    else oneHandedPanel.updateState(ime.engine.secure)
+                    keys.setSplitFraction(targetSplit, splitGapPx)
+                    requestLayout()
+                }
+            })
+            start()
+        }
+        shapeAnim = anim
+    }
+
+    private fun applyShapeInstant(shape: KeyboardShape) {
+        shapeAnim?.cancel()
+        shapeGesture.reset()
+        gestureIntercepting = false
+        gestureSelfDown = false
+        targetShape = shape
+        curWidthFraction = KeyboardShapeMath.dockWidthFraction(shape, isLandscape)
+        curStartFraction = KeyboardShapeMath.dockStartFraction(shape, isLandscape)
+        curSplitFraction = if (shape == KeyboardShape.Split) 1f else 0f
+        curSideAlpha = if (shape.isOneHanded) 1f else 0f
+        oneHandedPanel.alpha = curSideAlpha
+        oneHandedPanel.visibility = if (shape.isOneHanded) VISIBLE else GONE
+        if (shape.isOneHanded) oneHandedPanel.updateState(ime.engine.secure)
+        keys.setSplitFraction(curSplitFraction, splitGapPx)
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val pw = MeasureSpec.getSize(widthMeasureSpec)
+        val innerW = (pw - paddingLeft - paddingRight).coerceAtLeast(0)
+        val stageW = (innerW * curWidthFraction).roundToInt().coerceAtLeast(1)
+        val stageHeightSpec = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            val innerH = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+            MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY)
+        } else {
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        }
+        stage.measure(MeasureSpec.makeMeasureSpec(stageW, MeasureSpec.EXACTLY), stageHeightSpec)
+        val stageMh = stage.measuredHeight
+        if (oneHandedPanel.visibility != GONE) {
+            val panelW = (innerW - stageW).coerceAtLeast(0)
+            oneHandedPanel.measure(
+                MeasureSpec.makeMeasureSpec(panelW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(stageMh, MeasureSpec.EXACTLY),
+            )
+        }
+        val childWidthSpec = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.AT_MOST)
+        val childHeightSpec = MeasureSpec.makeMeasureSpec(stageMh, MeasureSpec.AT_MOST)
+        languagePill.measure(childWidthSpec, childHeightSpec)
+        val totalH = stageMh + paddingTop + paddingBottom
+        val measuredH = when (MeasureSpec.getMode(heightMeasureSpec)) {
+            MeasureSpec.EXACTLY -> MeasureSpec.getSize(heightMeasureSpec)
+            MeasureSpec.AT_MOST -> totalH.coerceAtMost(MeasureSpec.getSize(heightMeasureSpec))
+            else -> totalH
+        }
+        setMeasuredDimension(pw, measuredH)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val pw = right - left; val ph = bottom - top
+        val innerW = (pw - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (ph - paddingTop - paddingBottom).coerceAtLeast(0)
+        val w = stage.measuredWidth
+        val x = paddingLeft + (innerW * curStartFraction).roundToInt()
+        stageLeft = x; stageTop = paddingTop; stageWidth = w; stageHeight = innerH
+        val stageMh = stage.measuredHeight
+        stage.layout(x, paddingTop, x + w, paddingTop + stageMh)
+        if (oneHandedPanel.visibility != GONE) {
+            val dockRight = curStartFraction > (1f - curWidthFraction) * 0.5f
+            val panelW = oneHandedPanel.measuredWidth
+            val px = if (dockRight) paddingLeft else x + w
+            oneHandedPanel.layout(px, paddingTop, px + panelW, paddingTop + stageMh)
+        }
+        val lw = languagePill.measuredWidth
+        val lh = languagePill.measuredHeight
+        if (lw > 0 && lh > 0) {
+            val lx = paddingLeft + (innerW - lw) / 2
+            val ly = paddingTop + dpToPxFloor(4)
+            languagePill.layout(lx, ly, lx + lw, ly + lh)
+        }
+    }
     /** Whether the theme, shape, font, shadow, bottom spacing and night mode all match the current preferences. */
     fun appearanceMatches(prefs: TypingPreferences, dark: Boolean): Boolean {
         val want = BuildAppearance(
@@ -199,6 +369,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     }
     private fun resizeMenu() {
         val height = keys.menuHeight
+        oneHandedPanel.initHeight(height)
         servicesHub.layoutParams?.let { if (it.height != height) { it.height = height; servicesHub.layoutParams = it } }
         menu.layoutParams?.let { if (it.height != height) { it.height = height; menu.layoutParams = it } }
         assistant.layoutParams?.let { if (it.height != height) { it.height = height; assistant.layoutParams = it } }
@@ -373,6 +544,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         strip.status(phase, hint, menu.visibility == VISIBLE || assistantOpen || servicesOpen || clipboardSearchOpen, note)
         if (idle) keys.refreshSpace()
         strip.update()
+        if (oneHandedPanel.visibility == VISIBLE) oneHandedPanel.updateState(ime.engine.secure)
     }
     private fun cue(from: SpeechPhase, to: SpeechPhase) {
         fun recording(p: SpeechPhase) = p == SpeechPhase.Opening || p == SpeechPhase.Listening
@@ -386,8 +558,184 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun hexKeySideChanged() = strip.placeHexKey()
     fun setLevel(value: Float) = strip.setLevel(value)
     fun flushRollover() = keys.flushRollover()
-    fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }
-    fun reset() { heldAt = null; closeClipboardSearch(returnToClipboard = false); closeServices(configure = false); closeMenu(configure = false); closeEmoji(); closeAssistant(configure = false); strip.autoCheck(null) }
+    fun cancelGestures() {
+        shapeGesture.reset(); gestureIntercepting = false; gestureSelfDown = false
+        strip.cancelGestures(); keys.cancelGestures()
+    }
+    fun reset() { shapeGesture.reset(); gestureIntercepting = false; gestureSelfDown = false; heldAt = null; closeClipboardSearch(returnToClipboard = false); closeServices(configure = false); closeMenu(configure = false); closeEmoji(); closeAssistant(configure = false); strip.autoCheck(null) }
+
+    private fun canUseShapeGesture(y: Float): Boolean {
+        if (compact || !ime.feedback.shapeGestures || strip.recording || servicesOpen ||
+            menu.visibility == VISIBLE || assistantOpen || keys.emojiOpen || keys.visibility != VISIBLE) return false
+        return y >= strip.bottom || oneHandedPanel.visibility == VISIBLE
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (compact || !ime.feedback.shapeGestures) return false
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            gestureIntercepting = false
+            gestureSelfDown = false
+            shapeGesture.reset()
+            if (canUseShapeGesture(ev.y)) {
+                shapeGesture.onFirstDown(ev.getPointerId(0), ev.x, ev.y)
+            }
+            return false
+        }
+        if (gestureIntercepting) return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (ev.pointerCount == 2) {
+                    val idx1 = ev.actionIndex
+                    val idx0 = if (idx1 == 0) 1 else 0
+                    if (canUseShapeGesture(ev.getY(idx0)) && canUseShapeGesture(ev.getY(idx1))) {
+                        shapeGesture.onSecondDown(
+                            firstId = ev.getPointerId(idx0),
+                            firstX = ev.getX(idx0),
+                            firstY = ev.getY(idx0),
+                            secondId = ev.getPointerId(idx1),
+                            secondX = ev.getX(idx1),
+                            secondY = ev.getY(idx1),
+                            startShape = targetShape,
+                            viewWidth = width.coerceAtLeast(1),
+                            landscape = isLandscape,
+                        )
+                    }
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (ev.pointerCount >= 2 && shapeGesture.trackedLeftId >= 0 && shapeGesture.trackedRightId >= 0) {
+                    val idxL = ev.findPointerIndex(shapeGesture.trackedLeftId)
+                    val idxR = ev.findPointerIndex(shapeGesture.trackedRightId)
+                    if (idxL >= 0 && idxR >= 0) {
+                        val frame = shapeGesture.onMove(
+                            idA = shapeGesture.trackedLeftId, xA = ev.getX(idxL), yA = ev.getY(idxL),
+                            idB = shapeGesture.trackedRightId, xB = ev.getX(idxR), yB = ev.getY(idxR),
+                        )
+                        if (frame != null) {
+                            gestureIntercepting = true
+                            gestureSelfDown = false
+                            shapeAnim?.cancel()
+                            keys.cancelGestures()
+                            oneHandedPanel.cancelTouch()
+                            applyLiveMorph(frame)
+                            return true
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                shapeGesture.reset()
+                gestureIntercepting = false
+                gestureSelfDown = false
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (canUseShapeGesture(ev.y)) {
+                    gestureSelfDown = true
+                    return true
+                }
+                return super.onTouchEvent(ev)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if ((gestureSelfDown || gestureIntercepting) && !shapeGesture.isActive && ev.pointerCount == 2) {
+                    val idx1 = ev.actionIndex
+                    val idx0 = if (idx1 == 0) 1 else 0
+                    if (canUseShapeGesture(ev.getY(idx0)) && canUseShapeGesture(ev.getY(idx1))) {
+                        shapeGesture.onSecondDown(
+                            firstId = ev.getPointerId(idx0),
+                            firstX = ev.getX(idx0),
+                            firstY = ev.getY(idx0),
+                            secondId = ev.getPointerId(idx1),
+                            secondX = ev.getX(idx1),
+                            secondY = ev.getY(idx1),
+                            startShape = targetShape,
+                            viewWidth = width.coerceAtLeast(1),
+                            landscape = isLandscape,
+                        )
+                    }
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (ev.pointerCount >= 2 && (gestureIntercepting || gestureSelfDown) &&
+                    shapeGesture.trackedLeftId >= 0 && shapeGesture.trackedRightId >= 0) {
+                    val idxL = ev.findPointerIndex(shapeGesture.trackedLeftId)
+                    val idxR = ev.findPointerIndex(shapeGesture.trackedRightId)
+                    if (idxL >= 0 && idxR >= 0) {
+                        val frame = shapeGesture.onMove(
+                            idA = shapeGesture.trackedLeftId, xA = ev.getX(idxL), yA = ev.getY(idxL),
+                            idB = shapeGesture.trackedRightId, xB = ev.getX(idxR), yB = ev.getY(idxR),
+                        )
+                        if (frame != null) {
+                            if (!gestureIntercepting) {
+                                gestureIntercepting = true
+                                shapeAnim?.cancel()
+                                keys.cancelGestures()
+                                oneHandedPanel.cancelTouch()
+                            }
+                            applyLiveMorph(frame)
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (shapeGesture.isActive) finishShapeGesture(cancelled = false)
+            }
+            MotionEvent.ACTION_UP -> {
+                if (shapeGesture.isActive) finishShapeGesture(cancelled = false)
+                gestureIntercepting = false
+                gestureSelfDown = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (shapeGesture.isActive) finishShapeGesture(cancelled = true)
+                shapeGesture.reset()
+                gestureIntercepting = false
+                gestureSelfDown = false
+            }
+        }
+        return gestureIntercepting || gestureSelfDown || super.onTouchEvent(ev)
+    }
+
+    private fun applyLiveMorph(frame: ShapeMorphFrame) {
+        curWidthFraction = frame.widthFraction
+        curStartFraction = frame.startFraction
+        curSplitFraction = frame.splitFraction
+        curSideAlpha = frame.sideAlpha
+        if (curSideAlpha > 0.001f) {
+            if (oneHandedPanel.visibility != VISIBLE) {
+                oneHandedPanel.updateState(ime.engine.secure)
+                oneHandedPanel.visibility = VISIBLE
+            }
+            oneHandedPanel.alpha = curSideAlpha
+        } else {
+            oneHandedPanel.alpha = 0f
+            oneHandedPanel.visibility = GONE
+        }
+        keys.setSplitFraction(curSplitFraction, splitGapPx)
+        requestLayout()
+        if (frame.crossedCommit) tap(context, ime.feedback.haptics, Tap.Release, ime.feedback.vibrationPercent)
+    }
+
+    private fun finishShapeGesture(cancelled: Boolean) {
+        if (cancelled) {
+            val wasActive = shapeGesture.isActive
+            shapeGesture.reset()
+            if (wasActive) setKeyboardShape(ime.feedback.keyboardShape, animate = true)
+            return
+        }
+        val outcome = shapeGesture.onPointerReleased() ?: return
+        if (outcome.committed) {
+            tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+            setKeyboardShape(outcome.targetShape, animate = true)
+            if (ime.feedback.keyboardShape != outcome.targetShape) ime.feedback.keyboardShape = outcome.targetShape
+        } else {
+            setKeyboardShape(outcome.targetShape, animate = true)
+        }
+    }
 
     private fun dpToPxFloor(dp: Int): Int = (dp * resources.displayMetrics.density).roundToInt()
 }

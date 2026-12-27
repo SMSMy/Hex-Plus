@@ -65,6 +65,7 @@ import ly.anoma.hex.keyboard.VoiceOnly
 import ly.anoma.hex.keyboard.HoldDelay
 import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.KeyboardShape
 import ly.anoma.hex.keyboard.SpaceSlide
 import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.AdaptiveTouchModel
@@ -87,6 +88,7 @@ private enum class Page(val title: Int) {
     LabsClipboard(R.string.labs_cat_clipboard), LabsTyping(R.string.labs_cat_typing), LabsHardware(R.string.labs_cat_hardware),
     Language(R.string.settings_dictation_language), Layout(R.string.settings_keyboard_layout), Height(R.string.settings_keyboard_height),
     ArabicStyle(R.string.settings_arabic_layout),
+    KeyboardShape(R.string.settings_keyboard_shape),
     SpaceSlide(R.string.settings_space_slide),
     Styles(R.string.settings_style),
     Policy(R.string.settings_privacy_policy), Licences(R.string.settings_licences), Licence(R.string.settings_licences),
@@ -108,7 +110,7 @@ private enum class Page(val title: Int) {
         AiProviders, AiModels, AiTools -> Ai
         Ai -> Home
         Language, Styles, Replacements, WordsFile -> Dictation
-        Layout, Height, SpaceSlide, ArabicStyle, Clipboard, ServicesCustomize, Banks -> Keyboard
+        Layout, Height, SpaceSlide, ArabicStyle, KeyboardShape, Clipboard, ServicesCustomize, Banks -> Keyboard
         Policy, Licences, Backup -> Privacy
         Licence -> Licences
         else -> Home
@@ -121,6 +123,19 @@ internal val Style.label get() = when (this) {
     Style.Casual -> R.string.style_casual
     Style.Notes -> R.string.style_notes
     Style.Verbatim -> R.string.style_verbatim
+}
+
+/** A dictation engine's name. */
+internal val SpeechEngine.label get() = when (this) {
+    SpeechEngine.Cohere -> R.string.speech_engine_cohere
+    SpeechEngine.TinyAsr -> R.string.speech_engine_tinyasr
+    SpeechEngine.Whisper -> R.string.speech_engine_whisper
+}
+
+private val SpeechEngine.detailRes get() = when (this) {
+    SpeechEngine.Cohere -> R.string.speech_engine_cohere_detail
+    SpeechEngine.TinyAsr -> R.string.speech_engine_tinyasr_detail
+    SpeechEngine.Whisper -> R.string.speech_engine_whisper_detail
 }
 
 /** A Settings › Keyboard › Height step's name, as Gboard names its keyboard heights. */
@@ -261,6 +276,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val storedFixes = remember(revision) { fixStore.hasRecords() }
     var forgetting by remember { mutableStateOf(false) }
     val english = ModelStore.english.state.collectAsState().value
+    val speechEngine = remember(revision) { speech.speechEngine }
+    val tinyArState = ModelStore.tinyAsrAr.state.collectAsState().value
+    val tinyVadState = ModelStore.tinyAsrVad.state.collectAsState().value
+    val tinyEnState = ModelStore.tinyAsrEn.state.collectAsState().value
+    val tinyLidState = ModelStore.tinyAsrLid.state.collectAsState().value
     val emojiSuggestions = remember(revision) { typing.emojiSuggestions }
     val emojiSearch = remember(revision) { typing.emojiSearch }
     val emojiFavourites = remember(revision) { typing.emojiFavourites }
@@ -280,6 +300,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val arabicKeyHints = remember(revision) { typing.arabicKeyHints }
     val arabicLatinDigits = remember(revision) { typing.arabicLatinDigits }
     val arabicHamzaFix = remember(revision) { typing.arabicHamzaFix }
+    val letterSymbols = remember(revision) { typing.letterSymbols }
+    val keyboardShape = remember(revision) { typing.keyboardShape }
+    val shapeGestures = remember(revision) { typing.shapeGestures }
     val holdDelay = remember(revision) { typing.holdDelay }
     val clipboardRetention = remember(revision) { typing.clipboardRetention }
     val predictiveText = remember(revision) { typing.predictiveText }
@@ -307,10 +330,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     var settingsAgentFromAi by rememberSaveable { mutableStateOf(false) }
     fun backTarget(p: Page): Page = when {
         p == Page.SettingsAgent && settingsAgentFromAi -> Page.Ai
-        (p == Page.Height || p == Page.ArabicStyle || p == Page.ServicesCustomize) && themesFromPage -> Page.Themes
+        (p == Page.Height || p == Page.ArabicStyle || p == Page.KeyboardShape || p == Page.ServicesCustomize) && themesFromPage -> Page.Themes
         else -> p.parent
     }
-    val showTryKeyboard = page in setOf(Page.Keyboard, Page.Themes, Page.ArabicStyle, Page.Height, Page.SpaceSlide, Page.ServicesCustomize, Page.LabsAppearance, Page.SettingsAgent)
+    val showTryKeyboard = page in setOf(Page.Keyboard, Page.Themes, Page.ArabicStyle, Page.KeyboardShape, Page.Height, Page.SpaceSlide, Page.ServicesCustomize, Page.LabsAppearance, Page.SettingsAgent)
     var quickTryOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(page) { if (!showTryKeyboard) quickTryOpen = false }
     var copied by remember(transcript) { mutableStateOf(false) }
@@ -503,6 +526,109 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         Updates.SettingsCard()
                     }
                     Page.Dictation -> {
+                        val dictationContext = LocalContext.current
+                        Card {
+                            Label(
+                                stringResource(R.string.settings_dictation_engine),
+                                weight = FontWeight.Medium,
+                                mod = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
+                            )
+                            SpeechEngine.entries.forEachIndexed { idx, eng ->
+                                if (idx != 0) Rule()
+                                Entry(
+                                    title = stringResource(eng.label),
+                                    note = stringResource(eng.detailRes),
+                                    value = if (eng == speechEngine) "✓" else "",
+                                    action = { speech.speechEngine = eng },
+                                )
+                            }
+                        }
+                        if (speechEngine == SpeechEngine.TinyAsr) {
+                            fun combinedPackState(): ModelStore.State = when {
+                                tinyArState is ModelStore.State.Loading -> tinyArState
+                                tinyVadState is ModelStore.State.Loading -> tinyVadState
+                                tinyArState == ModelStore.State.Ready && tinyVadState == ModelStore.State.Ready -> ModelStore.State.Ready
+                                tinyArState is ModelStore.State.Retry -> tinyArState
+                                tinyVadState is ModelStore.State.Retry -> tinyVadState
+                                tinyArState == ModelStore.State.WaitingForWifi || tinyVadState == ModelStore.State.WaitingForWifi -> ModelStore.State.WaitingForWifi
+                                else -> ModelStore.State.Available
+                            }
+                            fun startPackDownload() {
+                                if (tinyArState == ModelStore.State.WaitingForWifi) ModelStore.tinyAsrAr.useMobileData(dictationContext)
+                                else ModelStore.tinyAsrAr.download(dictationContext)
+                                if (tinyVadState == ModelStore.State.WaitingForWifi) ModelStore.tinyAsrVad.useMobileData(dictationContext)
+                                else ModelStore.tinyAsrVad.download(dictationContext)
+                            }
+                            Card {
+                                val packState = combinedPackState()
+                                val packAction = modelAction(packState)
+                                Entry(
+                                    title = stringResource(R.string.tinyasr_ar_pack_title),
+                                    note = stringResource(R.string.tinyasr_ar_pack_detail) + " · " + modelStatus(packState),
+                                    value = packAction?.let { stringResource(it) } ?: "",
+                                    action = packAction?.let { { startPackDownload() } },
+                                    titleLines = 2,
+                                    noteLines = 3,
+                                )
+                                if (packState == ModelStore.State.Ready) {
+                                    Rule()
+                                    Entry(
+                                        title = stringResource(R.string.tinyasr_ar_pack_title),
+                                        value = stringResource(R.string.learn_fixes_delete_action),
+                                        action = {
+                                            ModelStore.tinyAsrAr.delete(dictationContext)
+                                            ModelStore.tinyAsrVad.delete(dictationContext)
+                                        },
+                                    )
+                                }
+                                Rule()
+                                val enAction = modelAction(tinyEnState)
+                                Entry(
+                                    title = stringResource(R.string.tinyasr_en_title),
+                                    note = stringResource(R.string.tinyasr_en_detail) + " · " + modelStatus(tinyEnState),
+                                    value = enAction?.let { stringResource(it) } ?: "",
+                                    action = enAction?.let {
+                                        {
+                                            if (tinyEnState == ModelStore.State.WaitingForWifi) ModelStore.tinyAsrEn.useMobileData(dictationContext)
+                                            else ModelStore.tinyAsrEn.download(dictationContext)
+                                        }
+                                    },
+                                    titleLines = 2,
+                                    noteLines = 3,
+                                )
+                                if (tinyEnState == ModelStore.State.Ready) {
+                                    Rule()
+                                    Entry(
+                                        title = stringResource(R.string.tinyasr_en_title),
+                                        value = stringResource(R.string.learn_fixes_delete_action),
+                                        action = { ModelStore.tinyAsrEn.delete(dictationContext) },
+                                    )
+                                }
+                                Rule()
+                                val lidAction = modelAction(tinyLidState)
+                                Entry(
+                                    title = stringResource(R.string.tinyasr_lid_title),
+                                    note = stringResource(R.string.tinyasr_lid_detail) + " · " + modelStatus(tinyLidState),
+                                    value = lidAction?.let { stringResource(it) } ?: "",
+                                    action = lidAction?.let {
+                                        {
+                                            if (tinyLidState == ModelStore.State.WaitingForWifi) ModelStore.tinyAsrLid.useMobileData(dictationContext)
+                                            else ModelStore.tinyAsrLid.download(dictationContext)
+                                        }
+                                    },
+                                    titleLines = 2,
+                                    noteLines = 3,
+                                )
+                                if (tinyLidState == ModelStore.State.Ready) {
+                                    Rule()
+                                    Entry(
+                                        title = stringResource(R.string.tinyasr_lid_title),
+                                        value = stringResource(R.string.learn_fixes_delete_action),
+                                        action = { ModelStore.tinyAsrLid.delete(dictationContext) },
+                                    )
+                                }
+                            }
+                        }
                         Card {
                             Entry(stringResource(R.string.settings_style), value = stringResource(style.label), action = { open(Page.Styles) })
                             Rule(); Toggle(stringResource(R.string.dictation_lowercase), stringResource(R.string.dictation_lowercase_detail),
@@ -631,12 +757,16 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Entry(stringResource(R.string.settings_keyboard_layout),
                                 if (selectedLayout == null) stringResource(R.string.settings_layout_follows, automatic.label) else null,
                                 selectedLayout?.label ?: stringResource(R.string.settings_automatic), { open(Page.Layout) })
+                            Rule(); Entry(stringResource(R.string.settings_keyboard_shape),
+                                value = stringResource(keyboardShape.label), action = { open(Page.KeyboardShape) })
                             Rule(); Entry(stringResource(R.string.settings_arabic_layout),
                                 value = stringResource(arabicStyle.label), action = { open(Page.ArabicStyle) })
                             Rule(); Toggle(stringResource(R.string.settings_arabic_harakat_key),
                                 stringResource(R.string.settings_arabic_harakat_key_detail), arabicHarakatKey) { typing.arabicHarakatKey = it }
                             Rule(); Toggle(stringResource(R.string.settings_arabic_key_hints),
                                 stringResource(R.string.settings_arabic_key_hints_detail), arabicKeyHints) { typing.arabicKeyHints = it }
+                            Rule(); Toggle(stringResource(R.string.letter_symbols),
+                                stringResource(R.string.letter_symbols_detail), letterSymbols) { typing.letterSymbols = it }
                             Rule(); Toggle(stringResource(R.string.settings_arabic_latin_digits),
                                 stringResource(R.string.settings_arabic_latin_digits_detail), arabicLatinDigits) { typing.arabicLatinDigits = it }
                             Rule(); Toggle(stringResource(R.string.settings_arabic_hamza_fix),
@@ -797,7 +927,20 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         harakatKey = arabicHarakatKey,
                         keyHints = arabicKeyHints,
                         latinDigits = arabicLatinDigits,
+                        onToggleLatinDigits = { typing.arabicLatinDigits = it },
+                        onToggleHarakat = { typing.arabicHarakatKey = it },
                     ) { typing.arabicStyle = it }
+                    Page.KeyboardShape -> Card {
+                        Toggle(stringResource(R.string.settings_shape_gestures),
+                            stringResource(R.string.settings_shape_gestures_detail), shapeGestures, noteLines = 3) { typing.shapeGestures = it }
+                        Rule()
+                        KeyboardShape.entries.forEachIndexed { i, shape ->
+                            if (i != 0) Rule()
+                            Entry(stringResource(shape.label), stringResource(shape.detail),
+                                value = if (shape == keyboardShape) "✓" else "",
+                                action = { typing.keyboardShape = shape; open(Page.Keyboard) })
+                        }
+                    }
                     Page.KeyColors -> Card {
                         KeyColor.entries.forEachIndexed { i, it ->
                             if (i != 0) Rule()

@@ -93,6 +93,8 @@ internal class KeyboardEngine(
     // delete, the cursor and Enter go in as key events.
     var keyEventEditor = false
         private set
+    // Apps whose editor breaks with surrounding-text deletion (e.g. Samsung Notes with accessibility).
+    private var keyEventDelete = false
     // A field that asks not to be learned from (IME_FLAG_NO_PERSONALIZED_LEARNING): suggestions stay, but
     // nothing typed there is remembered (an undone correction, an emoji pick).
     var learnsTyping = true
@@ -308,6 +310,7 @@ internal class KeyboardEngine(
         correctingField = field.corrects
         exactField = field.exact
         keyEventEditor = field.keyEvents
+        keyEventDelete = EditorQuirks.prefersKeyEventDelete(attribute.packageName)
         learnsTyping = field.learns
         resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false; assistantQuery = null
         adaptive = adaptiveTouch(); adaptive?.beginSession()
@@ -1457,7 +1460,8 @@ internal class KeyboardEngine(
         var postDelete = ""
         if (hasSelection()) {
             val selected = if (secure) null else runCatching { target.selected() }.getOrNull()?.takeIf { it.length >= 2 }
-            adaptive?.forget(); commitToTarget("")
+            adaptive?.forget()
+            if (keyEventDelete) target.sendKey(KeyEvent.KEYCODE_DEL) else commitToTarget("")
             if (selected != null) recordUndoDelete(selected)
             resetTyping()
         } else {
@@ -1470,7 +1474,7 @@ internal class KeyboardEngine(
             // Drop the letter before the editor does: an editor in Hex's own process reports the new
             // selection during the delete call, and that report must find the word already shorter.
             if (track) { w!!.pop(); if (expectedCaret >= 0) recordExpectedCaret(expectedCaret - 1) }
-            if (!(if (cluster > 1) deleteBeforeTarget(cluster) else deleteBeforeTarget(1, codePoints = true))) {
+            if (keyEventDelete || !(if (cluster > 1) deleteBeforeTarget(cluster) else deleteBeforeTarget(1, codePoints = true))) {
                 target.sendKey(KeyEvent.KEYCODE_DEL)
             }
             if (!track) resetTyping()
@@ -1568,7 +1572,7 @@ internal class KeyboardEngine(
      * can't be read (the lab off, a password or TYPE_NULL field, a selection, no known cursor), so the held key
      * repeats letters as before. */
     fun deleteWord(): Int {
-        if (queryActive || !feedback.deleteWords || secure || keyEventEditor || selStart < 0 || selStart != selEnd || !target.connected) return -1
+        if (keyEventDelete || queryActive || !feedback.deleteWords || secure || keyEventEditor || selStart < 0 || selStart != selEnd || !target.connected) return -1
         val before = target.before(2000) ?: return -1
         val length = DeleteSlide.wordLengths(before).firstOrNull() ?: return 0
         tracker.keyboardRemoved()
@@ -1589,7 +1593,8 @@ internal class KeyboardEngine(
         val selected = if (secure) null else runCatching { target.selected() }.getOrNull()?.takeIf { it.isNotEmpty() }
         tracker.keyboardRemoved()
         edited(); adaptive?.forget()
-        commitToTarget(""); resetTyping(); showStrip(emptyList())
+        if (keyEventDelete) target.sendKey(KeyEvent.KEYCODE_DEL) else commitToTarget("")
+        resetTyping(); showStrip(emptyList())
         if (selected != null) recordUndoDelete(selected)
     }
 

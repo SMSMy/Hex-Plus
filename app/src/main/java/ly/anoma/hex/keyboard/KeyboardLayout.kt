@@ -74,6 +74,8 @@ internal data class KeyboardPage(
             ArabicLayoutStyle.Microsoft -> KeyboardLetters.ARABIC_MICROSOFT
             ArabicLayoutStyle.Pc -> KeyboardLetters.ARABIC_PC
             ArabicLayoutStyle.Arabic2 -> KeyboardLetters.ARABIC_2
+            ArabicLayoutStyle.Classic -> KeyboardLetters.ARABIC_CLASSIC
+            ArabicLayoutStyle.FullPc -> KeyboardLetters.ARABIC_FULL_PC
         }
         else -> language.layoutCode
     }
@@ -81,7 +83,8 @@ internal data class KeyboardPage(
     val lines: List<String> get() = when {
         !symbols -> {
             val base = KeyboardLetters.rows(letterLayout)
-            if (arabic && arabicHarakatKey) listOf(base[0], base[1], base[2] + KeyboardLetters.ARABIC_HARAKAT)
+            if (arabic && arabicHarakatKey && KeyboardLetters.ARABIC_HARAKAT !in base[2])
+                listOf(base[0], base[1], base[2] + KeyboardLetters.ARABIC_HARAKAT)
             else base
         }
         swiftKey && more -> KeyboardLetters.swiftKeySymbols(currency)
@@ -219,12 +222,14 @@ internal object KeyboardMetrics {
         } else sideWidth(page, lines)
 }
 
-/** Settings › Keyboard › Arabic keyboard layout: 5 ready-made Arabic layouts (all without the unused Shift key). */
+/** Settings › Keyboard › Arabic keyboard layout: 7 ready-made Arabic layouts (all without the unused Shift key). */
 internal enum class ArabicLayoutStyle(val key: String, val label: Int, val detail: Int) {
     Default("default", R.string.arabic_layout_default, R.string.arabic_layout_default_detail),
+    Classic("classic", R.string.arabic_layout_classic, R.string.arabic_layout_classic_detail),
     Iphone("iphone", R.string.arabic_layout_iphone, R.string.arabic_layout_iphone_detail),
     Microsoft("microsoft", R.string.arabic_layout_microsoft, R.string.arabic_layout_microsoft_detail),
     Pc("pc", R.string.arabic_layout_pc, R.string.arabic_layout_pc_detail),
+    FullPc("full_pc", R.string.arabic_layout_full_pc, R.string.arabic_layout_full_pc_detail),
     Arabic2("arabic2", R.string.arabic_layout_arabic2, R.string.arabic_layout_arabic2_detail);
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Default

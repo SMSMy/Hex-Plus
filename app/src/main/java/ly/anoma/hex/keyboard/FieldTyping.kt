@@ -41,3 +41,15 @@ internal data class FieldTyping(val secure: Boolean, val words: Boolean, val cor
         }
     }
 }
+
+/** Per-package editor workarounds for editors that break under surrounding-text deletion. */
+internal object EditorQuirks {
+    private val KEY_EVENT_DELETE_PACKAGES = setOf(
+        // Samsung Notes SPen Composer AccessibilityDelegate throws IndexOutOfBoundsException
+        // when deleteSurroundingText/deleteSurroundingTextInCodePoints mutates SpannableStringBuilder
+        // under active accessibility services. Sending KEYCODE_DEL works reliably.
+        "com.samsung.android.app.notes",
+    )
+
+    fun prefersKeyEventDelete(packageName: String?): Boolean = packageName in KEY_EVENT_DELETE_PACKAGES
+}

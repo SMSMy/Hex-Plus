@@ -42,9 +42,28 @@ internal fun ArabicLayoutPickerPage(
     harakatKey: Boolean,
     keyHints: Boolean,
     latinDigits: Boolean,
+    onToggleLatinDigits: (Boolean) -> Unit = {},
+    onToggleHarakat: (Boolean) -> Unit = {},
     onSelect: (ArabicLayoutStyle) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Toggle(
+                title = stringResource(R.string.settings_arabic_latin_digits),
+                note = stringResource(R.string.settings_arabic_latin_digits_detail),
+                on = latinDigits,
+                noteLines = 2,
+                titleLines = 2,
+            ) { onToggleLatinDigits(it) }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.settings_arabic_harakat_key),
+                note = stringResource(R.string.settings_arabic_harakat_key_detail),
+                on = harakatKey,
+                noteLines = 2,
+                titleLines = 2,
+            ) { onToggleHarakat(it) }
+        }
         Label(stringResource(R.string.arabic_layout_picker_hint), muted = true, size = 14, lines = Int.MAX_VALUE)
         for (style in ArabicLayoutStyle.entries) {
             val chosen = style == selected

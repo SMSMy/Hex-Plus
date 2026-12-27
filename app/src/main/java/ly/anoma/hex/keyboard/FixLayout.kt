@@ -52,6 +52,8 @@ internal object FixLayout {
         ArabicLayoutStyle.Microsoft -> KeyboardLetters.ARABIC_MICROSOFT
         ArabicLayoutStyle.Pc -> KeyboardLetters.ARABIC_PC
         ArabicLayoutStyle.Arabic2 -> KeyboardLetters.ARABIC_2
+        ArabicLayoutStyle.Classic -> KeyboardLetters.ARABIC_CLASSIC
+        ArabicLayoutStyle.FullPc -> KeyboardLetters.ARABIC_FULL_PC
     }
 
     fun tables(style: ArabicLayoutStyle): Tables = tablesByStyle.getValue(style)

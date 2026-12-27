@@ -8,6 +8,9 @@ if (-not (Test-Path $props)) { throw "Missing keystore properties: $props" }
 # CMake's FetchContent needs GNU patch (shipped with Git for Windows).
 $gitPatchDir = 'C:\Program Files\Git\usr\bin'
 if (Test-Path (Join-Path $gitPatchDir 'patch.exe')) { $env:PATH = "$gitPatchDir;$env:PATH" }
+# Rust/Cargo toolchain for tinyasr native library (libhextinyasr.so).
+$cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
+if (Test-Path (Join-Path $cargoBin 'cargo.exe')) { $env:PATH = "$cargoBin;$env:PATH" }
 $env:HEX_ANDROID_KEYSTORE_PROPERTIES = $props
 
 # Base version from app/build.gradle.kts (the release build appends "-plus").

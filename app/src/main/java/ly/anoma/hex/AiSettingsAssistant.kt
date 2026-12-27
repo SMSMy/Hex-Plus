@@ -1,12 +1,14 @@
 package ly.anoma.hex
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ly.anoma.hex.keyboard.AppProfiles
 import ly.anoma.hex.keyboard.ArabicLayoutStyle
+import ly.anoma.hex.keyboard.KeyboardShape
+import ly.anoma.hex.keyboard.ShizukuBankManager
 import ly.anoma.hex.keyboard.TranslateTarget
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
@@ -57,7 +61,9 @@ import ly.anoma.hex.speech.SettingId
 import ly.anoma.hex.speech.SettingValue
 import ly.anoma.hex.speech.SettingsPlanResult
 import ly.anoma.hex.speech.SettingsPlanStatus
+import ly.anoma.hex.speech.SettingsTurn
 import ly.anoma.hex.speech.Spoken
+import ly.anoma.hex.speech.SpeechEngine
 import ly.anoma.hex.speech.SpeechPreferences
 import ly.anoma.hex.speech.Style
 import ly.anoma.hex.typing.TypingPreferences
@@ -97,6 +103,8 @@ internal object HexSettingsAdapter {
             SettingId.ArabicStyle to SettingValue.Choice(typing.arabicStyle.key),
             SettingId.ArabicHarakatKey to SettingValue.Bool(typing.arabicHarakatKey),
             SettingId.ArabicLatinDigits to SettingValue.Bool(typing.arabicLatinDigits),
+            SettingId.KeyboardShape to SettingValue.Choice(typing.keyboardShape.key),
+            SettingId.ShapeGestures to SettingValue.Bool(typing.shapeGestures),
             SettingId.NumberRow to SettingValue.Bool(typing.numberRow),
             SettingId.KeyboardLayout to SettingValue.Choice(
                 when (layout) {
@@ -126,6 +134,7 @@ internal object HexSettingsAdapter {
             SettingId.IdleBarMode to SettingValue.Choice(typing.idleBarMode.key),
             SettingId.KeyboardBottomSpace to SettingValue.Choice(typing.keyboardBottomSpace.key),
             SettingId.AppProfiles to SettingValue.Bool(typing.appProfiles),
+            SettingId.BankShizukuReturn to SettingValue.Bool(typing.bankShizukuReturn),
             SettingId.InlineCalculator to SettingValue.Bool(typing.inlineCalculator),
             SettingId.SmartPasteCleanLinks to SettingValue.Bool(typing.smartPasteCleanLinks),
             SettingId.ShareToClipboard to SettingValue.Bool(typing.shareToClipboard),
@@ -148,6 +157,7 @@ internal object HexSettingsAdapter {
             SettingId.EmojiSuggestions to SettingValue.Bool(typing.emojiSuggestions),
             SettingId.EmojiSearch to SettingValue.Bool(typing.emojiSearch),
             SettingId.DictationLanguage to SettingValue.Choice(dictation?.code ?: "auto"),
+            SettingId.SpeechEngine to SettingValue.Choice(speech.speechEngine.key),
             SettingId.TranslateSpeech to SettingValue.Bool(speech.translation),
             SettingId.DictationStyle to SettingValue.Choice(speech.style.name.lowercase(Locale.ROOT)),
             SettingId.CleanSpeech to SettingValue.Bool(speech.clean),
@@ -170,7 +180,28 @@ internal object HexSettingsAdapter {
         typing: TypingPreferences,
         ai: AiPreferences,
     ): AppliedReceipt {
-        val disablingClipboard = changes.any {
+        val allowed = ArrayList<SettingChange>(changes.size)
+        val shizukuStatus = if (changes.any { it.id == SettingId.BankShizukuReturn && it.to == SettingValue.Bool(true) }) {
+            ShizukuBankManager.status(context)
+        } else null
+        for (change in changes) {
+            if (change.id == SettingId.BankShizukuReturn && change.to == SettingValue.Bool(true) && shizukuStatus != ShizukuBankManager.Status.Ready) {
+                when (shizukuStatus) {
+                    ShizukuBankManager.Status.PermissionRequired -> {
+                        ShizukuBankManager.requestPermission(context)
+                        Toast.makeText(context, R.string.banking_shizuku_permission_title, Toast.LENGTH_LONG).show()
+                    }
+                    ShizukuBankManager.Status.NotRunning ->
+                        Toast.makeText(context, R.string.banking_shizuku_start_first, Toast.LENGTH_LONG).show()
+                    ShizukuBankManager.Status.NotInstalled ->
+                        Toast.makeText(context, R.string.banking_shizuku_install_first, Toast.LENGTH_LONG).show()
+                    else -> Unit
+                }
+                continue
+            }
+            allowed.add(change)
+        }
+        val disablingClipboard = allowed.any {
             it.id == SettingId.ClipboardHistory &&
                 it.from == SettingValue.Bool(true) &&
                 it.to == SettingValue.Bool(false)
@@ -179,8 +210,8 @@ internal object HexSettingsAdapter {
             val dir = File(context.applicationContext.noBackupFilesDir, CLIPBOARD_BACKUP_DIR_NAME)
             if (runCatching { ClipboardHistory.snapshotForUndo(context, dir) }.getOrDefault(false)) dir else null
         } else null
-        val receipt = AppliedReceipt(changes, typing.customHeight, typing.keyColors, typing.keyColor, backupDir)
-        applyValues(context, changes.map { it.id to it.to }, speech, typing, ai,
+        val receipt = AppliedReceipt(allowed, typing.customHeight, typing.keyColors, typing.keyColor, backupDir)
+        applyValues(context, allowed.map { it.id to it.to }, speech, typing, ai,
             preserveClipboardBackup = backupDir != null)
         return receipt
     }
@@ -254,6 +285,8 @@ internal object HexSettingsAdapter {
                 SettingId.ArabicStyle -> (value as? SettingValue.Choice)?.let { typing.arabicStyle = ArabicLayoutStyle.of(it.value) }
                 SettingId.ArabicHarakatKey -> (value as? SettingValue.Bool)?.let { typing.arabicHarakatKey = it.value }
                 SettingId.ArabicLatinDigits -> (value as? SettingValue.Bool)?.let { typing.arabicLatinDigits = it.value }
+                SettingId.KeyboardShape -> (value as? SettingValue.Choice)?.let { typing.keyboardShape = KeyboardShape.of(it.value) }
+                SettingId.ShapeGestures -> (value as? SettingValue.Bool)?.let { typing.shapeGestures = it.value }
                 SettingId.NumberRow -> (value as? SettingValue.Bool)?.let { typing.numberRow = it.value }
                 SettingId.KeyboardLayout -> (value as? SettingValue.Choice)?.let { v ->
                     typing.layout = when (v.value) {
@@ -291,6 +324,21 @@ internal object HexSettingsAdapter {
                 SettingId.IdleBarMode -> (value as? SettingValue.Choice)?.let { typing.idleBarMode = IdleBarMode.of(it.value) }
                 SettingId.KeyboardBottomSpace -> (value as? SettingValue.Choice)?.let { typing.keyboardBottomSpace = KeyboardBottomSpace.of(it.value) }
                 SettingId.AppProfiles -> (value as? SettingValue.Bool)?.let { typing.appProfiles = it.value }
+                SettingId.BankShizukuReturn -> (value as? SettingValue.Bool)?.let { v ->
+                    if (!v.value) {
+                        typing.bankShizukuReturn = false
+                        ShizukuBankManager.stopWatching()
+                    } else {
+                        when (ShizukuBankManager.status(context)) {
+                            ShizukuBankManager.Status.Ready -> typing.bankShizukuReturn = true
+                            ShizukuBankManager.Status.PermissionRequired -> {
+                                typing.bankShizukuReturn = false
+                                ShizukuBankManager.requestPermission(context)
+                            }
+                            else -> typing.bankShizukuReturn = false
+                        }
+                    }
+                }
                 SettingId.InlineCalculator -> (value as? SettingValue.Bool)?.let { typing.inlineCalculator = it.value }
                 SettingId.SmartPasteCleanLinks -> (value as? SettingValue.Bool)?.let { typing.smartPasteCleanLinks = it.value }
                 SettingId.ShareToClipboard -> (value as? SettingValue.Bool)?.let { v ->
@@ -342,6 +390,7 @@ internal object HexSettingsAdapter {
                         else -> null
                     }
                 }
+                SettingId.SpeechEngine -> (value as? SettingValue.Choice)?.let { speech.speechEngine = SpeechEngine.of(it.value) }
                 SettingId.TranslateSpeech -> (value as? SettingValue.Bool)?.let { speech.translation = it.value }
                 SettingId.DictationStyle -> (value as? SettingValue.Choice)?.let { v ->
                     speech.style = Style.entries.firstOrNull { it.name.equals(v.value, ignoreCase = true) } ?: Style.Polished
@@ -366,6 +415,8 @@ internal object HexSettingsAdapter {
         SettingId.ArabicStyle -> R.string.settings_arabic_layout
         SettingId.ArabicHarakatKey -> R.string.settings_arabic_harakat_key
         SettingId.ArabicLatinDigits -> R.string.settings_arabic_latin_digits
+        SettingId.KeyboardShape -> R.string.settings_keyboard_shape
+        SettingId.ShapeGestures -> R.string.settings_shape_gestures
         SettingId.NumberRow -> R.string.number_row
         SettingId.KeyboardLayout -> R.string.settings_keyboard_layout
         SettingId.KeyboardHeight -> R.string.settings_keyboard_height
@@ -385,6 +436,7 @@ internal object HexSettingsAdapter {
         SettingId.IdleBarMode -> R.string.idle_bar_title
         SettingId.KeyboardBottomSpace -> R.string.bottom_space_title
         SettingId.AppProfiles -> R.string.app_profiles_title
+        SettingId.BankShizukuReturn -> R.string.banking_shizuku_return_title
         SettingId.InlineCalculator -> R.string.inline_calculator_title
         SettingId.SmartPasteCleanLinks -> R.string.smart_paste_clean_links
         SettingId.ShareToClipboard -> R.string.share_to_clipboard_title
@@ -411,6 +463,7 @@ internal object HexSettingsAdapter {
         SettingId.EmojiSuggestions -> R.string.emoji_suggestions
         SettingId.EmojiSearch -> R.string.emoji_search
         SettingId.DictationLanguage -> R.string.settings_dictation_language
+        SettingId.SpeechEngine -> R.string.settings_dictation_engine
         SettingId.TranslateSpeech -> R.string.settings_translate
         SettingId.DictationStyle -> R.string.settings_style
         SettingId.CleanSpeech -> R.string.settings_clean
@@ -431,6 +484,8 @@ internal object HexSettingsAdapter {
         )
         is SettingValue.Choice -> when (id) {
             SettingId.ArabicStyle -> context.getString(ArabicLayoutStyle.of(value.value).label)
+            SettingId.KeyboardShape -> context.getString(KeyboardShape.of(value.value).label)
+            SettingId.SpeechEngine -> context.getString(SpeechEngine.of(value.value).label)
             SettingId.KeyboardHeight -> context.getString((KeyboardHeight.entries.firstOrNull { it.key == value.value } ?: KeyboardHeight.Normal).label)
             SettingId.SpaceSlide -> context.getString(SpaceSlide.of(value.value).label)
             SettingId.HoldSpace -> context.getString(HoldSpace.of(value.value).label)
@@ -509,6 +564,7 @@ internal fun AiSettingsAssistantPage(
     var token by remember { mutableStateOf<CancelToken?>(null) }
     var receipt by remember { mutableStateOf<HexSettingsAdapter.AppliedReceipt?>(null) }
     var undone by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<List<SettingsTurn>>(emptyList()) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -520,7 +576,7 @@ internal fun AiSettingsAssistantPage(
 
     val ink = colorResource(R.color.ink)
 
-    fun runAnalyze(text: String) {
+    fun runAnalyze(text: String, resetHistory: Boolean = false) {
         val trimmed = text.trim().take(AiSettingsAgent.MAX_REQUEST_CHARS)
         if (trimmed.isEmpty() || !ready || sending) return
         token?.cancel()
@@ -529,6 +585,7 @@ internal fun AiSettingsAssistantPage(
         lastRequest = trimmed
         sending = true
         lastPlan = null; lastErrorRes = null; undone = false
+        val prior = if (resetHistory) emptyList() else history
         scope.launch {
             val options = withContext(Dispatchers.IO) { ai.requestOptions() }
             if (options == null || !(ai.enabled || ai.assistant)) {
@@ -538,7 +595,7 @@ internal fun AiSettingsAssistantPage(
             }
             val snapshot = HexSettingsAdapter.snapshot(speech, typing, ai)
             val system = AiSettingsAgent.systemPrompt(snapshot)
-            val user = AiSettingsAgent.userPrompt(trimmed)
+            val user = AiSettingsAgent.userPrompt(trimmed, prior)
             val result = withContext(Dispatchers.IO) {
                 OpenCodeClient.complete(
                     ai = options,
@@ -558,7 +615,17 @@ internal fun AiSettingsAssistantPage(
                 is AiCallResult.Success -> {
                     withContext(Dispatchers.IO) { ai.recordUsage(result.tokensIn, result.tokensOut) }
                     val freshSnapshot = HexSettingsAdapter.snapshot(speech, typing, ai)
-                    lastPlan = AiSettingsAgent.parsePlan(result.text, freshSnapshot, customHeightActive = typing.customHeight)
+                    val parsed = AiSettingsAgent.parsePlan(result.text, freshSnapshot, customHeightActive = typing.customHeight)
+                    lastPlan = parsed
+                    if (parsed is SettingsPlanResult.Valid) {
+                        when (parsed.status) {
+                            SettingsPlanStatus.Clarify, SettingsPlanStatus.Ready -> {
+                                history = (prior + SettingsTurn(trimmed, parsed.reply)).takeLast(4)
+                                if (parsed.status == SettingsPlanStatus.Clarify) request = ""
+                            }
+                            SettingsPlanStatus.AlreadySet, SettingsPlanStatus.Unsupported -> history = emptyList()
+                        }
+                    }
                 }
                 is AiCallResult.Failure -> {
                     if (result.kind != AiErrorKind.Cancelled) {
@@ -568,6 +635,7 @@ internal fun AiSettingsAssistantPage(
             }
         }
     }
+    val awaitingClarify = (lastPlan as? SettingsPlanResult.Valid)?.status == SettingsPlanStatus.Clarify
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (agentState) {
@@ -721,7 +789,7 @@ internal fun AiSettingsAssistantPage(
                     cursorBrush = SolidColor(ink),
                     decorationBox = { field ->
                         Box {
-                            if (request.isEmpty()) Label(stringResource(R.string.ai_settings_agent_hint), muted = true, lines = 3)
+                            if (request.isEmpty()) Label(stringResource(if (awaitingClarify) R.string.ai_settings_agent_reply_hint else R.string.ai_settings_agent_hint), muted = true, lines = 3)
                             field()
                         }
                     },
@@ -752,41 +820,46 @@ internal fun AiSettingsAssistantPage(
         }
 
         // Applied confirmation + 1-tap Undo
-        receipt?.let { active ->
-            Card {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Label(
-                        stringResource(
-                            if (undone) R.string.ai_settings_agent_undone
-                            else R.string.ai_settings_agent_applied,
-                            active.changes.size.toString(),
-                        ),
-                        weight = FontWeight.Medium,
-                        lines = 2,
-                    )
-                    if (!undone) {
-                        Spacer(Modifier.height(6.dp))
-                        active.changes.forEach { change ->
-                            val title = stringResource(HexSettingsAdapter.titleRes(change.id))
-                            val fromText = HexSettingsAdapter.formatValue(context, change.id, change.from)
-                            val toText = HexSettingsAdapter.formatValue(context, change.id, change.to)
-                            Label("• $title: $fromText → $toText", size = 14, lines = 2)
-                        }
-                    }
+        receipt?.takeIf { it.changes.isNotEmpty() }?.let { active ->
+            val accent = colorResource(R.color.agent_accent)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorResource(R.color.agent_card_bg))
+                    .border(1.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Label(
+                    stringResource(
+                        if (undone) R.string.ai_settings_agent_undone
+                        else R.string.ai_settings_agent_applied,
+                        active.changes.size.toString(),
+                    ),
+                    weight = FontWeight.SemiBold,
+                    lines = 2,
+                )
+                if (!undone) {
                     Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        if (!undone) {
-                            Action(stringResource(R.string.ai_settings_agent_undo)) {
-                                HexSettingsAdapter.undo(context, active, speech, typing, ai)
-                                // restoreFromUndo consumes the backup; discard as a safety net for non-clipboard changes.
-                                HexSettingsAdapter.discardBackup(active)
-                                undone = true
-                            }
-                        } else {
-                            Action(stringResource(R.string.ai_cancel)) {
-                                receipt = null
-                                undone = false
-                            }
+                    active.changes.forEach { change ->
+                        val title = stringResource(HexSettingsAdapter.titleRes(change.id))
+                        val fromText = HexSettingsAdapter.formatValue(context, change.id, change.from)
+                        val toText = HexSettingsAdapter.formatValue(context, change.id, change.to)
+                        Label("• $title: $fromText → $toText", size = 14, lines = 2)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (!undone) {
+                        Action(stringResource(R.string.ai_settings_agent_undo)) {
+                            HexSettingsAdapter.undo(context, active, speech, typing, ai)
+                            // restoreFromUndo consumes the backup; discard as a safety net for non-clipboard changes.
+                            HexSettingsAdapter.discardBackup(active)
+                            undone = true
+                        }
+                    } else {
+                        Action(stringResource(R.string.ai_cancel)) {
+                            receipt = null
+                            undone = false
                         }
                     }
                 }
@@ -816,45 +889,153 @@ internal fun AiSettingsAssistantPage(
         // Plan preview / result Card
         when (val plan = lastPlan) {
             is SettingsPlanResult.Valid -> {
-                Card {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                val actionCard = plan.status == SettingsPlanStatus.Ready || plan.status == SettingsPlanStatus.Clarify
+                if (actionCard) {
+                    val accent = colorResource(R.color.agent_accent)
+                    val quickNo = stringResource(R.string.ai_settings_agent_quick_no)
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colorResource(R.color.agent_card_bg))
+                            .border(1.5.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(16.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         val badge = when (plan.status) {
                             SettingsPlanStatus.Ready -> stringResource(R.string.ai_settings_agent_preview_title)
-                            SettingsPlanStatus.AlreadySet -> stringResource(R.string.ai_settings_agent_already_set)
-                            SettingsPlanStatus.Unsupported -> stringResource(R.string.ai_settings_agent_unsupported)
-                            SettingsPlanStatus.Clarify -> stringResource(R.string.ai_settings_agent_title)
+                            SettingsPlanStatus.Clarify -> stringResource(R.string.ai_settings_agent_clarify_title)
+                            else -> ""
                         }
-                        Label(badge, weight = FontWeight.SemiBold, size = 14)
-                        Spacer(Modifier.height(6.dp))
-                        val reply = plan.reply.ifEmpty {
-                            if (plan.status == SettingsPlanStatus.Unsupported)
-                                stringResource(R.string.ai_settings_agent_unsupported_fallback)
-                            else ""
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Image(
+                                painterResource(R.drawable.ic_sparkles),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(accent),
+                            )
+                            AccentLabel(badge, color = accent, weight = FontWeight.Bold, size = 15)
                         }
-                        if (reply.isNotEmpty()) {
-                            Label(reply, size = 15, lines = Int.MAX_VALUE)
+                        if (plan.reply.isNotEmpty()) {
+                            Label(plan.reply, size = 15, lines = Int.MAX_VALUE)
                         }
                         if (plan.changes.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
                             plan.changes.forEach { change ->
                                 val title = stringResource(HexSettingsAdapter.titleRes(change.id))
                                 val fromText = HexSettingsAdapter.formatValue(context, change.id, change.from)
                                 val toText = HexSettingsAdapter.formatValue(context, change.id, change.to)
-                                Label("• $title: $fromText → $toText", size = 14, lines = 2)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Action(stringResource(R.string.ai_cancel)) {
-                                    lastPlan = null; request = ""
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colorResource(R.color.sheet))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Label(title, weight = FontWeight.Medium, size = 14, lines = 2, mod = Modifier.weight(1f))
+                                    Label(fromText, muted = true, size = 13, lines = 1)
+                                    Label("→", muted = true, size = 13)
+                                    AccentLabel(toText, color = accent, weight = FontWeight.Bold, size = 14, lines = 1)
                                 }
-                                Action(stringResource(R.string.ai_settings_agent_apply)) {
-                                    // Clean up stale backup from a previous un-undone receipt before applying a new one.
-                                    HexSettingsAdapter.discardBackup(receipt)
-                                    val applied = HexSettingsAdapter.apply(context, plan.changes, speech, typing, ai)
-                                    receipt = applied
-                                    undone = false
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(accent)
+                                    .clickable(role = Role.Button) {
+                                        HexSettingsAdapter.discardBackup(receipt)
+                                        val applied = HexSettingsAdapter.apply(context, plan.changes, speech, typing, ai)
+                                        receipt = applied.takeIf { it.changes.isNotEmpty() }
+                                        undone = false
+                                        lastPlan = null
+                                        history = emptyList()
+                                        request = ""
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Label(
+                                    "✓  " + stringResource(R.string.ai_settings_agent_apply),
+                                    inverted = true,
+                                    weight = FontWeight.Bold,
+                                    size = 15,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                Action(stringResource(R.string.ai_cancel)) {
                                     lastPlan = null
+                                    history = emptyList()
                                     request = ""
+                                }
+                            }
+                        }
+                        if (plan.status == SettingsPlanStatus.Clarify) {
+                            val chips = plan.quickReplies.ifEmpty {
+                                listOf(stringResource(R.string.ai_settings_agent_quick_yes), quickNo)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                chips.forEachIndexed { idx, chip ->
+                                    val primary = idx == 0
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (primary) accent else colorResource(R.color.sheet))
+                                            .then(
+                                                if (primary) Modifier
+                                                else Modifier.border(1.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(12.dp))
+                                            )
+                                            .clickable(role = Role.Button) {
+                                                if (chip == quickNo && plan.quickReplies.isEmpty()) {
+                                                    lastPlan = null
+                                                    history = emptyList()
+                                                    request = ""
+                                                } else {
+                                                    runAnalyze(chip)
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val isNegative = chip == quickNo ||
+                                            chip == "لا" || chip.startsWith("لا،") || chip.startsWith("لا ") ||
+                                            chip.equals("no", ignoreCase = true) || chip.startsWith("no,", ignoreCase = true) || chip.startsWith("no ", ignoreCase = true)
+                                        val prefix = when {
+                                            primary -> "✓  "
+                                            isNegative -> "✕  "
+                                            else -> ""
+                                        }
+                                        Label(
+                                            prefix + chip,
+                                            inverted = primary,
+                                            weight = FontWeight.SemiBold,
+                                            size = 14,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            val badge = when (plan.status) {
+                                SettingsPlanStatus.AlreadySet -> stringResource(R.string.ai_settings_agent_already_set)
+                                SettingsPlanStatus.Unsupported -> stringResource(R.string.ai_settings_agent_unsupported)
+                                else -> ""
+                            }
+                            Label(badge, weight = FontWeight.SemiBold, size = 14)
+                            Spacer(Modifier.height(6.dp))
+                            val reply = plan.reply.ifEmpty {
+                                if (plan.status == SettingsPlanStatus.Unsupported)
+                                    stringResource(R.string.ai_settings_agent_unsupported_fallback)
+                                else ""
+                            }
+                            if (reply.isNotEmpty()) {
+                                Label(reply, size = 15, lines = Int.MAX_VALUE)
+                            }
+                            if (plan.status == SettingsPlanStatus.AlreadySet) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Action(stringResource(R.string.ai_cancel)) {
+                                        lastPlan = null; request = ""
+                                    }
                                 }
                             }
                         }
@@ -889,7 +1070,7 @@ internal fun AiSettingsAssistantPage(
                             value = "›",
                             action = {
                                 request = text
-                                runAnalyze(text)
+                                runAnalyze(text, resetHistory = true)
                             },
                             titleLines = 2,
                         )
@@ -907,4 +1088,27 @@ internal fun AiSettingsAssistantPage(
             ) { ai.highlightSettingsAgent = it }
         }
     }
+}
+
+@Composable
+private fun AccentLabel(
+    text: String,
+    color: androidx.compose.ui.graphics.Color,
+    size: Int = 14,
+    weight: FontWeight = FontWeight.Medium,
+    lines: Int = 2,
+    mod: Modifier = Modifier,
+) {
+    BasicText(
+        text = text,
+        modifier = mod,
+        maxLines = lines,
+        style = TextStyle(
+            fontFamily = inter,
+            fontWeight = weight,
+            fontSize = size.sp,
+            lineHeight = (size + 5).sp,
+            color = color,
+        ),
+    )
 }

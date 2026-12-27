@@ -20,6 +20,7 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import javax.net.ssl.HttpsURLConnection
 
 /** Whether the phone's network costs nothing per byte, as Android judges it: true on most Wi-Fi, false on mobile data or a
@@ -46,8 +47,12 @@ internal interface OfflineScreen
  * an unmetered network ([State.WaitingForWifi]) unless the person chooses mobile data. */
 internal class ModelStore private constructor(private val name: String, private val size: Long, private val hash: String,
                                               private val url: String, private val extension: String,
-                                              internal val wifiFirst: Boolean = false) {
+                                              internal val wifiFirst: Boolean = false,
+                                              private val gunzip: Boolean = false,
+                                              private val downloadSize: Long = size,
+                                              private val downloadHash: String = hash) {
     companion object {
+        private const val HF_TINYASR_REV = "7a22af6ecb5b28aab96afb92be6b528b079a4d7d"
         /** Whisper small, the default speech model. */
         val small = ModelStore("whisper-small", 190085487L, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin", "bin",
@@ -60,6 +65,29 @@ internal class ModelStore private constructor(private val name: String, private 
         val cohere = ModelStore("cohere-transcribe-2.0-nano", 527797280L, "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
             "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
             "gguf", wifiFirst = true)
+        /** TinyASR Arabic recognizer (dkaraush/tinyasr, GPL-3.0), gzipped download -> verified unpacked .tzf. */
+        val tinyAsrAr = ModelStore("tinyasr-ar", 47732701L, "9d7104277ee5cb5e6e2b66ad135ea1eea841ea43b1eb4108227e1ad47bcfaf41",
+            "https://huggingface.co/dkaraush/tinyasr/resolve/$HF_TINYASR_REV/ar.tzf.gz", "tzf",
+            wifiFirst = true, gunzip = true, downloadSize = 31288180L,
+            downloadHash = "ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3")
+        /** Silero VAD v5/v6 model required by TinyASR and TinyLID, gzipped download -> verified unpacked .onnx. */
+        val tinyAsrVad = ModelStore("tinyasr-vad", 2204103L, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+            "https://huggingface.co/dkaraush/tinyasr/resolve/$HF_TINYASR_REV/silero_vad.onnx.gz", "onnx",
+            wifiFirst = true, gunzip = true, downloadSize = 1936861L,
+            downloadHash = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13")
+        /** TinyASR English recognizer (en-es-it-pt.tzf, optional), gzipped download -> verified unpacked .tzf. */
+        val tinyAsrEn = ModelStore("tinyasr-en", 36923569L, "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+            "https://huggingface.co/dkaraush/tinyasr/resolve/$HF_TINYASR_REV/en-es-it-pt.tzf.gz", "tzf",
+            wifiFirst = true, gunzip = true, downloadSize = 32201841L,
+            downloadHash = "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20")
+        /** TinyLID spoken language detector for Automatic AR/EN routing in TinyASR, gzipped download -> verified unpacked .bin. */
+        val tinyAsrLid = ModelStore("tinylid", 4443098L, "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc",
+            "https://huggingface.co/dkaraush/tinyasr/resolve/$HF_TINYASR_REV/tinylid.bin.gz", "bin",
+            wifiFirst = true, gunzip = true, downloadSize = 3877996L,
+            downloadHash = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876")
+        internal fun forGzipTest(name: String, size: Long, hash: String, downloadSize: Long, downloadHash: String, ext: String) =
+            ModelStore(name, size, hash, "https://huggingface.co/test/$name.gz", ext, wifiFirst = true,
+                gunzip = true, downloadSize = downloadSize, downloadHash = downloadHash)
     }
 
     enum class Problem { Connection, Server, Space }
@@ -88,11 +116,12 @@ internal class ModelStore private constructor(private val name: String, private 
     internal val fileName get() = "$name-$hash.$extension"
     private fun path(context: Context) = File(context.noBackupFilesDir, fileName)
     private fun part(context: Context) = partIn(context.noBackupFilesDir)
-    private fun partIn(dir: File) = File(dir, "$name-$hash.part")
+    private fun unpackedIn(dir: File) = File(dir, "$name-$hash.unpacked")
+    private fun partIn(dir: File) = File(dir, "$name-$downloadHash.part")
     fun installed(context: Context) = installedIn(context.noBackupFilesDir)
     internal fun installedIn(dir: File) = File(dir, fileName).takeIf { it.isFile && it.length() == size }
     /** The download's size, said before it starts. */
-    val megabytes get() = ((size + 500_000) / 1_000_000).toInt()
+    val megabytes get() = ((downloadSize + 500_000) / 1_000_000).toInt()
     /** The file checked against its SHA-256 in this process, so it is hashed once, not at every load. */
     @Volatile private var checked: File? = null
 
@@ -123,7 +152,7 @@ internal class ModelStore private constructor(private val name: String, private 
         running = false
         waiting = false
         checked = null
-        File(dir, fileName).delete(); partIn(dir).delete()
+        File(dir, fileName).delete(); partIn(dir).delete(); unpackedIn(dir).delete()
         progress.value = State.Available
     }
     /** Whether a transfer of the current generation runs. */
@@ -149,7 +178,7 @@ internal class ModelStore private constructor(private val name: String, private 
      * clears whatever it wrote last, unless a download asked for since owns the files and the state now. */
     @Synchronized internal fun endedStopped(mine: Int, dir: File): Boolean {
         if (generation == mine) { running = false; return false }
-        if (transferring == mine && !waiting) { partIn(dir).delete(); File(dir, fileName).delete(); progress.value = State.Available }
+        if (transferring == mine && !waiting) { partIn(dir).delete(); unpackedIn(dir).delete(); File(dir, fileName).delete(); progress.value = State.Available }
         return true
     }
 
@@ -310,7 +339,7 @@ internal class ModelStore private constructor(private val name: String, private 
         }
         val mine = begin()
         val part = part(app)
-        progress.value = State.Loading((part.length().coerceIn(0, size) * 100 / size).toInt().coerceAtMost(99))
+        progress.value = State.Loading((part.length().coerceIn(0, downloadSize) * 100 / downloadSize).toInt().coerceAtMost(99))
         val since = stops
         Thread({
             val result = try {
@@ -338,13 +367,13 @@ internal class ModelStore private constructor(private val name: String, private 
 
     /** Returns false, after deleting the partial file, when the finished file fails the checksum. */
     private fun transfer(app: Context, part: File, mine: Int): Boolean {
-        owned(mine) { if (part.length() > size) part.delete() }
-        if (app.noBackupFilesDir.usableSpace <= size - part.length() + 8_000_000) throw Failure(Problem.Space)
+        owned(mine) { if (part.length() > downloadSize) part.delete() }
+        if (app.noBackupFilesDir.usableSpace <= downloadSize - part.length() + 8_000_000) throw Failure(Problem.Space)
         val digest = MessageDigest.getInstance("SHA-256")
         var total = part.length()
         if (total > 0) part.inputStream().use { input -> pump(input) { buffer, count -> digest.update(buffer, 0, count) } }
         var http = open(total)
-        if (total > 0 && if (http == null) total < size else http.responseCode == 206 && !resumes(http, total)) {
+        if (total > 0 && if (http == null) total < downloadSize else http.responseCode == 206 && !resumes(http, total)) {
             http?.disconnect(); owned(mine) { part.delete() }; total = 0; digest.reset()
             http = open(0) ?: throw Failure(Problem.Server)
         }
@@ -354,23 +383,70 @@ internal class ModelStore private constructor(private val name: String, private 
                 owned(mine) { FileOutputStream(part, total > 0) }.use { output ->
                     pump(input) { buffer, count ->
                         total += count
-                        if (total > size) throw Failure(Problem.Server)
+                        if (total > downloadSize) throw Failure(Problem.Server)
                         digest.update(buffer, 0, count)
                         owned(mine) {
                             output.write(buffer, 0, count)
-                            progress.value = State.Loading((total * 100 / size).toInt().coerceAtMost(99))
+                            progress.value = State.Loading((total * 100 / downloadSize).toInt().coerceAtMost(99))
                         }
                     }
                     output.fd.sync()
                 }
             }
         } finally { http.disconnect() }
-        if (total < size) throw IOException("Model download ended early")
-        if (digest.digest().joinToString("") { "%02x".format(it) } != hash) { owned(mine) { part.delete() }; return false }
+        if (total < downloadSize) throw IOException("Model download ended early")
+        if (digest.digest().joinToString("") { "%02x".format(it) } != downloadHash) { owned(mine) { part.delete() }; return false }
+        if (gunzip) {
+            if (!unpackGzipIn(app.noBackupFilesDir, part, mine)) { owned(mine) { part.delete() }; return false }
+            forgetMobileData(app)
+        } else {
+            synchronized(this) {
+                if (generation != mine) throw Deleted()
+                Files.move(part.toPath(), path(app).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                forgetMobileData(app)
+            }
+        }
+        return true
+    }
+
+    /** Decompresses gzipped [part] into the final verified file [fileName] (checking uncompressed [size] and [hash]).
+     * Pure file+stream logic so it is unit-testable in JVM. Returns false if stream/size/hash mismatch. */
+    internal fun unpackGzipIn(dir: File, part: File, mine: Int): Boolean {
+        val unpacked = unpackedIn(dir)
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        owned(mine) { unpacked.delete() }
+        val ok = try {
+            GZIPInputStream(part.inputStream().buffered(128 * 1024), 64 * 1024).use { gz ->
+                owned(mine) { FileOutputStream(unpacked, false) }.use { output ->
+                    val buf = ByteArray(128 * 1024)
+                    while (true) {
+                        val n = gz.read(buf)
+                        if (n < 0) break
+                        if (n == 0) continue
+                        total += n
+                        if (total > size) return false
+                        digest.update(buf, 0, n)
+                        owned(mine) {
+                            output.write(buf, 0, n)
+                            progress.value = State.Loading((total * 100 / size).toInt().coerceAtMost(99))
+                        }
+                    }
+                    owned(mine) { output.fd.sync() }
+                }
+            }
+            total == size && digest.digest().joinToString("") { "%02x".format(it) } == hash
+        } catch (_: Exception) {
+            false
+        }
+        if (!ok) {
+            owned(mine) { unpacked.delete() }
+            return false
+        }
         synchronized(this) {
             if (generation != mine) throw Deleted()
-            Files.move(part.toPath(), path(app).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            forgetMobileData(app)
+            Files.move(unpacked.toPath(), File(dir, fileName).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            part.delete()
         }
         return true
     }
@@ -385,7 +461,7 @@ internal class ModelStore private constructor(private val name: String, private 
     }
 
     private fun resumes(http: HttpsURLConnection, from: Long) =
-        http.getHeaderField("Content-Range") == "bytes $from-${size - 1}/$size"
+        http.getHeaderField("Content-Range") == "bytes $from-${downloadSize - 1}/$downloadSize"
 
     /** Opens the model at [from] bytes; null when the server says nothing is left to send. */
     private fun open(from: Long): HttpsURLConnection? {

@@ -183,7 +183,10 @@ internal object BankSwitchRules {
         if (!saved.isNullOrBlank() && saved in candidateIds) saved else candidateIds.firstOrNull()
 
     fun disabledSafeOpenShortcutIds(pinned: List<Pair<String, Boolean>>): List<String> =
-        pinned.filter { (id, enabled) -> id.startsWith("safe_open_") && !enabled }.map { it.first }
+        pinned.filter { (id, enabled) -> (id.startsWith("safe_open_") || id == BankSwitch.RETURN_SHORTCUT_ID) && !enabled }.map { it.first }
+
+    fun isReturnShortcutPinned(pinnedIds: Iterable<String>): Boolean =
+        pinnedIds.any { it == BankSwitch.RETURN_SHORTCUT_ID }
 
     fun safeOpenPackage(raw: String?, selfPackage: String): String? {
         val pkg = raw?.trim().orEmpty()
@@ -203,6 +206,7 @@ internal object BankSwitch {
     private const val LEGACY_CHANNEL_RETURN = "back_to_hex"
     const val NOTIFICATION_RETURN = 7301
     const val SAFE_OPEN_PREFIX = "safe_open_"
+    const val RETURN_SHORTCUT_ID = "return_to_hex_ime"
 
     private var liveImeRef: WeakReference<HexKeyboard>? = null
     private var liveImeReady: Boolean = false
@@ -371,6 +375,13 @@ internal object BankSwitch {
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(pi)
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        context.getString(R.string.bank_notification_action),
+                        pi,
+                    ).build(),
+                )
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
                 .setOngoing(false)
@@ -396,6 +407,34 @@ internal object BankSwitch {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return emptySet()
         BankSwitchRules.pinnedSafeOpenPackages(manager.pinnedShortcuts.map { it.id })
     }.getOrDefault(emptySet())
+
+    fun isReturnShortcutPinned(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+        BankSwitchRules.isReturnShortcutPinned(manager.pinnedShortcuts.map { it.id })
+    }.getOrDefault(false)
+
+    fun pinReturnToHexShortcut(context: Context): Boolean {
+        val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+        if (!manager.isRequestPinShortcutSupported) return false
+        val intent = Intent(context, ReturnToHexActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .putExtra(ReturnToHexActivity.EXTRA_ALLOW_WHEN_HEX, true)
+        val info = ShortcutInfo.Builder(context, RETURN_SHORTCUT_ID)
+            .setShortLabel(context.getString(R.string.banking_return_shortcut_short))
+            .setLongLabel(context.getString(R.string.banking_return_shortcut_label))
+            .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+            .setIntent(intent)
+            .build()
+        val alreadyPinned = runCatching { manager.pinnedShortcuts.any { it.id == RETURN_SHORTCUT_ID } }.getOrDefault(false)
+        return if (alreadyPinned) {
+            runCatching {
+                manager.enableShortcuts(listOf(RETURN_SHORTCUT_ID))
+                manager.updateShortcuts(listOf(info))
+            }.isSuccess
+        } else {
+            runCatching { manager.requestPinShortcut(info, null) }.getOrDefault(false)
+        }
+    }
 
     fun appIconBitmap(context: Context, packageName: String, size: Int): Bitmap? = runCatching {
         val drawable = context.packageManager.getApplicationIcon(packageName)

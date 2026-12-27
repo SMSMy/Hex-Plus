@@ -2,6 +2,7 @@ package ly.anoma.hex
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -10,22 +11,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +46,10 @@ import kotlinx.coroutines.withContext
 import ly.anoma.hex.keyboard.BankSwitch
 import ly.anoma.hex.keyboard.BankSwitchRules
 import ly.anoma.hex.keyboard.LaunchableApp
+import ly.anoma.hex.keyboard.ReturnToHexActivity
+import ly.anoma.hex.keyboard.ReturnToHexTile
+import ly.anoma.hex.keyboard.ShizukuBankManager
+import ly.anoma.hex.keyboard.ShizukuReturnRules
 import ly.anoma.hex.keyboard.TargetIme
 import ly.anoma.hex.typing.TypingPreferences
 
@@ -64,15 +73,42 @@ internal fun BankingSettingsPage(
     var canPin by remember { mutableStateOf(false) }
     var notificationsAllowed by remember { mutableStateOf(false) }
     var pinnedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hexIsDefault by remember { mutableStateOf(true) }
+    var returnShortcutPinned by remember { mutableStateOf(false) }
     var loadingApps by remember { mutableStateOf(true) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val selected = remember(revision) { typing.bankSwitchApps }
     val targetIme = remember(revision) { typing.bankTargetIme }
+    val shizukuReturn = remember(revision) { typing.bankShizukuReturn }
+    var pendingEnableShizuku by remember { mutableStateOf(false) }
+    val shizukuStatus = remember(refreshTick, revision) { ShizukuBankManager.status(context) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshTick++ }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        val binderListener = rikka.shizuku.Shizuku.OnBinderReceivedListener { refreshTick++ }
+        val deadListener = rikka.shizuku.Shizuku.OnBinderDeadListener { refreshTick++ }
+        val permListener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == 4201) {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    if (pendingEnableShizuku) typing.bankShizukuReturn = true
+                } else if (pendingEnableShizuku) {
+                    typing.bankShizukuReturn = false
+                    Toast.makeText(context, R.string.banking_shizuku_permission_denied, Toast.LENGTH_SHORT).show()
+                }
+                pendingEnableShizuku = false
+                refreshTick++
+            }
+        }
+        runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky(binderListener) }
+        runCatching { rikka.shizuku.Shizuku.addBinderDeadListener(deadListener) }
+        runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener(permListener) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { rikka.shizuku.Shizuku.removeBinderReceivedListener(binderListener) }
+            runCatching { rikka.shizuku.Shizuku.removeBinderDeadListener(deadListener) }
+            runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(permListener) }
+        }
     }
 
     LaunchedEffect(refreshTick, notificationRevision) {
@@ -85,6 +121,8 @@ internal fun BankingSettingsPage(
                 canPin = BankSwitch.canPinShortcuts(appContext),
                 notificationsAllowed = BankSwitch.notificationsEnabled(appContext),
                 pinnedPackages = BankSwitch.pinnedSafeOpenPackages(appContext),
+                hexIsDefault = BankSwitch.isHexDefault(appContext),
+                returnShortcutPinned = BankSwitch.isReturnShortcutPinned(appContext),
             )
         }
         apps = loaded.apps
@@ -92,10 +130,13 @@ internal fun BankingSettingsPage(
         canPin = loaded.canPin
         notificationsAllowed = loaded.notificationsAllowed
         pinnedPackages = loaded.pinnedPackages
+        hexIsDefault = loaded.hexIsDefault
+        returnShortcutPinned = loaded.returnShortcutPinned
         loadingApps = false
     }
 
     val currentIme = imes.firstOrNull { it.id == targetIme } ?: imes.firstOrNull()
+    val accent = colorResource(R.color.agent_accent)
     val q = query.trim()
     val filteredByQuery = remember(apps, q) {
         if (q.isEmpty()) emptyList()
@@ -115,11 +156,45 @@ internal fun BankingSettingsPage(
 
     val refreshPinned: () -> Unit = {
         scope.launch {
-            pinnedPackages = withContext(Dispatchers.IO) { BankSwitch.pinnedSafeOpenPackages(context.applicationContext) }
+            val loaded = withContext(Dispatchers.IO) {
+                val appContext = context.applicationContext
+                BankSwitch.pinnedSafeOpenPackages(appContext) to BankSwitch.isReturnShortcutPinned(appContext)
+            }
+            pinnedPackages = loaded.first
+            returnShortcutPinned = loaded.second
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!hexIsDefault) {
+            val accent = colorResource(R.color.agent_accent)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorResource(R.color.agent_card_bg))
+                    .border(1.5.dp, colorResource(R.color.agent_card_border), RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Label(stringResource(R.string.banking_return_now_title), weight = FontWeight.SemiBold, size = 15, lines = 2)
+                Label(stringResource(R.string.banking_return_now_detail), size = 13, muted = true, lines = 2)
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent)
+                        .clickable(role = Role.Button) {
+                            context.startActivity(
+                                Intent(context, ReturnToHexActivity::class.java)
+                                    .putExtra(ReturnToHexActivity.EXTRA_ALLOW_WHEN_HEX, true),
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(stringResource(R.string.banking_return_now_action), inverted = true, weight = FontWeight.SemiBold, size = 14)
+                }
+            }
+        }
         Label(stringResource(R.string.banking_intro), muted = true, size = 14, lines = Int.MAX_VALUE,
             mod = Modifier.padding(horizontal = 4.dp))
         Card {
@@ -131,19 +206,6 @@ internal fun BankingSettingsPage(
                 titleLines = 2,
                 noteLines = 5,
             )
-        }
-
-        if (!notificationsAllowed) {
-            Card {
-                Entry(
-                    title = stringResource(R.string.banking_notifications_title),
-                    note = stringResource(R.string.banking_notifications_note),
-                    value = stringResource(R.string.banking_allow_action),
-                    action = { askNotificationPermission(true) },
-                    titleLines = 2,
-                    noteLines = 4,
-                )
-            }
         }
 
         Card {
@@ -163,6 +225,52 @@ internal fun BankingSettingsPage(
                     value = stringResource(R.string.banking_change_action),
                     action = { context.startActivity(Intent(context, TargetImePickerActivity::class.java)) },
                     titleLines = 2,
+                )
+            }
+        }
+
+        Label(stringResource(R.string.banking_quick_return_section), muted = true, size = 13,
+            mod = Modifier.padding(horizontal = 4.dp))
+        Card {
+            Entry(
+                title = stringResource(R.string.banking_notifications_title),
+                note = stringResource(if (notificationsAllowed) R.string.banking_notifications_ready else R.string.banking_notifications_note),
+                value = if (notificationsAllowed) "✓" else stringResource(R.string.banking_allow_action),
+                action = if (notificationsAllowed) null else ({ askNotificationPermission(true) }),
+                titleLines = 2,
+                noteLines = 4,
+            )
+            Rule()
+            Entry(
+                title = stringResource(R.string.banking_tile_row_title),
+                note = stringResource(R.string.banking_tile_row_detail),
+                value = stringResource(R.string.banking_tile_add_action),
+                action = {
+                    if (!ReturnToHexTile.requestAdd(context)) {
+                        Toast.makeText(context, R.string.banking_tile_manual_hint, Toast.LENGTH_LONG).show()
+                    }
+                },
+                titleLines = 2,
+                noteLines = 4,
+            )
+            if (canPin) {
+                Rule()
+                Entry(
+                    title = stringResource(R.string.banking_return_shortcut_title),
+                    note = stringResource(R.string.banking_return_shortcut_detail),
+                    value = stringResource(if (returnShortcutPinned) R.string.banking_shortcut_pinned else R.string.banking_pin_shortcut),
+                    action = {
+                        if (!BankSwitch.pinReturnToHexShortcut(context)) {
+                            Toast.makeText(context, R.string.banking_pin_unavailable, Toast.LENGTH_SHORT).show()
+                        } else {
+                            refreshPinned()
+                            if (returnShortcutPinned) {
+                                Toast.makeText(context, R.string.banking_shortcut_updated, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    titleLines = 2,
+                    noteLines = 3,
                 )
             }
         }
@@ -287,6 +395,85 @@ internal fun BankingSettingsPage(
             }
         }
 
+        Label(stringResource(R.string.banking_advanced_section), muted = true, size = 13,
+            mod = Modifier.padding(horizontal = 4.dp))
+        Card {
+            val statusLabel = stringResource(when (shizukuStatus) {
+                ShizukuBankManager.Status.NotInstalled -> R.string.banking_shizuku_status_not_installed
+                ShizukuBankManager.Status.NotRunning -> R.string.banking_shizuku_status_not_running
+                ShizukuBankManager.Status.PermissionRequired -> R.string.banking_shizuku_status_permission
+                ShizukuBankManager.Status.Ready -> R.string.banking_shizuku_status_ready
+            })
+            val effectiveShizukuOn = ShizukuReturnRules.effectiveEnabled(
+                prefEnabled = shizukuReturn,
+                statusReady = shizukuStatus == ShizukuBankManager.Status.Ready,
+            )
+            if (shizukuStatus == ShizukuBankManager.Status.PermissionRequired) {
+                Entry(
+                    title = stringResource(R.string.banking_shizuku_permission_title),
+                    note = statusLabel,
+                    value = stringResource(R.string.banking_shizuku_grant_action),
+                    action = {
+                        pendingEnableShizuku = true
+                        if (!ShizukuBankManager.requestPermission(context)) {
+                            ShizukuBankManager.openShizukuApp(context)
+                            Toast.makeText(context, R.string.banking_shizuku_start_first, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    titleLines = 2,
+                    noteLines = 2,
+                )
+                Rule()
+            } else if (shizukuStatus == ShizukuBankManager.Status.NotRunning) {
+                Entry(
+                    title = stringResource(R.string.banking_shizuku_open_title),
+                    note = statusLabel,
+                    value = stringResource(R.string.banking_shizuku_open_action),
+                    action = { ShizukuBankManager.openShizukuApp(context) },
+                    titleLines = 2,
+                    noteLines = 2,
+                )
+                Rule()
+            }
+            Toggle(
+                title = stringResource(R.string.banking_shizuku_return_title),
+                note = if (shizukuStatus == ShizukuBankManager.Status.NotInstalled)
+                    stringResource(R.string.banking_shizuku_return_optional_detail)
+                else
+                    stringResource(R.string.banking_shizuku_return_detail, statusLabel),
+                on = effectiveShizukuOn,
+                titleLines = 3,
+                noteLines = 5,
+            ) { wantOn ->
+                if (!wantOn) {
+                    pendingEnableShizuku = false
+                    typing.bankShizukuReturn = false
+                    ShizukuBankManager.stopWatching()
+                } else {
+                    when (ShizukuBankManager.status(context)) {
+                        ShizukuBankManager.Status.Ready -> typing.bankShizukuReturn = true
+                        ShizukuBankManager.Status.PermissionRequired -> {
+                            pendingEnableShizuku = true
+                            refreshTick++
+                            if (!ShizukuBankManager.requestPermission(context)) {
+                                Toast.makeText(context, R.string.banking_shizuku_start_first, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        ShizukuBankManager.Status.NotRunning -> {
+                            typing.bankShizukuReturn = false
+                            refreshTick++
+                            Toast.makeText(context, R.string.banking_shizuku_start_first, Toast.LENGTH_SHORT).show()
+                        }
+                        ShizukuBankManager.Status.NotInstalled -> {
+                            typing.bankShizukuReturn = false
+                            refreshTick++
+                            Toast.makeText(context, R.string.banking_shizuku_install_first, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+
         Label(stringResource(R.string.banking_footer), muted = true, size = 13, lines = Int.MAX_VALUE,
             mod = Modifier.padding(horizontal = 4.dp))
     }
@@ -298,6 +485,8 @@ private data class LoadedBankingData(
     val canPin: Boolean,
     val notificationsAllowed: Boolean,
     val pinnedPackages: Set<String>,
+    val hexIsDefault: Boolean,
+    val returnShortcutPinned: Boolean,
 )
 
 @Composable
@@ -326,6 +515,7 @@ private fun BankAppRow(
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.weight(1f)) {
                     Label(
@@ -333,10 +523,26 @@ private fun BankAppRow(
                         muted = true, size = 13, lines = 2,
                     )
                 }
-                Action(
-                    stringResource(if (pinned) R.string.banking_shortcut_update else R.string.banking_pin_shortcut),
-                    onPin,
-                )
+                if (!pinned) {
+                    val accent = colorResource(R.color.agent_accent)
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent)
+                            .clickable(role = Role.Button, onClick = onPin)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Label(
+                            stringResource(R.string.banking_pin_safe_open_action),
+                            inverted = true,
+                            weight = FontWeight.SemiBold,
+                            size = 13,
+                        )
+                    }
+                } else {
+                    Action(stringResource(R.string.banking_shortcut_update), onPin)
+                }
             }
         }
     }

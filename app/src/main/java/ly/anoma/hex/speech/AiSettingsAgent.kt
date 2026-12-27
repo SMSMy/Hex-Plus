@@ -12,6 +12,8 @@ internal enum class SettingId(val id: String) {
     ArabicHarakatKey("arabic_harakat_key"),
     ArabicLatinDigits("arabic_latin_digits"),
     ArabicHamzaFix("arabic_hamza_fix"),
+    KeyboardShape("keyboard_shape"),
+    ShapeGestures("shape_gestures"),
     NumberRow("number_row"),
     KeyboardLayout("keyboard_layout"),
     KeyboardHeight("keyboard_height"),
@@ -31,6 +33,7 @@ internal enum class SettingId(val id: String) {
     IdleBarMode("idle_bar_mode"),
     KeyboardBottomSpace("keyboard_bottom_space"),
     AppProfiles("app_profiles"),
+    BankShizukuReturn("bank_shizuku_return"),
     InlineCalculator("inline_calculator"),
     SmartPasteCleanLinks("smart_paste_clean_links"),
     ShareToClipboard("share_to_clipboard"),
@@ -56,6 +59,7 @@ internal enum class SettingId(val id: String) {
     EmojiSuggestions("emoji_suggestions"),
     EmojiSearch("emoji_search"),
     DictationLanguage("dictation_language"),
+    SpeechEngine("speech_engine"),
     TranslateSpeech("translate_speech"),
     DictationStyle("dictation_style"),
     CleanSpeech("clean_speech"),
@@ -91,16 +95,21 @@ internal object SettingsCatalog {
         SettingSpec(SettingId.ArabicKeyHints, SettingKind.Bool,
             "Arabic key hints & held/long-press variants (digits, hamzas أ إ آ ؤ ئ لا, symbols, and punctuation ?،؛ hidden under Arabic keys)"),
         SettingSpec(SettingId.LetterSymbols, SettingKind.Bool,
-            "Symbols and punctuation hidden under English letter keys on long-press"),
+            "Show English letter punctuation/symbol hints (like ? on period and symbols on letter long-press). Default true. Colloquial Arabic: 'فعّل رموز الحروف الإنجليزية', 'أظهر الترقيم فوق الحروف', 'علامات الترقيم خلف الحروف' -> true; 'أخفِ رموز الحروف' -> false"),
         SettingSpec(SettingId.ArabicStyle,
-            SettingKind.Choice(listOf("default", "iphone", "microsoft", "pc", "arabic2")),
-            "Arabic keyboard ready-made layout: default (العربي الافتراضي), iphone (آيفون), microsoft (مايكروسوفت), pc (الكمبيوتر), arabic2 (العربية 2)"),
+            SettingKind.Choice(listOf("default", "iphone", "microsoft", "pc", "arabic2", "classic", "full_pc")),
+            "Arabic keyboard ready-made layout: default (العربي الافتراضي), iphone (آيفون), microsoft (مايكروسوفت), pc (الكمبيوتر), arabic2 (العربية 2), classic (العربية - قديمة), full_pc (كمبيوتر شخصي مع ئ). Colloquial Arabic: 'خل التخطيط قديم', 'العربية القديمة' -> classic; 'كمبيوتر شخصي مع ئ', 'تخطيط الكمبيوتر الكامل' -> full_pc"),
         SettingSpec(SettingId.ArabicHarakatKey, SettingKind.Bool,
             "Visible Arabic diacritics (harakat ◌َ / ◌ُ) key at the end of row 3"),
         SettingSpec(SettingId.ArabicLatinDigits, SettingKind.Bool,
             "Latin/English digits (1-0, 123, %) on the Arabic keyboard instead of Eastern Arabic/Hindi digits (١-٠, ١٢٣, ٪). Colloquial Arabic: 'الأرقام بالإنجليزي', 'حط الأرقام انجليزي', 'حطي لي للأرقام بالإنجليزي', 'أرقام إنجليزية', 'أرقام 123', 'أرقام لاتينية' -> true; 'أرقام عربية', 'أرقام هندية', '١٢٣' -> false"),
         SettingSpec(SettingId.ArabicHamzaFix, SettingKind.Bool,
             "Opt-in light Arabic orthography fixer (unambiguous hamza spellings like انا→أنا, الى→إلى, taa marbuta like مدرسه→مدرسة, common typos; reversible with Backspace). Off by default. Colloquial Arabic: 'صحح الهمزات', 'صحح التاء المربوطة', 'فعّل التصحيح العربي', 'إصلاح الهمزات' -> true; 'وقف تصحيح الهمزات' -> false"),
+        SettingSpec(SettingId.KeyboardShape,
+            SettingKind.Choice(listOf("normal", "one_handed_right", "one_handed_left", "split")),
+            "Keyboard ergonomics shape: normal (full width), one_handed_right (right docked with left 2D cursor trackpad), one_handed_left (left docked with right trackpad), split (split keyboard; pinch with two fingers to merge). Colloquial Arabic: 'خل الكيبورد بيد واحدة يمين' -> one_handed_right; 'كيبورد بيد واحدة يسار' -> one_handed_left; 'خل الكيبورد مقسم' / 'كيبورد مقسّم' -> split; 'إرجاع الكيبورد كامل' / 'عرض كامل' -> normal. English: 'one handed right', 'left one-handed', 'split keyboard', 'full keyboard'"),
+        SettingSpec(SettingId.ShapeGestures, SettingKind.Bool,
+            "Two-finger keyboard shape gestures (spread to split/expand, pinch to merge/dock, slide sideways to flip one-handed side). On by default. Colloquial Arabic: 'فعّل إيماءة تقسيم الكيبورد بالأصابع' / 'فعّل تقسيم الأصابع' / 'شغّل إيماءات الكيبورد' -> true; 'وقف إيماءة التقسيم' / 'أوقف تقسيم الأصابع' -> false"),
         SettingSpec(SettingId.NumberRow, SettingKind.Bool,
             "Dedicated digit number row above the letter keys"),
         SettingSpec(SettingId.KeyboardLayout, SettingKind.Choice(listOf("auto", "ar", "en")),
@@ -145,6 +154,8 @@ internal object SettingsCatalog {
             "Extra bottom space below the keyboard: compact (0dp, default) or comfortable (14dp)"),
         SettingSpec(SettingId.AppProfiles, SettingKind.Bool,
             "Remember Arabic/English typing language per app (LRU 40 apps, on by default)"),
+        SettingSpec(SettingId.BankShizukuReturn, SettingKind.Bool,
+            "Optional Shizuku-backed instant return: automatically switch back to Hex+ the moment you exit a selected banking app (requires Shizuku installed and authorized). Colloquial Arabic: 'عودة فورية من البنك', 'شوزوكو يرجع الكيبورد من البنك', 'فعّل عودة البنك' -> true; 'أوقف عودة البنك' -> false. English: 'instant return from bank using Shizuku'"),
         SettingSpec(SettingId.InlineCalculator, SettingKind.Bool,
             "Show inline calculator result chip in the strip for arithmetic expressions (on by default)"),
         SettingSpec(SettingId.SmartPasteCleanLinks, SettingKind.Bool,
@@ -197,6 +208,9 @@ internal object SettingsCatalog {
             "Search bar atop the emoji panel"),
         SettingSpec(SettingId.DictationLanguage, SettingKind.Choice(listOf("auto", "ar", "en")),
             "Dictation language: auto (automatic Arabic/English), ar (العربية), en (English)"),
+        SettingSpec(SettingId.SpeechEngine,
+            SettingKind.Choice(listOf("cohere", "tinyasr", "whisper")),
+            "On-device dictation engine: cohere (Cohere Transcribe 2 Nano, ~528 MB high accuracy), tinyasr (TinyASR lightweight local, ~47 MB Arabic+VAD), whisper (Whisper Standard built-in). Colloquial Arabic: 'خل الإملاء على تايني ايس ار', 'غيّر محرك الصوت إلى TinyASR', 'النموذج الخفيف' -> tinyasr; 'رجّع Cohere', 'النموذج الدقيق' -> cohere; 'استخدم Whisper' -> whisper. English: 'use TinyASR dictation', 'switch dictation engine to whisper', 'use cohere'"),
         SettingSpec(SettingId.TranslateSpeech, SettingKind.Bool,
             "Translate spoken Arabic into written English during dictation"),
         SettingSpec(SettingId.DictationStyle,
@@ -241,12 +255,15 @@ internal enum class SettingsPlanStatus {
     Clarify,
 }
 
+internal data class SettingsTurn(val user: String, val assistant: String)
+
 internal sealed interface SettingsPlanResult {
     data class Valid(
         val status: SettingsPlanStatus,
         val reply: String,
         val changes: List<SettingChange>,
         val rejectedCount: Int = 0,
+        val quickReplies: List<String> = emptyList(),
     ) : SettingsPlanResult
 
     data object ParseError : SettingsPlanResult
@@ -268,13 +285,28 @@ internal object AiSettingsAgent {
         sb.append("- NEVER output, modify, or ask for API keys, tokens, URLs, providers, models, or personal data.\n")
         sb.append("- Hex AR ONLY supports Arabic and English. If the user asks for any other language (e.g. French, German, Korean, Spanish, etc.), or any feature/option not in the list below (e.g. RGB lighting, stickers, animated backgrounds, macros, custom image uploads, etc.), you MUST honestly refuse: set \"status\":\"unsupported\", \"changes\":[], and give a polite reply explaining that Hex AR does not have that feature.\n")
         sb.append("- If a request already matches the current value, set \"status\":\"already_set\", \"changes\":[], and tell the user it is already set.\n")
-        sb.append("- If the request is ambiguous and you need clarification, set \"status\":\"clarify\", \"changes\":[], and ask a short question.\n")
+        sb.append("- NEVER include raw internal snake_case setting IDs (such as bank_shizuku_return or keyboard_shape) in your \"reply\". Always write natural, human-readable labels in the user's language.\n")
+        sb.append("- If <conversation_history> is present and the user replies briefly (e.g. \"نعم\", \"فعّله\", \"لا\", \"yes\", \"no\"), resolve it directly against the pending setting from the prior turn into \"status\":\"apply\" (or \"already_set\" if keeping it unchanged).\n")
+        sb.append("- If the request is ambiguous and you genuinely need clarification, set \"status\":\"clarify\", \"changes\":[], ask a short clear question (using natural labels, never raw IDs), and include \"quick_replies\":[\"...\",\"...\"] with 2-3 short tappable options in the user's language (e.g. [\"نعم، فعّله\", \"لا، اتركه كما هو\"]). Prefer proposing a direct \"apply\" preview for a clear single-setting request so the user can confirm in one tap.\n")
         sb.append("- Reply in the SAME language the user used inside <user_request> (Arabic for Arabic, English for English).\n\n")
         sb.append("COLLOQUIAL ARABIC MAPPING HINTS (treat short/dialectal Saudi, Gulf, and everyday Arabic naturally without asking the user to over-explain):\n")
         sb.append("- \"حط لي الأرقام بالإنجليزي\" / \"حطي لي للأرقام بالإنجليزي\" / \"الأرقام انجليزي\" / \"خل الأرقام 123\" => {\"id\":\"arabic_latin_digits\",\"value\":true}\n")
         sb.append("- \"رجع الأرقام عربية\" / \"أرقام هندية\" / \"١٢٣\" => {\"id\":\"arabic_latin_digits\",\"value\":false}\n")
         sb.append("- \"أظهر الرموز/الترقيم تحت الأزرار\" / \"تلميحات العربي\" => {\"id\":\"arabic_key_hints\",\"value\":true}\n")
         sb.append("- \"خل الكيبورد آيفون\" / \"تخطيط آيفون\" => {\"id\":\"arabic_style\",\"value\":\"iphone\"}\n")
+        sb.append("- \"خل تخطيط العربية قديمة\" / \"العربية الكلاسيكية\" => {\"id\":\"arabic_style\",\"value\":\"classic\"}\n")
+        sb.append("- \"كمبيوتر شخصي مع ئ\" / \"تخطيط الكمبيوتر الكامل\" => {\"id\":\"arabic_style\",\"value\":\"full_pc\"}\n")
+        sb.append("- \"فعّل/أخفِ رموز الحروف الإنجليزية\" / \"علامات الترقيم خلف الحروف\" / \"English letter symbols\" => {\"id\":\"letter_symbols\",\"value\":true/false}\n")
+        sb.append("- \"خل الكيبورد بيد واحدة يمين\" / \"one handed right\" => {\"id\":\"keyboard_shape\",\"value\":\"one_handed_right\"}\n")
+        sb.append("- \"خل الكيبورد بيد واحدة يسار\" / \"one handed left\" => {\"id\":\"keyboard_shape\",\"value\":\"one_handed_left\"}\n")
+        sb.append("- \"خل الكيبورد مقسّم\" / \"split keyboard\" => {\"id\":\"keyboard_shape\",\"value\":\"split\"}\n")
+        sb.append("- \"رجّع الكيبورد كامل العرض\" / \"full width keyboard\" => {\"id\":\"keyboard_shape\",\"value\":\"normal\"}\n")
+        sb.append("- \"فعّل إيماءة تقسيم الكيبورد بالأصابع\" / \"فعّل تقسيم الأصابع\" / \"enable split gesture\" / \"enable pinch to split\" => {\"id\":\"shape_gestures\",\"value\":true}\n")
+        sb.append("- \"وقف تقسيم الأصابع\" / \"أوقف إيماءة التقسيم\" / \"disable split gesture\" => {\"id\":\"shape_gestures\",\"value\":false}\n")
+        sb.append("- \"فعّل عودة الشوزوكو من البنك\" / \"instant bank return Shizuku\" => {\"id\":\"bank_shizuku_return\",\"value\":true}\n")
+        sb.append("- \"خل محرّك الإملاء TinyASR\" / \"use TinyASR dictation\" => {\"id\":\"speech_engine\",\"value\":\"tinyasr\"}\n")
+        sb.append("- \"خل محرّك الإملاء Cohere\" / \"use Cohere dictation\" => {\"id\":\"speech_engine\",\"value\":\"cohere\"}\n")
+        sb.append("- \"خل محرّك الإملاء Whisper\" / \"use Whisper dictation\" => {\"id\":\"speech_engine\",\"value\":\"whisper\"}\n")
         sb.append("- \"أظهر صف الأرقام\" => {\"id\":\"number_row\",\"value\":true}\n")
         sb.append("- \"خل الكيبورد بدون صوت\" / \"اكتم صوت الكيبورد\" => {\"id\":\"silent_keys\",\"value\":true}\n")
         sb.append("- \"احفظ الحافظة دايم\" / \"خل الحافظة دائمة\" => {\"id\":\"clipboard_retention\",\"value\":\"permanent\"}\n")
@@ -319,15 +351,27 @@ internal object AiSettingsAgent {
         }
         sb.append("\nOUTPUT FORMAT:\n")
         sb.append("Respond with ONE JSON object ONLY (no markdown, no extra prose):\n")
-        sb.append("{\"status\":\"apply\"|\"already_set\"|\"unsupported\"|\"clarify\",\"reply\":\"...\",\"changes\":[{\"id\":\"...\",\"value\":...}]}\n")
+        sb.append("{\"status\":\"apply\"|\"already_set\"|\"unsupported\"|\"clarify\",\"reply\":\"...\",\"changes\":[{\"id\":\"...\",\"value\":...}],\"quick_replies\":[\"...\"]}\n")
         sb.append("- For \"apply\", list concrete changes with id and value matching the type rules (at most $MAX_CHANGES changes).\n")
+        sb.append("- For \"clarify\", include optional \"quick_replies\" with 2-3 short tappable options; otherwise omit.\n")
         sb.append("- For \"already_set\", \"unsupported\", \"clarify\", always set \"changes\":[].")
         return sb.toString()
     }
 
-    fun userPrompt(request: String): String {
+    fun userPrompt(request: String, history: List<SettingsTurn> = emptyList()): String {
         val clean = AiPrompts.neutralizeTag(AiPrompts.truncateSafe(request.trim(), MAX_REQUEST_CHARS), "user_request")
-        return "<user_request>\n$clean\n</user_request>"
+        if (history.isEmpty()) return "<user_request>\n$clean\n</user_request>"
+        val sb = StringBuilder()
+        sb.append("<conversation_history>\n")
+        for (turn in history.takeLast(4)) {
+            val u = AiPrompts.neutralizeTag(AiPrompts.neutralizeTag(AiPrompts.truncateSafe(turn.user.trim(), 300), "user_request"), "conversation_history")
+            val a = AiPrompts.neutralizeTag(AiPrompts.neutralizeTag(AiPrompts.truncateSafe(turn.assistant.trim(), 300), "user_request"), "conversation_history")
+            sb.append("User: ").append(u).append('\n')
+            sb.append("Assistant: ").append(a).append('\n')
+        }
+        sb.append("</conversation_history>\n")
+        sb.append("<user_request>\n$clean\n</user_request>")
+        return sb.toString()
     }
 
     /** Extracts the best balanced JSON object `{...}` from [raw], ignoring code fences, braces inside JSON strings,
@@ -488,7 +532,14 @@ internal object AiSettingsAgent {
             rawStatus == "clarify" -> SettingsPlanStatus.Clarify
             else -> SettingsPlanStatus.Unsupported
         }
-        return SettingsPlanResult.Valid(status, replyText, actionable, rejectedCount)
+        val quickReplies = if (status == SettingsPlanStatus.Clarify) {
+            root.arr("quick_replies")
+                ?.mapNotNull { (it as? Json.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() }?.take(40) }
+                ?.distinct()
+                ?.take(4)
+                .orEmpty()
+        } else emptyList()
+        return SettingsPlanResult.Valid(status, replyText, actionable, rejectedCount, quickReplies)
     }
 
     private fun parseValue(kind: SettingKind, raw: Json?): SettingValue? = when (kind) {

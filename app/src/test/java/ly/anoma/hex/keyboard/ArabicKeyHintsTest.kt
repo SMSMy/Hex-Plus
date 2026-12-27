@@ -36,11 +36,20 @@ class ArabicKeyHintsTest {
             listOf("ضصقفغعهخحج", "شسيبلاتنمك", "ظطذدزروةث"),
             page(ArabicLayoutStyle.Arabic2, harakatKey = false).lines,
         )
+        assertEquals(
+            listOf("ضصثقفغعهخحج", "شسيبلاتنمكة", "؛ظطذدزرو" + KeyboardLetters.ARABIC_HARAKAT),
+            page(ArabicLayoutStyle.Classic, harakatKey = false).lines,
+        )
+        assertEquals(
+            listOf("ضصثقفغعهخحجد", "شسيبلاتنمكذ", "ئءؤرىةوزطظ"),
+            page(ArabicLayoutStyle.FullPc, harakatKey = false).lines,
+        )
         for (style in ArabicLayoutStyle.entries) {
             val p = page(style, harakatKey = false)
             assertTrue("Arabic layout should be flagged arabic", p.arabic)
             assertEquals("Arabic letters have no left Shift modifier", 0f, KeyboardMetrics.leftSideWidth(p, p.lines), 0f)
-            assertEquals(1.5f, KeyboardMetrics.rightSideWidth(p, p.lines), 0f)
+            val expectedRight = 1.5f
+            assertEquals("$style right side", expectedRight, KeyboardMetrics.rightSideWidth(p, p.lines), 0f)
             assertEquals(3, p.lines.size)
             // Every Arabic letter appears once on every layout (no duplicate keycaps).
             val joined = p.lines.joinToString("")
@@ -52,15 +61,22 @@ class ArabicKeyHintsTest {
         assertEquals(1.5f, KeyboardMetrics.rightSideWidth(page(ArabicLayoutStyle.Iphone), page(ArabicLayoutStyle.Iphone).lines), 0f)
     }
 
-    @Test fun harakatKeyAppendsToRowThreeAcrossAllFiveLayouts() {
+    @Test fun harakatKeyAppendsToRowThreeAcrossAllLayouts() {
         for (style in ArabicLayoutStyle.entries) {
             val off = page(style, harakatKey = false)
             val on = page(style, harakatKey = true)
-            assertFalse("$style without harakat key", off.hasHarakatKey)
             assertTrue("$style with harakat key", on.hasHarakatKey)
             assertEquals(off.lines[0], on.lines[0])
             assertEquals(off.lines[1], on.lines[1])
-            assertEquals(off.lines[2] + KeyboardLetters.ARABIC_HARAKAT, on.lines[2])
+            if (style == ArabicLayoutStyle.Classic) {
+                // Classic already includes ◌َ at end of row 3 and must never duplicate it.
+                assertTrue("Classic includes harakat key", off.hasHarakatKey)
+                assertEquals(off.lines[2], on.lines[2])
+            } else {
+                assertFalse("$style without harakat key", off.hasHarakatKey)
+                assertEquals(off.lines[2] + KeyboardLetters.ARABIC_HARAKAT, on.lines[2])
+            }
+            assertEquals("$style must have at most one harakat key", 1, on.lines[2].count { it == KeyboardLetters.ARABIC_HARAKAT })
         }
         val symbols = page(ArabicLayoutStyle.Default, symbols = true)
         assertEquals(1.5f, KeyboardMetrics.leftSideWidth(symbols, symbols.lines), 0f)
@@ -132,6 +148,18 @@ class ArabicKeyHintsTest {
         assertEquals(10, p.lines[0].length)
         assertEquals(10, p.lines[1].length)
         assertEquals(9, p.lines[2].length)
+    }
+
+    @Test fun classicLayoutReachesAlifMaksuraAndHamzaRegardlessOfHints() {
+        val classic = ArabicLayoutStyle.Classic
+        val onAlif = LetterFeedback.arabicHoldsFor('ا', 1, 5, false, arabicHints = true, style = classic)
+        assertEquals("أ", onAlif.first())
+        assertTrue("Classic must reach ء from ا when hints on", onAlif.contains("ء"))
+        val onYa = LetterFeedback.arabicHoldsFor('ي', 1, 2, false, arabicHints = true, style = classic)
+        assertEquals("ى", onYa.first())
+        assertTrue("Classic must reach ئ from ي when hints on", onYa.contains("ئ"))
+        assertTrue(LetterFeedback.arabicHoldsFor('ا', 1, 5, false, arabicHints = false, style = classic).contains("ء"))
+        assertTrue(LetterFeedback.arabicHoldsFor('ي', 1, 2, false, arabicHints = false, style = classic).contains("ى"))
     }
 
     @Test fun disablingArabicKeyHintsFallsBackToAppleHolds() {

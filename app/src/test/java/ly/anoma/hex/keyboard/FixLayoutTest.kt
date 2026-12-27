@@ -36,6 +36,9 @@ class FixLayoutTest {
             assertNotNull("Style $style should convert Arabic letters", converted)
             assertEquals(Spoken.English, converted!!.targetLanguage)
         }
+        // Explicit round-trip check for the two SwiftKey layouts added in 0.3.8.
+        assertEquals("qwert", FixLayout.convert("ضصثقف", ArabicLayoutStyle.Classic)?.text)
+        assertEquals("qwertyuiop[]", FixLayout.convert("ضصثقفغعهخحجد", ArabicLayoutStyle.FullPc)?.text)
     }
 
     @Test fun rejectsNonConvertibleInputAndExtractsTrailingToken() {

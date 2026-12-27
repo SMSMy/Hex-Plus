@@ -15,6 +15,16 @@ internal class KeyRowLayout(context: Context, private val cells: Float, private 
                             private val gap: Float, private val insetTop: Int, private val insetBottom: Int) : ViewGroup(context) {
     private class Span(val start: Float, val width: Float) : LayoutParams(MATCH_PARENT, MATCH_PARENT)
 
+    var splitFraction: Float = 0f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field != clamped) { field = clamped; requestLayout() }
+        }
+    var splitGapPx: Int = 0
+        set(value) {
+            if (field != value) { field = value; requestLayout() }
+        }
+
     fun add(view: View, start: Float, width: Float) = addView(view, Span(start, width))
 
     /** Moves [view], already in the row, to [start] and [width] cells. */
@@ -30,29 +40,63 @@ internal class KeyRowLayout(context: Context, private val cells: Float, private 
         out.sortBy { span(it).start }
         return out
     }
-    private fun capLeft(v: View, cell: Float): Int = (side + span(v).start * cell + gap / 2).roundToInt()
-    private fun capRight(v: View, cell: Float): Int = span(v).let { (side + (it.start + it.width) * cell - gap / 2).roundToInt() }
-    private fun hitLeft(keys: List<View>, i: Int, cell: Float) = if (i == 0) 0 else (capRight(keys[i - 1], cell) + capLeft(keys[i], cell)) / 2
-    private fun hitRight(keys: List<View>, i: Int, cell: Float, width: Int) =
-        if (i == keys.lastIndex) width else (capRight(keys[i], cell) + capLeft(keys[i + 1], cell)) / 2
-    private fun cell(width: Int) = (width - 2 * side) / cells
+    private fun capLeft(v: View, cell: Float, shift: Int = 0): Int = (side + span(v).start * cell + gap / 2).roundToInt() + shift
+    private fun capRight(v: View, cell: Float, shift: Int = 0): Int = span(v).let { (side + (it.start + it.width) * cell - gap / 2).roundToInt() + shift }
+    private fun shiftFor(i: Int, activeSplit: Boolean, mid: Int, gapTotal: Int): Int =
+        if (activeSplit && i >= mid) gapTotal else 0
+
+    private fun hitLeft(keys: List<View>, i: Int, cell: Float, activeSplit: Boolean, mid: Int, gapTotal: Int): Int {
+        if (i == 0) return 0
+        if (activeSplit && i == mid) return capLeft(keys[i], cell, gapTotal) - (gap / 2).roundToInt()
+        val prevShift = shiftFor(i - 1, activeSplit, mid, gapTotal)
+        val curShift = shiftFor(i, activeSplit, mid, gapTotal)
+        return (capRight(keys[i - 1], cell, prevShift) + capLeft(keys[i], cell, curShift)) / 2
+    }
+
+    private fun hitRight(keys: List<View>, i: Int, cell: Float, width: Int, activeSplit: Boolean, mid: Int, gapTotal: Int): Int {
+        if (i == keys.lastIndex) return width
+        if (activeSplit && i == mid - 1) return capRight(keys[i], cell, 0) + (gap / 2).roundToInt()
+        val curShift = shiftFor(i, activeSplit, mid, gapTotal)
+        val nextShift = shiftFor(i + 1, activeSplit, mid, gapTotal)
+        return (capRight(keys[i], cell, curShift) + capLeft(keys[i + 1], cell, nextShift)) / 2
+    }
+    private fun cell(width: Int): Float = (width - 2 * side) / cells
+
+    private fun effectiveGap(width: Int): Int {
+        val keys = shown()
+        if (splitFraction <= 0.001f || splitGapPx <= 0 || keys.size < 4) return 0
+        return (splitGapPx * splitFraction).roundToInt().coerceAtMost((width - 2 * side - cells * 8f).toInt().coerceAtLeast(0))
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(width, height)
-        val cell = cell(width)
+        val gapTotal = effectiveGap(width)
+        val cell = (width - 2 * side - gapTotal) / cells
         val keys = shown()
+        val mid = KeyboardShapeMath.splitDividerIndex(keys.size)
+        val activeSplit = gapTotal > 0 && keys.size >= 4
         for ((i, child) in keys.withIndex()) {
-            val left = hitLeft(keys, i, cell); val right = hitRight(keys, i, cell, width)
-            child.setPadding(capLeft(child, cell) - left, insetTop, right - capRight(child, cell), insetBottom)
-            child.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+            val shift = shiftFor(i, activeSplit, mid, gapTotal)
+            val left = hitLeft(keys, i, cell, activeSplit, mid, gapTotal)
+            val right = hitRight(keys, i, cell, width, activeSplit, mid, gapTotal)
+            child.setPadding(capLeft(child, cell, shift) - left, insetTop, right - capRight(child, cell, shift), insetBottom)
+            child.measure(MeasureSpec.makeMeasureSpec((right - left).coerceAtLeast(1), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
         }
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val cell = cell(r - l)
+        val width = r - l
+        val gapTotal = effectiveGap(width)
+        val cell = (width - 2 * side - gapTotal) / cells
         val keys = shown()
-        for ((i, child) in keys.withIndex()) child.layout(hitLeft(keys, i, cell), 0, hitRight(keys, i, cell, r - l), b - t)
+        val mid = KeyboardShapeMath.splitDividerIndex(keys.size)
+        val activeSplit = gapTotal > 0 && keys.size >= 4
+        for ((i, child) in keys.withIndex()) {
+            val left = hitLeft(keys, i, cell, activeSplit, mid, gapTotal)
+            val right = hitRight(keys, i, cell, width, activeSplit, mid, gapTotal)
+            child.layout(left, 0, right.coerceAtLeast(left + 1), b - t)
+        }
     }
 }

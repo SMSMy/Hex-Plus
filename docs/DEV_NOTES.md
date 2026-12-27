@@ -22,7 +22,7 @@
 
 - Package / applicationId: `ly.anoma.hex.plus` (بجانب `ly.anoma.hex` الرسمي و`ly.anoma.hex.preview` و`ly.anoma.hex.ar` القديم)
 - اسم التطبيق: **Hex+**
-- versionName: `0.3.6-plus` (base `0.3.6` + لاحقة `-plus`)، versionCode: 14
+- versionName: `0.3.8-plus` (base `0.3.8` + لاحقة `-plus`)، versionCode: 16
 - الأيقونة: شعار Hex المزدوج السداسي بإطار معدني مصقول وقلب زمردي، مستخرج مباشرةً من `play/artwork/hex-plus-icon.svg` (أيقونات متكيّفة + `monochrome` + رأس الرئيسية وشاشة البدء وزر Hex Key وبلاطة الإعدادات السريعة).
 - التوقيع: مفتاح محلي في `.keystore-ar/hex-ar.jks` وإعداداته في `.keystore-ar/keystore.properties` (غير مُتتبَّع في git — احتفظ بنسخة احتياطية منه؛ بدونه لن تستطيع تحديث التطبيق المثبّت دون حذف بياناته).
 - شهادة التوقيع SHA-256: `18cbaa3c1cba4200f362243a40c6b602c471056e9827a85e2edf28bf9dc7e8ad`
@@ -34,7 +34,8 @@
 - JDK 21 (`<JDK21-HOME>`)
 - Android SDK (`<ANDROID-SDK>`: platform `android-36`، build-tools `36.0.0`، cmake `3.22.1`، NDK `27.2.12479018`)
 - GNU patch من Git for Windows (`C:\Program Files\Git\usr\bin\patch.exe`)
-- `android/local.properties` يحدد `sdk.dir` (غير مُتتبَّع).
+- Rust/Cargo (لبناء مكتبة `libhextinyasr.so` عبر `app/src/main/cpp/fetch-tinyasr.cmake`)
+- `local.properties` يحدد `sdk.dir` (غير مُتتبَّع).
 
 أمر البناء الجاهز (يضبط PATH وkeystore ويبني وينسخ الـ APK):
 
@@ -43,7 +44,7 @@
 ```
 
 الناتج:
-- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.7-plus.apk`)
+- `dist\Hex-Plus-<version>-plus.apk` (حالياً `Hex-Plus-0.3.8-plus.apk`)
 
 أو يدوياً:
 

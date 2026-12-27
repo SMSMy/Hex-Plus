@@ -155,9 +155,16 @@ class BankSwitchRulesTest {
         val pinned = listOf(
             "safe_open_com.alrajhiretailapp" to false,
             "safe_open_com.urpay.consumer" to true,
+            "return_to_hex_ime" to false,
             "other_shortcut" to false,
         )
-        assertEquals(listOf("safe_open_com.alrajhiretailapp"), BankSwitchRules.disabledSafeOpenShortcutIds(pinned))
+        assertEquals(listOf("safe_open_com.alrajhiretailapp", "return_to_hex_ime"), BankSwitchRules.disabledSafeOpenShortcutIds(pinned))
+    }
+
+    @Test fun isReturnShortcutPinnedDetectsReturnShortcutId() {
+        assertTrue(BankSwitchRules.isReturnShortcutPinned(listOf("safe_open_com.alrajhiretailapp", "return_to_hex_ime")))
+        assertFalse(BankSwitchRules.isReturnShortcutPinned(listOf("safe_open_com.alrajhiretailapp", "other_shortcut")))
+        assertFalse(BankSwitchRules.isReturnShortcutPinned(emptyList()))
     }
 
     @Test fun safeOpenPackageRejectsBlankSelfAndInvalidCharacters() {

@@ -25,6 +25,8 @@ class SafeOpenActivity : Activity() {
         private const val COLD_WAKE_TIMEOUT_MS = 1_200L
         private const val SWITCH_CONFIRM_MS = 1_500L
         private const val PICKER_TIMEOUT_MS = 12_000L
+        private const val SWITCH_SETTLE_SHIZUKU_MS = 250L
+        private const val SWITCH_SETTLE_IME_MS = 350L
     }
 
     private enum class Phase { Idle, ColdWake, Switching, Picker, Done }
@@ -61,20 +63,52 @@ class SafeOpenActivity : Activity() {
         }
         targetPackage = pkg
 
+        val typing = TypingPreferences(this)
         if (!BankSwitch.isHexDefault(this)) {
+            if (typing.bankShizukuReturn) {
+                ShizukuBankManager.startWatchingAfterBankSwitch(this, targetPackage, typing.bankSwitchApps)
+            }
             openTargetAndFinish()
             return
         }
 
-        val target = BankSwitch.findTargetIme(this, packageName, TypingPreferences(this).bankTargetIme)
+        val target = BankSwitch.findTargetIme(this, packageName, typing.bankTargetIme)
         if (target == null) {
             Toast.makeText(this, R.string.banking_no_target_ime, Toast.LENGTH_LONG).show()
             finishQuietly()
             return
         }
         targetImeId = target.id
-        registerImeObserver()
 
+        val shizukuReady = typing.bankShizukuReturn && ShizukuBankManager.status(this) == ShizukuBankManager.Status.Ready
+        if (shizukuReady) {
+            phase = Phase.Switching
+            var settled = false
+            val fallback = Runnable {
+                if (phase == Phase.Switching && !isFinishing && !settled) {
+                    settled = true
+                    registerImeObserver()
+                    val live = BankSwitch.liveImeIfReady()
+                    if (live != null) beginSilentSwitch(live) else beginColdWake()
+                }
+            }
+            handler.postDelayed(fallback, 1_800L)
+            ShizukuBankManager.switchAndWatchAsync(this, targetImeId, targetPackage, typing.bankSwitchApps) { ok ->
+                if (phase != Phase.Switching || isFinishing || settled) return@switchAndWatchAsync
+                settled = true
+                handler.removeCallbacks(fallback)
+                if (ok || !BankSwitch.isHexDefault(this)) {
+                    onSwitchedAndOpen(watcherAlreadyStarted = true)
+                } else {
+                    registerImeObserver()
+                    val live = BankSwitch.liveImeIfReady()
+                    if (live != null) beginSilentSwitch(live) else beginColdWake()
+                }
+            }
+            return
+        }
+
+        registerImeObserver()
         val live = BankSwitch.liveImeIfReady()
         if (live != null) {
             beginSilentSwitch(live)
@@ -174,6 +208,7 @@ class SafeOpenActivity : Activity() {
 
     private fun showPickerNow() {
         if (phase != Phase.Picker || isFinishing) return
+        Toast.makeText(this, R.string.banking_pick_keyboard_toast, Toast.LENGTH_SHORT).show()
         val shown = runCatching {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
             true
@@ -215,12 +250,19 @@ class SafeOpenActivity : Activity() {
         }
     }
 
-    private fun onSwitchedAndOpen() {
+    private fun onSwitchedAndOpen(watcherAlreadyStarted: Boolean = false) {
         if (phase == Phase.Done || isFinishing) return
         phase = Phase.Done
         handler.removeCallbacksAndMessages(null)
         BankSwitch.notifyBackToHex(this, BankSwitch.appLabel(this, targetPackage))
-        openTargetAndFinish()
+        val typing = TypingPreferences(this)
+        if (!watcherAlreadyStarted && typing.bankShizukuReturn) {
+            ShizukuBankManager.startWatchingAfterBankSwitch(this, targetPackage, typing.bankSwitchApps)
+        }
+        handler.postDelayed(
+            { if (!isFinishing) openTargetAndFinish() },
+            if (watcherAlreadyStarted) SWITCH_SETTLE_SHIZUKU_MS else SWITCH_SETTLE_IME_MS,
+        )
     }
 
     private fun abortNotSwitched() {

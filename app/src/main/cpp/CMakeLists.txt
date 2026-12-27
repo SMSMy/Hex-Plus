@@ -78,3 +78,42 @@ target_link_libraries(hexenglish PRIVATE -Wl,--start-group ${BINARY_DIR}/src/lib
 target_link_options(hexenglish PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 add_custom_command(TARGET hexenglish POST_BUILD VERBATIM
     COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:hexenglish> -P ${CMAKE_CURRENT_LIST_DIR}/check-imports.cmake)
+
+# Lightweight local dictation engine (dkaraush/tinyasr, GPL-3.0) built in no_std C-API mode so the resulting static
+# archive carries no std runtime hooks (no prctl/dlopen/fork/exec imports) and passes check-imports.cmake.
+# Cloned sparsely (~2 MB) at pinned commit 39021c5372df3d311c9968583c60331e03ab097b, skipping the 1.3 GB models/ dir.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(TINYASR_RUST_TARGET "aarch64-linux-android")
+    set(TINYASR_LINKER_PREFIX "aarch64-linux-android${ANDROID_PLATFORM}-clang")
+else()
+    message(FATAL_ERROR "Unsupported ANDROID_ABI for tinyasr: ${ANDROID_ABI}")
+endif()
+get_filename_component(TINYASR_NDK_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
+if(WIN32)
+    set(TINYASR_LINKER "${TINYASR_NDK_BIN}/${TINYASR_LINKER_PREFIX}.cmd")
+else()
+    set(TINYASR_LINKER "${TINYASR_NDK_BIN}/${TINYASR_LINKER_PREFIX}")
+endif()
+find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{USERPROFILE}/.cargo/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
+
+set(TINYASR_COMMIT "39021c5372df3d311c9968583c60331e03ab097b")
+ExternalProject_Add(tinyasr_rs
+    DOWNLOAD_COMMAND ${CMAKE_COMMAND} -DSRC=<SOURCE_DIR> -DCOMMIT=${TINYASR_COMMIT}
+        -P ${CMAKE_CURRENT_LIST_DIR}/fetch-tinyasr.cmake
+    CONFIGURE_COMMAND ""
+    BUILD_COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TINYASR_LINKER}"
+        "${CARGO_EXECUTABLE}" build --manifest-path <SOURCE_DIR>/Cargo.toml
+        --target-dir <BINARY_DIR>/cargo-target --release --target ${TINYASR_RUST_TARGET}
+        --no-default-features --features c-api
+    INSTALL_COMMAND ""
+    BUILD_BYPRODUCTS <BINARY_DIR>/cargo-target/${TINYASR_RUST_TARGET}/release/libtinyasr.a
+)
+ExternalProject_Get_Property(tinyasr_rs SOURCE_DIR BINARY_DIR)
+add_library(hextinyasr SHARED hextinyasr.cpp)
+add_dependencies(hextinyasr tinyasr_rs)
+target_compile_features(hextinyasr PRIVATE cxx_std_17)
+target_include_directories(hextinyasr PRIVATE ${SOURCE_DIR}/include)
+target_link_libraries(hextinyasr PRIVATE ${BINARY_DIR}/cargo-target/${TINYASR_RUST_TARGET}/release/libtinyasr.a android log)
+target_link_options(hextinyasr PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+add_custom_command(TARGET hextinyasr POST_BUILD VERBATIM
+    COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:hextinyasr> -P ${CMAKE_CURRENT_LIST_DIR}/check-imports.cmake)
