@@ -124,6 +124,15 @@ internal fun buildArabicPredictor(
 class HexKeyboard : InputMethodService() {
     private var bankLastPackage: String? = null
     private var bankLastAttemptAt = 0L
+    private var imeObserverRegistered = false
+    private val imeDefaultObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (BankSwitch.isHexDefault(this@HexKeyboard)) {
+                BankSwitch.cancelReturnNotification(this@HexKeyboard)
+                syncShizukuGuard()
+            }
+        }
+    }
     private var view: KeyboardView? = null
     /** Labs › Keyboard › Voice-only mode's bar, in place of the keyboard while the voice subtype is current. */
     private var bar: VoiceBarView? = null
@@ -175,6 +184,10 @@ class HexKeyboard : InputMethodService() {
     private val assistantController by lazy { AssistantController() }
     internal val currentFieldNumber get() = field.current
     internal var nextEnglish: Boolean? = null
+    /** Temporary session Incognito mode (toggled from the Services Hub): pauses learning, clipboard saving,
+     * screenshots, AppProfiles and all AI requests until turned off or app closes. */
+    internal var incognitoMode: Boolean = false
+        private set
     /** The options the dictation in flight started with: its language decides mid-sentence case. */
     internal val feedback by lazy { TypingPreferences(this) }
     /** The layout the keys draw: the pinned one, unless it is a Labs layout (العربية, 한국어) whose switch is off
@@ -190,7 +203,8 @@ class HexKeyboard : InputMethodService() {
         if (preferences.language != null) {
             preferences.language = DictationLanguage.matching(target.code)
         }
-        if (feedback.appProfiles && AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
+        if (IncognitoRules.allowsAppProfiles(feedback.appProfiles, incognitoMode) &&
+            AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
                 engine.secure, engine.learnsTyping)) {
             words.execute { AppProfiles.saveLanguage(applicationContext, fieldPackage, target.layoutCode) }
         }
@@ -267,7 +281,8 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR ||
             key == TypingPreferences.KEY_CORNER_STYLE || key == TypingPreferences.KEY_SHADOW ||
-            key == TypingPreferences.KEYBOARD_FONT || key == TypingPreferences.KEYBOARD_BOTTOM_SPACE) recolor()
+            key == TypingPreferences.KEYBOARD_FONT || key == TypingPreferences.KEY_TEXT_SCALE ||
+            key == TypingPreferences.KEYBOARD_BOTTOM_SPACE) recolor()
         if (key == TypingPreferences.IDLE_BAR_MODE) { engine.predictiveTextChanged(); view?.toolsChanged() }
         if (key == TypingPreferences.NUMBER_ROW) engine.numberRowChanged()
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
@@ -319,6 +334,10 @@ class HexKeyboard : InputMethodService() {
         }
         if (key == TypingPreferences.SMART_PASTE_CLEAN_LINKS) view?.toolsChanged()
         if (key == TypingPreferences.ARABIC_LEARN_WORDS) reloadArabicEngine()
+        if (key == TypingPreferences.BANK_SHIZUKU_RETURN || key == TypingPreferences.BANK_SWITCH_APPS ||
+            key == TypingPreferences.BANK_TARGET_IME) {
+            syncShizukuGuard()
+        }
         if (key == TypingPreferences.SELECTION_TOOLS || key == TypingPreferences.QUICK_BAR_KEYS ||
             key == TypingPreferences.SERVICES_HUB_ORDER) view?.toolsChanged()
         if (key == TypingPreferences.TRANSLATE_LONG_PRESS_ENTER || key == TypingPreferences.TRANSLATE_TARGET)
@@ -717,6 +736,7 @@ class HexKeyboard : InputMethodService() {
             LiveClipRules.isFresh(it.copiedAt, System.currentTimeMillis(), liveDismissedAt)
     }
     internal fun liveClipThumbnail(uri: Uri, copiedAt: Long): Bitmap? = liveImage.thumbnailFor(uri, copiedAt)
+    internal fun liveClipAgeMs(): Long? = liveClip?.let { (System.currentTimeMillis() - it.copiedAt).coerceAtLeast(0L) }
     internal fun loadClipboardThumbnail(imagePath: String, onReady: (Bitmap?) -> Unit) {
         ClipboardHistory.cachedImageThumbnail(imagePath)?.let { onReady(it); return }
         val app = applicationContext
@@ -800,7 +820,8 @@ class HexKeyboard : InputMethodService() {
         val own = ClipboardRules.own { extras?.getBoolean(it) == true }
         val secureField = inField && engine.secure
         val noLearning = inField && !engine.learnsTyping
-        if (sensitive || own || secureField || noLearning) {
+        if (sensitive || own || secureField || noLearning ||
+            !IncognitoRules.allowsClipboardSave(feedback.clipboardHistory, incognitoMode)) {
             ClipboardHistory.markSeen(this, at)
             return
         }
@@ -891,6 +912,15 @@ class HexKeyboard : InputMethodService() {
         words.execute { BankSwitch.restorePinnedShortcuts(applicationContext) }
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         getSharedPreferences("ai", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(aiChanged)
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                false,
+                imeDefaultObserver,
+            )
+            imeObserverRegistered = true
+        }
+        syncShizukuGuard()
         refreshAssistantReady()
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
         reloadArabicEngine()
@@ -1053,6 +1083,7 @@ class HexKeyboard : InputMethodService() {
         super.onStartInput(attribute, restarting)
         BankSwitch.markLiveImeReady(this)
         if (maybeSwitchForBankApp(attribute.packageName)) return
+        if (BankSwitch.isHexDefault(this)) BankSwitch.cancelReturnNotification(this)
         val pkg = attribute.packageName
         if (!pkg.isNullOrBlank() && pkg != packageName) BankSwitch.cancelReturnNotification(this)
         typeChanged = restarting && fieldType != attribute.inputType to attribute.imeOptions
@@ -1065,7 +1096,8 @@ class HexKeyboard : InputMethodService() {
         fieldId = attribute.fieldId
         if (!sameEditor) nextEnglish = null
         // Per-app typing language profile (LRU 40): restore saved Arabic/English layout for this app.
-        if (!sameEditor && feedback.appProfiles && AppProfileRules.shouldTrack(attribute.packageName, packageName,
+        if (!sameEditor && IncognitoRules.allowsAppProfiles(feedback.appProfiles, incognitoMode) &&
+            AppProfileRules.shouldTrack(attribute.packageName, packageName,
                 feedback.bankSwitchApps, FieldTyping.of(attribute.inputType, attribute.imeOptions).secure,
                 FieldTyping.of(attribute.inputType, attribute.imeOptions).learns)) {
             val savedLang = AppProfiles.getLanguage(this, attribute.packageName)
@@ -1087,6 +1119,7 @@ class HexKeyboard : InputMethodService() {
     override fun onBindInput() {
         super.onBindInput()
         BankSwitch.markLiveImeReady(this)
+        if (BankSwitch.isHexDefault(this)) BankSwitch.cancelReturnNotification(this)
     }
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -1132,6 +1165,24 @@ class HexKeyboard : InputMethodService() {
         offerCoachTip()
         viewing = true
         watchClipboard()
+        ScreenshotWatcher.scanIfDue(
+            context = this,
+            typing = feedback,
+            secure = engine.secure,
+            learnsTyping = engine.learnsTyping,
+            incognito = incognitoMode,
+            executor = words,
+        ) { uri, mime, copiedAt, _expiresAt, localPath ->
+            val thumb = ClipboardHistory.decodeImageFileThumbnail(applicationContext, localPath, 220)
+            main.post {
+                if (!engine.secure && !incognitoMode && engine.learnsTyping && feedback.clipboardHistory && feedback.clipboardImages) {
+                    val sel = liveImage.select(uri, copiedAt)
+                    if (sel.needsDecode) liveImage.complete(sel.generation, uri, copiedAt, thumb, localPath)
+                    liveClip = LiveClip.Image(uri, mime, copiedAt, localPath)
+                    view?.toolsChanged()
+                }
+            }
+        }
         offerKept()
     }
     private fun offerCoachTip() {
@@ -1145,6 +1196,47 @@ class HexKeyboard : InputMethodService() {
         val dismissLabel = getString(R.string.keyboard_note_dismiss)
         v.notice(StripNotice(msg, dismissLabel, tap = {}, dismiss = { CoachTips.dismiss(this, tip) }, lowPriority = true))
     }
+    internal fun syncShizukuGuard() {
+        val selected = feedback.bankSwitchApps
+        if (feedback.bankShizukuReturn && selected.isNotEmpty() &&
+            ShizukuBankManager.status(this) == ShizukuBankManager.Status.Ready) {
+            val target = BankSwitch.findTargetIme(this, packageName, feedback.bankTargetIme) ?: run {
+                ShizukuBankManager.disarmProactiveGuard()
+                return
+            }
+            ShizukuBankManager.armProactiveGuard(this, target.id, selected)
+        } else {
+            ShizukuBankManager.disarmProactiveGuard()
+        }
+    }
+
+    /** Services Hub card «Phone keyboard»: one-tap manual switch to the phone keyboard for strict apps not in the list. */
+    internal fun switchToPhoneKeyboardManual() {
+        val target = BankSwitch.findTargetIme(this, packageName, feedback.bankTargetIme)
+        if (target == null) {
+            android.widget.Toast.makeText(this, R.string.banking_no_target_ime, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (feedback.bankTargetIme.isBlank()) feedback.bankTargetIme = target.id
+        cancelAutoCheck(clearHistory = true)
+        val switched = BankSwitch.switchToIme(this, target.id)
+        val shizukuReady = feedback.bankShizukuReturn &&
+            ShizukuBankManager.status(this) == ShizukuBankManager.Status.Ready
+        val activePkg = fieldPackage
+        if (shizukuReady) {
+            if (activePkg != null) {
+                ShizukuBankManager.ensureBankSwitchAndWatch(
+                    this, target.id, activePkg, feedback.bankSwitchApps + activePkg, alreadySwitchedByIme = switched,
+                )
+            } else if (!switched) {
+                ShizukuBankManager.switchImeAsync(this, target.id)
+            }
+        }
+        if (switched || shizukuReady) {
+            BankSwitch.notifyBackToHex(this, activePkg?.let { BankSwitch.appLabel(this, it) })
+        }
+    }
+
     /** Banking apps (OneSpan/Knox) refuse non-system third-party keyboards; switch to the phone’s keyboard for them. */
     private fun maybeSwitchForBankApp(pkg: String?): Boolean {
         val selected = feedback.bankSwitchApps
@@ -1168,11 +1260,14 @@ class HexKeyboard : InputMethodService() {
         val bankPkg = pkg
         val shizukuReady = feedback.bankShizukuReturn && bankPkg != null &&
             ShizukuBankManager.status(this) == ShizukuBankManager.Status.Ready
-        if (shizukuReady && bankPkg != null) {
-            ShizukuBankManager.switchAndWatchAsync(this, target.id, bankPkg, selected)
-        }
         val switched = BankSwitch.switchToIme(this, target.id)
+        if (shizukuReady && bankPkg != null) {
+            ShizukuBankManager.ensureBankSwitchAndWatch(
+                this, target.id, bankPkg, selected, alreadySwitchedByIme = switched,
+            )
+        }
         if (switched || shizukuReady) {
+            Diagnostics.recordBankEvent("keyboard_bank_switch")
             BankSwitch.notifyBackToHex(this, bankPkg?.let { BankSwitch.appLabel(this, it) })
             if (!shizukuReady && feedback.bankShizukuReturn && bankPkg != null) {
                 ShizukuBankManager.startWatchingAfterBankSwitch(this, bankPkg, selected)
@@ -1415,15 +1510,51 @@ class HexKeyboard : InputMethodService() {
             } finally { ic.endBatchEdit() }
         }.getOrDefault(false)
         if (replaced) {
+            if (!selected.isNullOrEmpty()) engine.recordUndoReplace(source, result.text)
             feedback.layout = result.targetLanguage
             if (preferences.language != null) preferences.language = DictationLanguage.matching(result.targetLanguage.code)
-            if (feedback.appProfiles && AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
+            if (IncognitoRules.allowsAppProfiles(feedback.appProfiles, incognitoMode) &&
+                AppProfileRules.shouldTrack(fieldPackage, packageName, feedback.bankSwitchApps,
                     engine.secure, engine.learnsTyping)) {
                 words.execute { AppProfiles.saveLanguage(applicationContext, fieldPackage, result.targetLanguage.layoutCode) }
             }
             engine.pasted()
             view?.refreshSpace()
         }
+    }
+
+    /** Returns currently selected text for the instant Selection Strip local transforms, or null if unavailable/secure. */
+    internal fun selectedTextPreview(): String? {
+        if (engine.secure || engine.keyEventEditor || !engine.hasSelection) return null
+        val ic = currentInputConnection ?: return null
+        return runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Applies a 100% local TextTransform to the current selection and records a 10s Undo in place. */
+    internal fun applySelectionTransform(kind: TextTransformKind) {
+        if (engine.secure || engine.keyEventEditor) return
+        val ic = currentInputConnection ?: return
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        val converted = TextTransforms.apply(selected, kind, feedback.arabicStyle) ?: return
+        val replaced = runCatching {
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                ic.commitText(converted, 1) == true
+            } finally {
+                ic.endBatchEdit()
+            }
+        }.getOrDefault(false)
+        if (!replaced) return
+        if (kind == TextTransformKind.FixLayout) {
+            FixLayout.convert(selected, feedback.arabicStyle)?.targetLanguage?.let { target ->
+                feedback.layout = target
+                if (preferences.language != null) preferences.language = DictationLanguage.matching(target.code)
+                view?.refreshSpace()
+            }
+        }
+        engine.pasted()
+        engine.recordUndoReplace(selected, converted)
     }
 
     /** Settings › Keyboard › Height or Labs › Keyboard › Custom height changed: the keys are built again at the new size, at once unless a
@@ -1517,7 +1648,7 @@ class HexKeyboard : InputMethodService() {
         assistantSpeechTarget = null
         view?.closeAssistant()
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish, allowAi = allowAiForField(engine.secure, engine.learnsTyping)), field.current)
+        capture.start(preferences.options(nextEnglish, allowAi = IncognitoRules.allowsAi(allowAiForField(engine.secure, engine.learnsTyping), incognitoMode)), field.current)
         nextEnglish = null
         return true
     }
@@ -1547,7 +1678,7 @@ class HexKeyboard : InputMethodService() {
         }
         if (blocked != null) { voice.status(SpeechPhase.Idle, blocked); return }
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish, allowAi = allowAiForField(engine.secure, engine.learnsTyping)), field.current)
+        capture.start(preferences.options(nextEnglish, allowAi = IncognitoRules.allowsAi(allowAiForField(engine.secure, engine.learnsTyping), incognitoMode)), field.current)
         nextEnglish = null
     }
     /** The bar's ✓: finish the dictation, or start one again after a blocked or failed start. */
@@ -1626,6 +1757,19 @@ class HexKeyboard : InputMethodService() {
     private fun showLevel(level: Float) {
         bar?.setLevel(level); view?.setLevel(level)
     }
+    /** Toggles temporary Incognito mode for the current session (learning, clipboard, screenshots, AppProfiles & AI all paused). */
+    internal fun toggleIncognito() {
+        incognitoMode = !incognitoMode
+        engine.incognito = incognitoMode
+        if (incognitoMode) {
+            cancelAutoCheck(clearHistory = true)
+            if (view?.assistantOpen == true || view?.assistantRequestOpen == true) view?.closeAssistant(configure = false)
+            clearLiveClipState()
+        }
+        view?.toolsChanged()
+        view?.refreshSpace()
+    }
+
     /** A dictation's text, for the field it was spoken in ([spokenIn]): typed there even with the keyboard hidden, or
      * dropped when that field is gone. */
     private fun commitSpeech(text: String, heard: String, options: SpeechOptions, spokenIn: Int) {
@@ -1661,7 +1805,7 @@ class HexKeyboard : InputMethodService() {
         options: SpeechOptions,
         spokenIn: Int,
     ) {
-        if (!allowAiForField(engine.secure, engine.learnsTyping) ||
+        if (!IncognitoRules.allowsAi(allowAiForField(engine.secure, engine.learnsTyping), incognitoMode) ||
             !field.takes(spokenIn, currentInputConnection != null, engine.secure)) return
         val applied = engine.replaceDictation(spokenIn, requestId, polishedBody)
         ly.anoma.hex.speech.aiDiag("polish apply: applied=$applied field=$spokenIn")
@@ -1757,6 +1901,8 @@ class HexKeyboard : InputMethodService() {
         val v = view ?: return false
         return when {
             v.searchingEmoji -> { v.closeEmoji(); engine.letters(); true }
+            v.clipboardSearchOpen -> { v.closeClipboardSearch(returnToClipboard = true); true }
+            v.clipboardAddOpen -> { v.closeClipboardAdd(returnToClipboard = true); true }
             v.servicesOpen -> { v.closeServices(); true }
             v.assistantRequestOpen -> { v.closeAssistantRequest(returnToPanel = true); true }
             v.assistantOpen -> { v.backInPanel(); true }
@@ -1768,7 +1914,7 @@ class HexKeyboard : InputMethodService() {
     private var backRegistered = false
     internal fun updateBackCallback() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val active = view?.searchingEmoji == true || view?.servicesOpen == true || view?.assistantOpen == true || view?.assistantRequestOpen == true
+        val active = view?.searchingEmoji == true || view?.servicesOpen == true || view?.assistantOpen == true || view?.assistantRequestOpen == true || view?.clipboardSearchOpen == true || view?.clipboardAddOpen == true
         if (active == backRegistered) return
         val callback = searchBack as android.window.OnBackInvokedCallback
         val dispatcher = window?.onBackInvokedDispatcher ?: return
@@ -1782,7 +1928,7 @@ class HexKeyboard : InputMethodService() {
     }
     internal fun emojiSearchOpen(open: Boolean) { updateBackCallback() }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen } == true) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen || it.clipboardSearchOpen || it.clipboardAddOpen } == true) {
             event.startTracking(); return true
         }
         // Labs › Keyboard › Hardware keyboard: Ctrl+Space (or the shortcut picked) dictates and, in a field Hex can
@@ -1822,7 +1968,7 @@ class HexKeyboard : InputMethodService() {
         return super.onKeyDown(keyCode, event)
     }
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen } == true) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && view?.let { it.searchingEmoji || it.servicesOpen || it.assistantOpen || it.assistantRequestOpen || it.clipboardSearchOpen || it.clipboardAddOpen } == true) {
             if (event.isTracking && !event.isCanceled) handleBack()
             return true
         }
@@ -1879,6 +2025,10 @@ class HexKeyboard : InputMethodService() {
             backRegistered = false
         }
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
+        if (imeObserverRegistered) {
+            runCatching { contentResolver.unregisterContentObserver(imeDefaultObserver) }
+            imeObserverRegistered = false
+        }
         viewing = false; watchClipboard()
         clipKeeper.stop()
         ClipboardHistory.changed = null; expiry.removeCallbacks(expire); awaitExpiry(false)

@@ -16,7 +16,9 @@ internal enum class ServiceCardId(val id: String) {
     DeleteAll("delete_all"),
     DictationOptions("dictation_options"),
     KeyboardSettings("keyboard_settings"),
-    HideKeyboard("hide_keyboard");
+    HideKeyboard("hide_keyboard"),
+    PhoneKeyboard("phone_keyboard"),
+    Incognito("incognito");
 
     companion object {
         fun of(id: String?): ServiceCardId? = entries.firstOrNull { it.id == id }

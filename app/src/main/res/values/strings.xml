@@ -1107,4 +1107,44 @@
     <string name="help_keyboard_shape_title">One-handed &amp; Split keyboard</string>
     <string name="help_keyboard_shape_body">Switch keyboard shape live with two fingers on the keyboard: spread two fingers to split or expand to full width, pinch to merge or dock to one-handed with a 2D cursor trackpad, and slide two fingers sideways to switch sides. You can also tap the short shape buttons at the top of the Services menu or pick a shape and toggle two-finger gestures in Settings › Keyboard › Keyboard shape (or Themes). Slide the space bar sideways to switch language, including inside clipboard search.</string>
     <string name="help_keyboard_shape_kw">one-handed split keyboard trackpad gesture spread pinch يد واحدة مقسّم كيبورد مسافة أصابع</string>
+
+    <!-- 0.3.9-plus: HighContrast, KeyTextScale, 7 IdleBarModes, Screenshots SAF, Clipboard filters/secrets, Selection transforms, Incognito, Vertical space gestures -->
+    <string name="theme_high_contrast">High contrast</string>
+    <string name="key_text_scale_title">Key text size</string>
+    <string name="key_text_scale_100">100%</string>
+    <string name="key_text_scale_115">115%</string>
+    <string name="key_text_scale_130">130%</string>
+    <string name="idle_bar_numbers_between_words">Numbers between words</string>
+    <string name="idle_bar_numbers_between_words_detail">Shows digits when idle and after spaces; suggestions appear only while typing a word, then digits return.</string>
+    <string name="idle_bar_numbers_idle_only">Numbers when field is empty only</string>
+    <string name="idle_bar_numbers_idle_only_detail">Shows digits only when the field is empty; next-word suggestions appear after typing or space.</string>
+    <string name="idle_bar_numbers_pinned">Numbers always pinned</string>
+    <string name="idle_bar_numbers_pinned_detail">Always keeps the digits row in the strip above suggestions (urgent chips like calculator, OTP, selection and undo still appear).</string>
+    <string name="idle_bar_quick_keys_detail">Shows your custom quick keys (الـمفاتيح السريعة) when idle, and suggestions while typing.</string>
+    <string name="idle_bar_tools_detail">Shows the tools row (emoji, paste, clipboard, settings, undo) when idle, with a swap button while suggesting.</string>
+    <string name="idle_bar_suggestions_detail">Shows word suggestions and next-word predictions whenever available, with nothing extra when idle.</string>
+    <string name="idle_bar_no_bar">No strip</string>
+    <string name="idle_bar_no_bar_detail">Hides the top strip for more space; OTP, calculator, undo, selection and incognito badge still appear briefly when needed.</string>
+    <string name="space_swipe_vertical_title">Vertical space bar swipe</string>
+    <string name="space_swipe_vertical_detail">Swipe down on the space bar to hide the keyboard, and swipe up to open Clipboard (disabled in password fields).</string>
+    <string name="clipboard_screenshots_title">Auto-add screenshots to clipboard</string>
+    <string name="clipboard_screenshots_detail">Pick a screenshots folder once via Android’s folder picker (read-only SAF access, no gallery or storage permission). New screenshots are added for 24 hours unless pinned.</string>
+    <string name="clipboard_screenshots_detail_ready">Reading new screenshots from the chosen folder and adding them to clipboard for 24 hours unless pinned.</string>
+    <string name="clipboard_screenshots_folder_title">Screenshots folder</string>
+    <string name="clipboard_screenshots_change">Change</string>
+    <string name="clipboard_screenshots_revoke_title">Stop &amp; revoke folder access</string>
+    <string name="clipboard_screenshots_revoke_detail">Remove saved read-only access for the selected folder and turn off screenshot importing.</string>
+    <string name="clipboard_screenshots_pick_folder_first">Open Settings › Clipboard and choose your Screenshots folder first to enable automatic screenshots.</string>
+    <string name="clipboard_expire_sensitive_title">Expire cards &amp; IBANs after 24 hours</string>
+    <string name="clipboard_expire_sensitive_detail">Unpinned copied card numbers and IBANs expire automatically after 24 hours unless pinned.</string>
+    <string name="clipboard_secret_pin_warning">Sensitive key or number detected — pin permanently?</string>
+    <string name="clipboard_secret_pin_confirm">Pin anyway</string>
+    <string name="selection_action_fix_layout">Fix layout</string>
+    <string name="transform_strip_diacritics">No tashkeel</string>
+    <string name="transform_strip_tatweel">No tatweel</string>
+    <string name="transform_normalize_spaces">Fix spaces</string>
+    <string name="settings_privacy_incognito">Temporary Incognito mode (Services Hub) pauses word learning, clipboard saving, screenshots, app profiles, and all AI requests for the current session until turned off or the keyboard restarts. Automatic screenshots via SAF read only the folder you explicitly choose with read-only permission and never request gallery/storage permissions.</string>
+    <string name="help_gestures_guide_title">Gestures guide</string>
+    <string name="help_gestures_guide_body">• Space bar horizontal swipe: switch Arabic/English (or move cursor if selected in settings). • Space bar swipe down: hide keyboard. • Space bar swipe up: open Clipboard (disabled in password fields). • Hold space bar: move cursor trackpad (or dictate according to Hold space setting). • Two-finger keyboard gestures: spread to split/expand, pinch to merge/dock, slide sideways to switch one-handed side. • Hold a key: hamzas, digits, punctuation, and symbols. • Swipe Delete left: delete words or characters.</string>
+    <string name="help_gestures_guide_kw">gestures guide space swipe vertical clipboard hide keyboard split one handed hold key إيماءات دليل مسافة فوق تحت</string>
 </resources>

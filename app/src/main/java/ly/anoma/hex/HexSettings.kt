@@ -201,7 +201,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                          notice: String?, dictate: () -> Unit, cancel: () -> Unit, clear: () -> Unit, setupPage: (Int) -> Unit,
                          systemSettings: () -> Unit, askNotificationPermission: (Boolean) -> Unit = {},
                          notificationRevision: Int = 0, startPage: String? = null,
-                         importModel: (() -> Unit)? = null) {
+                         importModel: (() -> Unit)? = null,
+                         pickScreenshotsFolder: (() -> Unit)? = null) {
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
@@ -294,6 +295,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val clipboardKeys = remember(revision) { typing.clipboardKeys }
     val holdSpace = remember(revision) { typing.holdSpace }
     val spaceSlide = remember(revision) { typing.spaceSlide }
+    val spaceSwipeVertical = remember(revision) { typing.spaceSwipeVertical }
     val globeKey = remember(revision) { typing.globeKey }
     val arabicStyle = remember(revision) { typing.arabicStyle }
     val arabicHarakatKey = remember(revision) { typing.arabicHarakatKey }
@@ -779,6 +781,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 action = { open(Page.Height) })
                             Rule(); Entry(stringResource(R.string.settings_space_slide),
                                 value = stringResource(spaceSlide.label), action = { open(Page.SpaceSlide) })
+                            Rule(); Toggle(stringResource(R.string.space_swipe_vertical_title),
+                                stringResource(R.string.space_swipe_vertical_detail), spaceSwipeVertical, noteLines = 3) { typing.spaceSwipeVertical = it }
                             Rule(); Toggle(stringResource(R.string.settings_globe_key),
                                 stringResource(R.string.settings_globe_key_detail), globeKey) { typing.globeKey = it }
                             Rule(); Toggle(stringResource(R.string.settings_auto_capitalisation), stringResource(R.string.settings_auto_capitalisation_detail),
@@ -846,6 +850,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Label(it, muted = true, size = 14, lines = Int.MAX_VALUE)
                         }
                         Label(stringResource(R.string.settings_privacy_banking), muted = true, size = 14, lines = Int.MAX_VALUE)
+                        Label(stringResource(R.string.settings_privacy_incognito), muted = true, size = 14, lines = Int.MAX_VALUE)
                         Card {
                             Entry(stringResource(R.string.settings_backup_title),
                                 note = stringResource(R.string.settings_backup_detail),
@@ -874,7 +879,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         openProviders = { open(Page.AiProviders) },
                         openModels = { open(Page.AiModels) },
                     )
-                    Page.Clipboard -> ClipboardSettingsPage(typing, revision)
+                    Page.Clipboard -> ClipboardSettingsPage(
+                        typing = typing,
+                        revision = revision,
+                        pickScreenshotsFolder = pickScreenshotsFolder,
+                    )
                     Page.Banks -> BankingSettingsPage(
                         typing = typing,
                         revision = revision,

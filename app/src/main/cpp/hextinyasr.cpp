@@ -10,7 +10,7 @@
 #include "tinyasr.h"
 #include "tinylid.h"
 
-// Lightweight on-device dictation engine (dkaraush/tinyasr, GPL-3.0).
+// Lightweight on-device dictation engine (dkaraush/tinyasr, Apache-2.0).
 // Strict single-language rule: tinyasr_file_new accepts strictly one language code ("ar" or "en").
 // Automatic AR/EN detection uses tinylid_detect(..., "ar,en", ...) before calling decode().
 

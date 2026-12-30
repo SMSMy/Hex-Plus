@@ -97,8 +97,21 @@ internal class KeyboardEngine(
     private var keyEventDelete = false
     // A field that asks not to be learned from (IME_FLAG_NO_PERSONALIZED_LEARNING): suggestions stay, but
     // nothing typed there is remembered (an undone correction, an emoji pick).
-    var learnsTyping = true
+    private var fieldLearnsTyping = true
+    /** Temporary session Incognito mode: pauses all learning, clipboard saving, screenshots, app profiles and AI. */
+    var incognito = false
+    val learnsTyping: Boolean
+        get() = IncognitoRules.effectiveLearnsTyping(fieldLearnsTyping, incognito)
+    /** Whether a word is actively being composed (for NumbersBetweenWords mode). */
+    internal var arabicComposing: Boolean = false
         private set
+    /** Whether the text before the cursor is empty (for NumbersIdleOnly mode). */
+    internal var fieldEmptyBeforeCursor: Boolean = true
+        private set
+    internal val isComposingWord: Boolean
+        get() = (word?.token?.isNotEmpty() == true) || swiping || swiped != null || takenBack != null || arabicComposing
+    internal val isFieldEmptyBeforeCursor: Boolean
+        get() = fieldEmptyBeforeCursor && !isComposingWord
     private var prefix = ""
     private var expectedCaret = -1
     private val pendingCarets = ArrayDeque<Int>()
@@ -311,8 +324,10 @@ internal class KeyboardEngine(
         exactField = field.exact
         keyEventEditor = field.keyEvents
         keyEventDelete = EditorQuirks.prefersKeyEventDelete(attribute.packageName)
-        learnsTyping = field.learns
-        resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false; assistantQuery = null
+        fieldLearnsTyping = field.learns
+        resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false; assistantQuery = null; clipboardAddQuery = null
+        arabicComposing = false
+        fieldEmptyBeforeCursor = attribute.initialSelStart <= 0 && attribute.initialSelEnd <= 0
         adaptive = adaptiveTouch(); adaptive?.beginSession()
         fast = fastTaps()
         pad = Pad.of(attribute.inputType)
@@ -352,8 +367,15 @@ internal class KeyboardEngine(
             }
         }
         dictated?.let { if (!undoable(it)) offerUndo(null) }
-        if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
-            if (expectedCaret >= 0) {
+            if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
+                if (newSelStart == newSelEnd && oldSelStart >= 0) {
+                    if (newSelStart == 0) {
+                        fieldEmptyBeforeCursor = !secure && afterOnce().isNullOrEmpty()
+                    } else if (newSelStart > 0) {
+                        fieldEmptyBeforeCursor = false
+                    }
+                }
+                if (expectedCaret >= 0) {
                 if (newSelStart == expectedCaret && newSelEnd == expectedCaret) {
                     pendingCarets.clear()
                 } else if (newSelStart != newSelEnd || oldSelStart == expectedCaret) {
@@ -667,22 +689,26 @@ internal class KeyboardEngine(
         }
         val b = beforeOverride ?: if (selStart == selEnd) before() else null
         if (b == null) {
+            arabicComposing = false
             showStrip(emptyList())
             return
         }
+        fieldEmptyBeforeCursor = b.isEmpty()
         val partial = ArabicPredictor.trailingWord(b)
         if (partial.isNotEmpty()) {
+            arabicComposing = true
             val (prev2, prev1) = ArabicPredictor.previousWords(b)
             val words = engineAr.completions(partial, prev1, prev2, limit = 3)
             showStrip(Suggestion.withEmoji(words.map { Suggestion(it, Suggestion.Kind.Word) }, emojiForArabic(partial)))
             return
         }
+        arabicComposing = false
         // After space or empty field: next-word predictions (respecting keyboard tools emptiness rules).
         if (b.isNotEmpty() && KeyboardTools.showsAfterSentence(feedback.keyboardTools && feedback.toolsBetweenWords, b)) {
             showStrip(emptyList())
             return
         }
-        if (b.isEmpty() && (feedback.idleBarMode == IdleBarMode.Numbers ||
+        if (b.isEmpty() && (feedback.idleBarMode.isNumbersMode ||
                 KeyboardTools.showsInEmptyField(feedback.keyboardTools, b) { afterOnce() })) {
             showStrip(emptyList())
             return
@@ -733,6 +759,8 @@ internal class KeyboardEngine(
         }
         if (literalLayout && layoutLanguage() == Spoken.Arabic) { showArabicSuggestions(); return }
         val b = if (w != null && !symbols && selStart == selEnd) before() else null
+        if (b != null) fieldEmptyBeforeCursor = b.isEmpty()
+        arabicComposing = false
         showPredictions(if (b != null && w?.startsWord(b) == true && TypingWord.boundary(b.lastOrNull())) b else null)
     }
     /** The word being typed's strip, its words kept in their slots ([SteadyStrip]). */
@@ -799,7 +827,7 @@ internal class KeyboardEngine(
         if (literalLayout && layoutLanguage() == Spoken.Arabic) { showArabicSuggestions(before); return }
         val w = word
         showStrip(if (w != null && before != null && !symbols && canEndWord() &&
-            !(before.isEmpty() && feedback.idleBarMode == IdleBarMode.Numbers) &&
+            !(before.isEmpty() && feedback.idleBarMode.isNumbersMode) &&
             !KeyboardTools.showsInEmptyField(feedback.keyboardTools, before) { afterOnce() } &&
             !KeyboardTools.showsAfterSentence(feedback.keyboardTools && feedback.toolsBetweenWords, before))
             w.predictions(before, capitalize = capsWanted()).map { shown(Suggestion(it, Suggestion.Kind.Next)) } else emptyList())
@@ -857,7 +885,11 @@ internal class KeyboardEngine(
     var clipboardQuery: ClipboardQuery? = null
         private set
 
-    private val queryActive get() = emojiQuery != null || assistantQuery != null || clipboardQuery != null
+    /** Manual add-text query while the clipboard add bar is open ([askClipboardAdd]). */
+    var clipboardAddQuery: ClipboardAddQuery? = null
+        private set
+
+    private val queryActive get() = emojiQuery != null || assistantQuery != null || clipboardQuery != null || clipboardAddQuery != null
     internal val isQueryActive get() = queryActive
 
     /** The emoji search opened ([query]) or closed (null): the word in progress ends, and shift follows the search
@@ -882,6 +914,13 @@ internal class KeyboardEngine(
         refreshCaps(force = true)
     }
 
+    /** Manual clipboard add bar opened ([query]) or closed (null): keys route to the add-text field. */
+    fun askClipboardAdd(query: ClipboardAddQuery?) {
+        clipboardAddQuery = query
+        adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
+        refreshCaps(force = true)
+    }
+
     /** A pick from the emoji search goes into the app's field, as a pick from the panel does. */
     fun typeIntoField(value: String) {
         val query = emojiQuery
@@ -894,6 +933,7 @@ internal class KeyboardEngine(
         emojiQuery?.let { it.type(text); inputDone(); return true }
         assistantQuery?.let { it.type(text); inputDone(); return true }
         clipboardQuery?.let { it.type(text); inputDone(); return true }
+        clipboardAddQuery?.let { it.type(text); inputDone(); return true }
         return false
     }
 
@@ -1430,6 +1470,7 @@ internal class KeyboardEngine(
         emojiQuery?.let { it.delete(); return }
         assistantQuery?.let { it.delete(); return }
         clipboardQuery?.let { it.delete(); return }
+        clipboardAddQuery?.let { it.delete(); return }
         if (!target.connected) return
         if (composeHangul(null)) return
         endComposing()
@@ -1880,16 +1921,34 @@ internal class KeyboardEngine(
         main?.postDelayed(dropUndoDelete, UndoDeleteState.TTL_MS)
     }
 
+    /** Stores an in-place replacement (e.g. selection text transform) for 10s Undo. */
+    fun recordUndoReplace(original: String, replacement: String) {
+        if (secure || original.isEmpty() || replacement.isEmpty() || original == replacement) return
+        undoDeleteState.recordReplace(original, replacement, clock(), secure = false)
+        surface?.undoDelete(true)
+        main?.removeCallbacks(dropUndoDelete)
+        main?.postDelayed(dropUndoDelete, UndoDeleteState.TTL_MS)
+    }
+
     val hasUndoDelete: Boolean get() = undoDeleteState.current(clock()) != null
 
-    /** Re-inserts the recently deleted text at the cursor if still within 10 seconds. */
+    /** Re-inserts the recently deleted text (or reverts the in-place selection transform) if still within 10 seconds. */
     fun undoDelete(): Boolean {
-        val saved = undoDeleteState.current(clock()) ?: run { surface?.undoDelete(false); return false }
+        val now = clock()
+        val saved = undoDeleteState.current(now) ?: run { surface?.undoDelete(false); return false }
+        val replaced = undoDeleteState.currentReplacement(now)
         undoDeleteState.clear()
         surface?.undoDelete(false)
         if (secure || !target.connected) return false
         main?.removeCallbacks(dropUndoDelete)
-        val ok = commitToTarget(saved)
+        val ok = if (replaced != null) {
+            val beforeNow = before()
+            if (beforeNow.endsWith(replaced)) {
+                deleteBeforeTarget(replaced.length) && commitToTarget(saved)
+            } else false
+        } else {
+            commitToTarget(saved)
+        }
         if (ok) {
             adaptive?.forget(); resetTyping(); clearSpaces(); showPredictions(before()); inputDone()
         }

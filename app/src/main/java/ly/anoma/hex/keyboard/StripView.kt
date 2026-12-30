@@ -141,6 +141,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val secureClipRow = LinearLayout(context)
     private val securePasteChip = TextView(context)
     private val secureHistoryChip = TextView(context)
+    private val incognitoBadge = LinearLayout(context)
 
     // Clean recording bar: transparent well with DotScopeView in the centre.
     private val well = FrameLayout(context)
@@ -162,6 +163,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private var idle = true
     private var hexKeyLeft = true
     private var reveal: ValueAnimator? = null
+    var onCollapseChanged: ((Boolean) -> Unit)? = null
+    private var lastCollapsed = false
+    private var liveNumericExpireRunnable: Runnable? = null
     private val holdHint = context.getString(R.string.keyboard_hint_hold)
     var hint = holdHint
         private set
@@ -509,6 +513,38 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         secureClipRow.addView(secureHistoryChip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply { marginStart = dp(6) })
         secureClipRow.visibility = GONE
         idleRow.addView(secureClipRow, LinearLayout.LayoutParams(0, -1, 1f))
+
+        incognitoBadge.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            background = shape(paints.accent, dp(13).toFloat())
+            setPadding(dp(8), 0, dp(10), 0)
+            isFocusable = true
+            contentDescription = context.getString(R.string.incognito_badge_label)
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_incognito)
+                imageTintList = ColorStateList.valueOf(paints.accentInk)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(4) })
+            addView(TextView(context).apply {
+                text = context.getString(R.string.incognito_badge_short)
+                useKeyFont(600, paints.usePlexFont)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+                setTextColor(paints.accentInk)
+                maxLines = 1
+                includeFontPadding = false
+            })
+            setOnClickListener {
+                host.flushRollover()
+                ime.toggleIncognito()
+            }
+        }
+        incognitoBadge.visibility = GONE
+        idleRow.addView(incognitoBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginEnd = dp(4)
+        })
 
         assistantKey.visibility = GONE
         idleRow.addView(assistantKey, LinearLayout.LayoutParams(dp(36), -1))
@@ -869,6 +905,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     fun update() {
         updateHexAndServicesFaces()
+        liveNumericExpireRunnable?.let { removeCallbacks(it) }
+        liveNumericExpireRunnable = null
+
         val spoken = idle && !choosing && noting
         val highNoticed = idle && !choosing && notice != null && !notice!!.lowPriority && !spoken
         val currentCalc = idle && !choosing && !highNoticed && calc != null
@@ -890,48 +929,98 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val chips = idle && !choosing && !spoken && !highNoticed && !currentCalc && !undoDel && !undo && !hasSelectionBar &&
             (inlineChips.childCount > 0 || inlinePinned.childCount > 0)
         val autoCheck = idle && !choosing && !spoken && !highNoticed && !currentCalc && !undoDel && !undo && !hasSelectionBar && !chips && autoCheckText != null
-        val line = idle && !choosing && !chips && !hasSelectionBar && !currentCalc && !undoDel && !undo && !highNoticed && !autoCheck && offered.any { it != null }
-        val idleMode = ime.feedback.idleBarMode
-        val forcedTools = idle && !choosing && !compact && !ime.engine.secure && idleMode == IdleBarMode.Tools &&
-            !line && !chips && !hasSelectionBar && !currentCalc && !undoDel && !undo && !highNoticed && !autoCheck
-        val swap = line && ime.feedback.toolsBetweenWords && ime.feedback.keyboardTools && !ime.engine.secure && !compact
-        val pinned = swap && toolsPinned
-        val show = line && !pinned
-        if (show) activeLiveCopy?.let { ime.dismissLiveClip(it.copiedAt, notify = false) }
-        val liveBusy = !idle || choosing || spoken || show || chips || hasSelectionBar || undo || highNoticed || autoCheck || currentCalc || undoDel || forcedTools
-        val live = if (!liveBusy && ime.feedback.offerCopied) ime.freshLiveClip() else null
-        val otpBusy = !idle || choosing || spoken || highNoticed || undo || chips || hasSelectionBar || autoCheck || show || pinned || live != null ||
-            currentCalc || undoDel || forcedTools
-        val freshOtp = if (live != null) null else OtpCode.offer(
+        val offerOtp = OtpCode.offer(
             enabled = ime.feedback.otpFromClipboard,
             history = ime.feedback.clipboardHistory,
-            busy = otpBusy,
+            busy = !idle || choosing || spoken || highNoticed || undo || chips || hasSelectionBar || autoCheck || currentCalc || undoDel,
             secure = { ime.engine.secure },
             fresh = { ClipboardHistory.freshOtp(context) },
         )
+        val liveClipCandidate = if (idle && !choosing && !spoken && !highNoticed && !currentCalc && !undoDel && !undo && !hasSelectionBar &&
+            !chips && !autoCheck && offerOtp == null && ime.feedback.offerCopied) ime.freshLiveClip() else null
+        val freshCopyCandidate = if (liveClipCandidate == null && offerOtp == null && idle && !choosing && !spoken && !highNoticed &&
+            !currentCalc && !undoDel && !undo && !hasSelectionBar && !chips && !autoCheck)
+            JustCopied.offer(
+                enabled = ime.feedback.offerCopied,
+                history = ime.feedback.clipboardHistory,
+                tools = ime.feedback.keyboardTools,
+                busy = false,
+                secure = { ime.engine.secure },
+                fresh = { ClipboardHistory.fresh(context) },
+            ) else null
+        val hasSuggestions = offered.any { it != null }
+        val quickKeys = if (!ime.engine.secure) ime.feedback.quickBarKeys else emptyList()
+        val idleMode = ime.feedback.idleBarMode
+        val decision = StripPriorityRules.decide(
+            StripPriorityInput(
+                idle = idle,
+                choosing = choosing,
+                compact = compact,
+                secure = ime.engine.secure,
+                spoken = spoken,
+                highNoticed = highNoticed,
+                hasCalc = currentCalc,
+                undoingDelete = undoDel,
+                undoingDictation = undo,
+                hasSelectionBar = hasSelectionBar,
+                hasInlineAutofill = chips,
+                hasAutoCheck = autoCheck,
+                hasFreshOtp = offerOtp != null,
+                liveClipAgeMs = liveClipCandidate?.let { (System.currentTimeMillis() - it.copiedAt).coerceAtLeast(0L) },
+                hasFreshCopy = freshCopyCandidate != null,
+                hasSuggestions = hasSuggestions,
+                composingWord = ime.engine.isComposingWord,
+                fieldEmptyBeforeCursor = ime.engine.isFieldEmptyBeforeCursor,
+                keyboardToolsEnabled = ime.feedback.keyboardTools,
+                toolsBetweenWords = ime.feedback.toolsBetweenWords,
+                toolsPinned = toolsPinned,
+                hasQuickKeys = quickKeys.isNotEmpty(),
+                hasClipboardKeys = ime.feedback.clipboardKeys,
+                hasClipboardHistory = ime.feedback.clipboardHistory,
+                hasClipboard = ime.hasClipboard(),
+                hasLowNotice = idle && !choosing && notice != null && notice!!.lowPriority && !spoken &&
+                    !currentCalc && !undoDel && !undo && !chips && !hasSelectionBar && !autoCheck && !hasSuggestions &&
+                    offerOtp == null && liveClipCandidate == null && freshCopyCandidate == null,
+                mode = idleMode,
+                pageHasDedicatedDigits = pageHasDedicatedDigits,
+                pageIsPad = pageIsPad,
+                pageIsSymbols = pageIsSymbols,
+                incognito = ime.incognitoMode,
+            )
+        )
+        if (decision.collapseForNoBar != lastCollapsed) {
+            lastCollapsed = decision.collapseForNoBar
+            onCollapseChanged?.invoke(decision.collapseForNoBar)
+        }
+        val show = decision.showSuggestions && decision.primary == StripSlot.Suggestions
+        if (show) liveClipCandidate?.let { ime.dismissLiveClip(it.copiedAt, notify = false) }
+        val showNumbers = decision.showNumbers
+        val live = if (decision.primary == StripSlot.LiveClip) liveClipCandidate else null
+        val fresh = if (decision.primary == StripSlot.FreshClip) freshCopyCandidate else null
+        val freshOtp = if (decision.primary == StripSlot.Otp) offerOtp else null
+        if (live != null && idleMode.isNumbersMode) {
+            val waitMs = (StripPriorityRules.NUMERIC_LIVE_CLIP_MS - (System.currentTimeMillis() - live.copiedAt)).coerceAtLeast(0L) + 50L
+            val r = Runnable { update() }
+            liveNumericExpireRunnable = r
+            postDelayed(r, waitMs)
+        }
         showOtp(freshOtp)
         val busy = !idle || choosing || show || chips || hasSelectionBar || undo || highNoticed || autoCheck || freshOtp != null ||
-            hint != holdHint || currentCalc || undoDel || forcedTools
+            hint != holdHint || currentCalc || undoDel || decision.showTools || showNumbers
         if (show) copy?.let { ClipboardHistory.offered(it.copiedAt) }
-        val fresh = if (live != null) null else JustCopied.offer(enabled = ime.feedback.offerCopied,
-            history = ime.feedback.clipboardHistory, tools = ime.feedback.keyboardTools, busy = busy,
-            secure = { ime.engine.secure }, fresh = { ClipboardHistory.fresh(context) })
         showCopy(live, fresh)
-        val tools = if (live != null || fresh != null || freshOtp != null || currentCalc || undoDel || hasSelectionBar) emptyList() else {
-            val wantTools = ime.feedback.keyboardTools || forcedTools
+        val tools = if (decision.showTools && live == null && fresh == null && freshOtp == null && !currentCalc && !undoDel && !hasSelectionBar) {
+            val wantTools = ime.feedback.keyboardTools || (idle && !choosing && !compact && !ime.engine.secure && idleMode == IdleBarMode.Tools)
             KeyboardTools.tools(enabled = wantTools,
-                busy = busy && !forcedTools, secure = { ime.engine.secure },
+                busy = false, secure = { ime.engine.secure },
                 emoji = { !compact && ime.engine.emojiAvailable }, canUndo = { ime.engine.canUndoAutocorrection },
                 clipboard = { ime.hasClipboard() }, history = { ime.feedback.clipboardHistory })
                 .filter { !compact || it != StripTool.Clipboard }
-        }
-        val clipKeys = ClipboardKeys.keys(enabled = ime.feedback.clipboardKeys && !compact,
-            free = idle && !choosing && !spoken && !highNoticed && !chips && !hasSelectionBar && !autoCheck && freshOtp == null && tools.isEmpty() &&
-                fresh == null && live == null && !currentCalc && !undoDel,
-            secure = { ime.engine.secure }, history = { ime.feedback.clipboardHistory })
-        val lowNotice = idle && !choosing && notice != null && notice!!.lowPriority && !spoken &&
-            !currentCalc && !undoDel && !undo && !chips && !hasSelectionBar && !autoCheck && !line && freshOtp == null &&
-            live == null && fresh == null && tools.isEmpty() && clipKeys.isEmpty()
+        } else emptyList()
+        val clipKeys = if (decision.showClipboardKeys) ClipboardKeys.keys(enabled = ime.feedback.clipboardKeys && !compact,
+            free = true,
+            secure = { ime.engine.secure }, history = { ime.feedback.clipboardHistory }) else emptyList()
+        val lowNotice = decision.showLowNotice
         val noted = highNoticed || lowNotice
         clipKeysRow.visibility = if (clipKeys.isNotEmpty()) VISIBLE else GONE
         clipCopy.visibility = if (ClipKey.Copy in clipKeys) VISIBLE else GONE
@@ -966,9 +1055,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             } else statusText.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
         inlineArea.visibility = if (chips) VISIBLE else GONE
-        toolsKey.visibility = if (swap) VISIBLE else GONE
-        toolsKey.isActivated = pinned
-        toolsKey.contentDescription = context.getString(if (pinned) R.string.keyboard_tools_hide else R.string.keyboard_tools_show)
+        toolsKey.visibility = if (decision.showToolsToggle) VISIBLE else GONE
+        toolsKey.isActivated = toolsPinned
+        toolsKey.contentDescription = context.getString(if (toolsPinned) R.string.keyboard_tools_hide else R.string.keyboard_tools_show)
         slotRow.visibility = if (show) VISIBLE else GONE
         toolsRow.visibility = if (tools.isNotEmpty()) VISIBLE else GONE
         toolEmoji.visibility = if (StripTool.Emoji in tools) VISIBLE else GONE
@@ -979,29 +1068,22 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         selectionRow.visibility = if (hasSelectionBar) VISIBLE else GONE
         if (hasSelectionBar) renderSelectionActions(selectionActions)
         else selectionChips.removeAllViews()
-        val quickKeys = if (!ime.engine.secure) ime.feedback.quickBarKeys else emptyList()
-        val freeForNumbers = idle && !choosing && !compact && !show && !chips && !hasSelectionBar && !undo && !undoDel && !currentCalc &&
-            !noted && !autoCheck && freshOtp == null && live == null && fresh == null && tools.isEmpty() &&
-            clipKeys.isEmpty() && !ime.engine.secure
-        val showIdleNumbers = freeForNumbers && !lowNotice && idleMode == IdleBarMode.Numbers &&
-            !pageHasDedicatedDigits && !pageIsPad && !pageIsSymbols
-        val showQuickKeys = !compact && quickKeys.isNotEmpty() && idle && !choosing && !spoken && !highNoticed && !currentCalc &&
-            !undoDel && !undo && !hasSelectionBar && !chips && !autoCheck && !line && !showIdleNumbers && !noted &&
-            freshOtp == null && live == null && fresh == null && tools.isEmpty() && clipKeys.isEmpty() &&
-            (idleMode == IdleBarMode.QuickKeys || idleMode != IdleBarMode.Tools)
+        val showQuickKeys = decision.showQuickKeys
         if (showQuickKeys) renderQuickKeys(quickKeys) else quickKeysRow.visibility = GONE
-        val showSecureClip = !compact && ime.engine.secure && idle && !choosing && !spoken && !highNoticed && !currentCalc &&
-            !undoDel && !undo && !hasSelectionBar && !chips && !autoCheck && !line && !noted && freshOtp == null &&
-            live == null && fresh == null && tools.isEmpty() && clipKeys.isEmpty() &&
-            (ime.hasClipboard() || ime.feedback.clipboardHistory)
+        val showSecureClip = decision.showSecureClip
         secureClipRow.visibility = if (showSecureClip) VISIBLE else GONE
         if (showSecureClip) {
             securePasteChip.visibility = if (ime.hasClipboard()) VISIBLE else GONE
             secureHistoryChip.visibility = if (ime.feedback.clipboardHistory) VISIBLE else GONE
         }
-        idleNumbersRow.visibility = if (showIdleNumbers) VISIBLE else GONE
+        idleNumbersRow.visibility = if (showNumbers) VISIBLE else GONE
+        val showIncognito = IncognitoRules.showStripBadge(ime.incognitoMode, ime.engine.secure, idle, choosing, compact)
+        incognitoBadge.visibility = if (showIncognito) VISIBLE else GONE
 
-        assistantKey.visibility = if (!hasSelectionBar && !showQuickKeys && !showSecureClip && !showIdleNumbers && showAssistantButton(
+        val badge = activeUpdateBadge
+        val clipKeysEmpty = clipKeys.isEmpty()
+        val sideIconsVisible = !showNumbers && !showQuickKeys && !showSecureClip && !hasSelectionBar && !currentCalc && !undoDel && !decision.collapseForNoBar
+        val showAssistantKey = sideIconsVisible && showAssistantButton(
             assistantReady = ime.assistantReady,
             secure = ime.engine.secure,
             learnsTyping = ime.engine.learnsTyping,
@@ -1009,20 +1091,20 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             idle = idle,
             choosing = choosing,
             recording = !idle,
-            clipKeysEmpty = clipKeys.isEmpty(),
+            clipKeysEmpty = clipKeysEmpty,
             autoCheck = autoCheck,
             freshOtp = freshOtp != null,
             live = live != null,
             chips = chips,
             noted = noted,
-        )) VISIBLE else GONE
-        val showClipboardKey = !hasSelectionBar && !showQuickKeys && !showSecureClip && !showIdleNumbers && idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
+        )
+        assistantKey.visibility = if (showAssistantKey) VISIBLE else GONE
+        val showClipboardKey = sideIconsVisible && idle && !choosing && !compact && ime.feedback.clipboardHistory && !ime.engine.secure &&
             !show && !chips && !undo && !undoDel && !currentCalc && !noted && !autoCheck && live == null && fresh == null &&
-            freshOtp == null && tools.isEmpty() && clipKeys.isEmpty()
+            freshOtp == null && tools.isEmpty() && clipKeysEmpty
         clipboardKey.visibility = if (showClipboardKey) VISIBLE else GONE
 
-        val badge = activeUpdateBadge
-        val showUpdate = !hasSelectionBar && !showQuickKeys && !showSecureClip && showUpdateButton(
+        val showUpdate = sideIconsVisible && showUpdateButton(
             hasBadge = badge != null,
             idle = idle,
             choosing = choosing,
@@ -1037,12 +1119,12 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             fresh = fresh != null,
             freshOtp = freshOtp != null,
             toolsEmpty = tools.isEmpty(),
-            clipKeysEmpty = clipKeys.isEmpty(),
+            clipKeysEmpty = clipKeysEmpty,
         )
         updateKey.visibility = if (showUpdate) VISIBLE else GONE
         if (showUpdate && badge != null) {
             val showLabel = showUpdateBadgeText(
-                showSuggestions = show || showIdleNumbers,
+                showSuggestions = show || showNumbers,
                 downloading = badge.downloading,
                 readyToInstall = badge.readyToInstall,
             )
@@ -1057,7 +1139,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             if (showLabel) updateKey.setPadding(dp(8), 0, dp(10), 0) else updateKey.setPadding(0, 0, 0, 0)
             updateKey.contentDescription = context.getString(R.string.keyboard_update_desc)
         }
-        val showStatusHint = idle && !show && !showIdleNumbers && !showQuickKeys && !showSecureClip && !hasSelectionBar && !chips && (!undo || spoken) && !undoDel && !currentCalc &&
+        val showStatusHint = idle && (choosing || decision.primary == StripSlot.Hint || (decision.primary == StripSlot.None && !decision.collapseForNoBar)) &&
+            !show && !showNumbers && !showQuickKeys && !showSecureClip && !hasSelectionBar && !chips && (!undo || spoken) && !undoDel && !currentCalc &&
             !noted && !autoCheck && freshOtp == null && live == null && tools.isEmpty() && fresh == null
         val showShapeHeader = showStatusHint && host.servicesOpen
         shapeHeaderRow.visibility = if (showShapeHeader) VISIBLE else GONE
@@ -1199,8 +1282,19 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     private fun renderSelectionActions(actions: List<SelectionAction>) {
         selectionChips.removeAllViews()
-        for ((i, act) in actions.withIndex()) {
+        val localTransforms = if (!ime.engine.secure && !ime.engine.keyEventEditor) {
+            TextTransforms.availableFor(
+                text = ime.selectedTextPreview(),
+                secure = ime.engine.secure,
+                keyEventEditor = ime.engine.keyEventEditor,
+                arabicStyle = ime.feedback.arabicStyle,
+                maxTransforms = 4,
+            ).filter { it != TextTransformKind.FixLayout }
+        } else emptyList()
+        var idx = 0
+        for (act in actions) {
             val label = context.getString(when (act) {
+                SelectionAction.FixLayout -> R.string.selection_action_fix_layout
                 SelectionAction.Fix -> R.string.selection_action_fix
                 SelectionAction.Translate -> R.string.selection_action_translate
                 SelectionAction.Assistant -> R.string.ai_assistant_title
@@ -1212,6 +1306,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             val tv = TextView(context)
             styleQuickPill(tv, label) {
                 when (act) {
+                    SelectionAction.FixLayout -> ime.applySelectionTransform(TextTransformKind.FixLayout)
                     SelectionAction.Fix -> host.openAssistantWithTool("fix")
                     SelectionAction.Translate -> host.openAssistantWithTool("translate")
                     SelectionAction.Assistant -> host.openAssistant()
@@ -1222,8 +1317,28 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 }
             }
             selectionChips.addView(tv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
-                if (i > 0) marginStart = dp(5)
+                if (idx > 0) marginStart = dp(5)
             })
+            idx++
+        }
+        for (kind in localTransforms) {
+            val label = when (kind) {
+                TextTransformKind.DigitsToArabic -> "٠١٢"
+                TextTransformKind.DigitsToLatin -> "012"
+                TextTransformKind.UpperCase -> "UPPER"
+                TextTransformKind.LowerCase -> "lower"
+                TextTransformKind.Capitalize -> "Aa"
+                TextTransformKind.StripDiacritics -> context.getString(R.string.transform_strip_diacritics)
+                TextTransformKind.StripTatweel -> context.getString(R.string.transform_strip_tatweel)
+                TextTransformKind.NormalizeSpaces -> context.getString(R.string.transform_normalize_spaces)
+                TextTransformKind.FixLayout -> context.getString(R.string.selection_action_fix_layout)
+            }
+            val tv = TextView(context)
+            styleQuickPill(tv, label) { ime.applySelectionTransform(kind) }
+            selectionChips.addView(tv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
+                if (idx > 0) marginStart = dp(5)
+            })
+            idx++
         }
     }
 
@@ -1298,6 +1413,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         hexAura.setAura(active = false, highlighted = false)
         removeCallbacks(copyExpired)
         removeCallbacks(otpExpired)
+        liveNumericExpireRunnable?.let { removeCallbacks(it) }
+        liveNumericExpireRunnable = null
         cancelGestures()
         reveal?.cancel(); reveal = null
         super.onDetachedFromWindow()

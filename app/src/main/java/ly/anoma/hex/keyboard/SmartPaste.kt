@@ -5,6 +5,9 @@ import java.util.Locale
 
 internal enum class ClipContentType { Text, Url, Email, Phone, Iban, Otp }
 
+/** Classification of potentially sensitive secrets stored or copied by the user. */
+internal enum class SecretKind { ApiKey, Jwt, PaymentCard, Iban }
+
 /** Pure JVM Smart Paste engine: URL tracking parameter cleanup, IBAN mod-97 validation, phone normalization,
  * and content classification. */
 internal object SmartPaste {
@@ -15,6 +18,58 @@ internal object SmartPaste {
     )
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
     private val URL_START_REGEX = Regex("(?i)^(https?://|www\\.)\\S+$")
+    private val API_KEY_PATTERNS = listOf(
+        Regex("\\bsk-[A-Za-z0-9_-]{16,}\\b"),
+        Regex("\\bghp_[A-Za-z0-9]{20,}\\b"),
+        Regex("\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+        Regex("\\bAKIA[0-9A-Z]{16}\\b"),
+        Regex("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b"),
+    )
+    private val JWT_REGEX = Regex("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b")
+
+    /** Validates payment card digits via Luhn checksum (13–19 digits). */
+    fun luhnValid(digits: String): Boolean {
+        val d = digits.filter { it in '0'..'9' }
+        if (d.length !in 13..19) return false
+        var sum = 0
+        var alt = false
+        for (i in d.length - 1 downTo 0) {
+            var n = d[i] - '0'
+            if (alt) {
+                n *= 2
+                if (n > 9) n -= 9
+            }
+            sum += n
+            alt = !alt
+        }
+        return sum % 10 == 0
+    }
+
+    /** Detects API keys, JWTs, Luhn-valid payment cards, and valid IBANs locally (zero network). */
+    fun detectSecret(text: String): SecretKind? {
+        val t = text.trim()
+        if (t.isEmpty()) return null
+        if (API_KEY_PATTERNS.any { it.containsMatchIn(t) }) return SecretKind.ApiKey
+        if (JWT_REGEX.containsMatchIn(t)) return SecretKind.Jwt
+        if (validateIban(t)) return SecretKind.Iban
+        if (t.all { it in '0'..'9' || it == ' ' || it == '-' }) {
+            val digits = t.filter { it in '0'..'9' }
+            if (luhnValid(digits) && (t.all { it in '0'..'9' } || digits.length in 13..19)) {
+                return SecretKind.PaymentCard
+            }
+        }
+        return null
+    }
+
+    fun isSecretToken(text: String): Boolean {
+        val kind = detectSecret(text) ?: return false
+        return kind == SecretKind.ApiKey || kind == SecretKind.Jwt
+    }
+
+    fun isFinancialNumber(text: String): Boolean {
+        val kind = detectSecret(text) ?: return false
+        return kind == SecretKind.PaymentCard || kind == SecretKind.Iban
+    }
 
     fun isTrackingParam(name: String): Boolean {
         val lower = name.trim().lowercase(Locale.ROOT)

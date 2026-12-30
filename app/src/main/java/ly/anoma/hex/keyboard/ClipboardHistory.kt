@@ -33,8 +33,13 @@ internal enum class ClipboardRetention(val key: String, val lifetimeMs: Long?) {
     }
 }
 
+/** Type filter for the Clipboard manager sheet. */
+internal enum class ClipboardFilter {
+    All, Links, Numbers, Text, Images
+}
+
 /** A text or image kept by Clipboard history: what was copied, when Android says it was, whether pinned/hidden, and
- * for images the local cached file name + MIME type. */
+ * for images the local cached file name + MIME type. Optional [expiresAt] enforces per-item 24h expiry (e.g. screenshots, cards/IBAN). */
 internal data class CopiedText(
     val text: String,
     val copiedAt: Long,
@@ -43,6 +48,7 @@ internal data class CopiedText(
     val mimeType: String? = null,
     val hidden: Boolean = false,
     val pinOrder: Int? = null,
+    val expiresAt: Long? = null,
 ) {
     val isImage: Boolean get() = imagePath != null
 }
@@ -78,40 +84,71 @@ internal object ClipboardRules {
     fun own(extra: (String) -> Boolean) = extra(OWN)
 
     /** [text] copied at [at]: a text kept already moves to the top and keeps its pin/hidden flags. */
-    fun add(items: List<CopiedText>, text: String, at: Long, pinned: Boolean = false, hidden: Boolean = false): List<CopiedText> {
+    fun add(items: List<CopiedText>, text: String, at: Long, pinned: Boolean = false, hidden: Boolean = false, expiresAt: Long? = null): List<CopiedText> {
         val previous = items.firstOrNull { !it.isImage && it.text == text }
         val keepPinned = previous?.pinned == true || pinned
         val keepHidden = previous?.hidden == true || hidden
         val keepOrder = if (keepPinned) previous?.pinOrder else null
-        return ordered(listOf(CopiedText(text, at, keepPinned, previous?.imagePath, previous?.mimeType, keepHidden, keepOrder)) +
+        val keepExpires = if (keepPinned) null else expiresAt?.let { e -> listOfNotNull(previous?.expiresAt, e).minOrNull() } ?: previous?.expiresAt
+        return ordered(listOf(CopiedText(text, at, keepPinned, previous?.imagePath, previous?.mimeType, keepHidden, keepOrder, keepExpires)) +
             items.filter { it.isImage || it.text != text })
     }
 
     /** [imagePath] copied at [at]: an image entry keyed by [imagePath], keeping its pin/hidden if re-added. */
-    fun addImage(items: List<CopiedText>, imagePath: String, mimeType: String, at: Long, pinned: Boolean = false, hidden: Boolean = false): List<CopiedText> {
+    fun addImage(items: List<CopiedText>, imagePath: String, mimeType: String, at: Long, pinned: Boolean = false, hidden: Boolean = false, expiresAt: Long? = null): List<CopiedText> {
         val previous = items.firstOrNull { it.imagePath == imagePath }
         val keepPinned = previous?.pinned == true || pinned
         val keepHidden = previous?.hidden == true || hidden
         val keepOrder = if (keepPinned) previous?.pinOrder else null
-        return ordered(listOf(CopiedText(imagePath, at, keepPinned, imagePath, mimeType, keepHidden, keepOrder)) +
+        val keepExpires = if (keepPinned) null else expiresAt?.let { e -> listOfNotNull(previous?.expiresAt, e).minOrNull() } ?: previous?.expiresAt
+        return ordered(listOf(CopiedText(imagePath, at, keepPinned, imagePath, mimeType, keepHidden, keepOrder, keepExpires)) +
             items.filter { it.imagePath != imagePath })
     }
 
-    /** What is still kept at [now] under [lifetimeMs] (null = Permanent, never expires by age; otherwise 1h/24h/7d).
-     * Pinned items always stay. An unpinned item with a negative age (clock set back) expires under timed retention. */
+    /** Per-item effective expiry timestamp (min of global retention and item-specific [CopiedText.expiresAt]) or null. */
+    private fun effectiveExpiry(item: CopiedText, lifetimeMs: Long?): Long? {
+        val global = lifetimeMs?.let { item.copiedAt + it }
+        val own = item.expiresAt
+        return when {
+            global == null -> own
+            own == null -> global
+            else -> minOf(global, own)
+        }
+    }
+
+    /** What is still kept at [now] under [lifetimeMs] (null = Permanent, never expires by age; otherwise 1h/24h/7d)
+     * and per-item [CopiedText.expiresAt]. Pinned items always stay. */
     fun current(items: List<CopiedText>, now: Long, lifetimeMs: Long? = LIFETIME_MS): List<CopiedText> {
-        val kept = if (lifetimeMs == null) {
-            items.filter { it.pinned || now - it.copiedAt >= 0 }
-        } else {
-            items.filter { it.pinned || now - it.copiedAt in 0 until lifetimeMs }
+        val kept = items.filter { item ->
+            if (item.pinned) return@filter true
+            val exp = effectiveExpiry(item, lifetimeMs) ?: return@filter (now - item.copiedAt >= 0)
+            now - item.copiedAt >= 0 && now < exp
         }
         return ordered(kept)
     }
 
-    /** When the next unpinned item kept at [now] expires, or null when none will (permanent mode, nothing kept, or all pinned). */
-    fun nextExpiry(items: List<CopiedText>, now: Long, lifetimeMs: Long? = LIFETIME_MS): Long? {
-        if (lifetimeMs == null) return null
-        return current(items, now, lifetimeMs).filter { !it.pinned }.minOfOrNull { it.copiedAt + lifetimeMs }
+    /** When the next unpinned item kept at [now] expires, or null when none will (permanent mode with no per-item expiry,
+     * nothing kept, or all pinned). */
+    fun nextExpiry(items: List<CopiedText>, now: Long, lifetimeMs: Long? = LIFETIME_MS): Long? =
+        current(items, now, lifetimeMs).filter { !it.pinned }.mapNotNull { effectiveExpiry(it, lifetimeMs) }.minOrNull()
+
+    /** Filters clipboard items by display [filter] (All / Links / Numbers / Text / Images). Never returns hidden items except under All. */
+    fun filterByType(items: List<CopiedText>, filter: ClipboardFilter): List<CopiedText> = when (filter) {
+        ClipboardFilter.All -> items
+        ClipboardFilter.Images -> items.filter { it.isImage && !it.hidden }
+        ClipboardFilter.Links -> items.filter { !it.isImage && !it.hidden && SmartPaste.classify(it.text) == ClipContentType.Url }
+        ClipboardFilter.Numbers -> items.filter {
+            if (it.isImage || it.hidden) false
+            else when (SmartPaste.classify(it.text)) {
+                ClipContentType.Phone, ClipContentType.Iban, ClipContentType.Otp -> true
+                else -> SmartPaste.classify(it.text) == ClipContentType.Text &&
+                    it.text.trim().let { t -> t.isNotEmpty() && t.all { c -> c.isDigit() || c in "+-.,:/ " } && t.any { c -> c.isDigit() } }
+            }
+        }
+        ClipboardFilter.Text -> items.filter {
+            if (it.isImage || it.hidden) false
+            else SmartPaste.classify(it.text) in setOf(ClipContentType.Text, ClipContentType.Email)
+        }
     }
 
     /** Image file names present in [before] but absent from [after] (to delete from disk). */
@@ -211,7 +248,7 @@ internal object ClipboardRules {
         val nextOrder = if (on && hasExplicitOrder) (items.filter { it.pinned }.minOfOrNull { it.pinOrder ?: Int.MAX_VALUE } ?: 0) - 1 else null
         return ordered(items.map {
             if (!it.isImage && it.text == text) {
-                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder)
+                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder, expiresAt = null)
                 else it.copy(pinned = false, pinOrder = null)
             } else it
         })
@@ -225,7 +262,7 @@ internal object ClipboardRules {
         val nextOrder = if (on && hasExplicitOrder) (items.filter { it.pinned }.minOfOrNull { it.pinOrder ?: Int.MAX_VALUE } ?: 0) - 1 else null
         return ordered(items.map {
             if (it.imagePath == imagePath) {
-                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder)
+                if (on) it.copy(pinned = true, pinOrder = if (hasExplicitOrder) nextOrder else it.pinOrder, expiresAt = null)
                 else it.copy(pinned = false, pinOrder = null)
             } else it
         })
@@ -492,7 +529,11 @@ internal object ClipboardHistory {
         // The first item's own text only: coerceToText would open a content: address.
         val text = clip()?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
         if (!ClipboardRules.keeps(text, isText, sensitive, own, secureField, noLearning)) { write(context); return }
-        update(context, ClipboardRules.add(items, text!!, at))
+        val safeText = text!!
+        val expireSensitive = ly.anoma.hex.typing.TypingPreferences(context).clipboardExpireSensitive &&
+            SmartPaste.isFinancialNumber(safeText)
+        val expiresAt = if (expireSensitive) at + 24L * 60 * 60 * 1000L else null
+        update(context, ClipboardRules.add(items, safeText, at, expiresAt = expiresAt))
     }
 
     /** Caches a newly copied image into app-private storage (call on a background thread) and returns
@@ -554,14 +595,15 @@ internal object ClipboardHistory {
         mimeType: String,
         copiedAt: Long,
         expectedGeneration: Long? = null,
+        expiresAt: Long? = null,
     ): Boolean {
         if (!ClipboardRules.isSafeImageName(fileName)) return false
         if (!canCommitImage(expectedGeneration, deleteGeneration)) {
             deleteImageFiles(context.applicationContext, listOf(fileName))
             return false
         }
-        val items = items(context)
-        update(context, ClipboardRules.addImage(items, fileName, mimeType, copiedAt))
+        val items = items(context, copiedAt)
+        update(context, ClipboardRules.addImage(items, fileName, mimeType, copiedAt, expiresAt = expiresAt), copiedAt)
         return true
     }
 
@@ -825,6 +867,7 @@ internal object ClipboardHistory {
                         mimeType = if (o.has("mimeType")) o.getString("mimeType") else null,
                         hidden = o.optBoolean("hidden"),
                         pinOrder = if (o.has("pinOrder")) o.getInt("pinOrder") else null,
+                        expiresAt = if (o.has("expiresAt") && !o.isNull("expiresAt")) o.getLong("expiresAt") else null,
                     )
                 )
             }
@@ -843,6 +886,7 @@ internal object ClipboardHistory {
                 if (it.imagePath != null) obj.put("imagePath", it.imagePath)
                 if (it.mimeType != null) obj.put("mimeType", it.mimeType)
                 if (it.pinOrder != null) obj.put("pinOrder", it.pinOrder)
+                if (it.expiresAt != null) obj.put("expiresAt", it.expiresAt)
                 put(obj)
             }
         })

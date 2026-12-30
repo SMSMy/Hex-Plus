@@ -28,6 +28,8 @@ private fun ServiceCardId.labelRes(): Int = when (this) {
     ServiceCardId.DictationOptions -> R.string.services_dictation_options
     ServiceCardId.KeyboardSettings -> R.string.services_keyboard_settings
     ServiceCardId.HideKeyboard -> R.string.services_hide_keyboard
+    ServiceCardId.PhoneKeyboard -> R.string.services_phone_keyboard
+    ServiceCardId.Incognito -> R.string.services_incognito
 }
 
 /** Settings › Keyboard › Services Hub & Quick Keys customization. */

@@ -110,4 +110,73 @@ class ShizukuReturnRulesTest {
         assertFalse(ShizukuReturnRules.effectiveEnabled(prefEnabled = false, statusReady = true))
         assertFalse(ShizukuReturnRules.effectiveEnabled(prefEnabled = false, statusReady = false))
     }
+
+    @Test fun excludesNafathAodKeyguardAndSleepingScreen() {
+        val banks = setOf("com.alrajhiretailapp")
+        val self = "ly.anoma.hex.plus"
+        // Nafath (sa.gov.nic.myid), Samsung AOD, and Keyguard must never trigger return to Hex+.
+        assertFalse(ShizukuReturnRules.shouldRestoreHex("com.alrajhiretailapp", "sa.gov.nic.myid", banks, self, true, 1000))
+        assertFalse(ShizukuReturnRules.shouldRestoreHex("com.alrajhiretailapp", "com.samsung.android.app.aodservice", banks, self, true, 1000))
+        assertFalse(ShizukuReturnRules.shouldRestoreHex("com.alrajhiretailapp", "com.samsung.android.keyguard", banks, self, true, 1000))
+        // Locked/asleep screen must never trigger return to Hex+.
+        assertFalse(ShizukuReturnRules.shouldRestoreHex("com.alrajhiretailapp", "com.sec.android.app.launcher", banks, self, true, 1000, screenAwake = false))
+        assertEquals(2, ShizukuReturnRules.nextOutsideCount("com.alrajhiretailapp", "com.sec.android.app.launcher", banks, self, true, 1000, 2, screenAwake = false))
+        assertEquals(3, ShizukuReturnRules.nextOutsideCount("com.alrajhiretailapp", "com.sec.android.app.launcher", banks, self, true, 1000, 2, screenAwake = true))
+        assertEquals(0, ShizukuReturnRules.nextOutsideCount("com.alrajhiretailapp", "com.alrajhiretailapp", banks, self, true, 1000, 2, screenAwake = true))
+        assertFalse(ShizukuReturnRules.parseWakefulnessAwake("  mWakefulness=Asleep\n"))
+        assertFalse(ShizukuReturnRules.parseWakefulnessAwake("  mWakefulness=Dozing\n"))
+        assertFalse(ShizukuReturnRules.parseWakefulnessAwake("  mWakefulness=0\n"))
+        assertTrue(ShizukuReturnRules.parseWakefulnessAwake("  mWakefulness=Awake\n"))
+        assertTrue(ShizukuReturnRules.parseWakefulnessAwake("  mWakefulness=1\n"))
+    }
+
+    @Test fun parsesProactiveEventLogLinesCorrectly() {
+        val banks = setOf("com.alrajhiretailapp", "com.alinma")
+        // Foreground process launch (`activelaunch`) triggers proactive bank foreground event.
+        assertEquals(
+            ShizukuReturnRules.BankEvent.BankForeground("com.alrajhiretailapp"),
+            ShizukuReturnRules.parseLaunchEvent(
+                "I am_proc_start: [0,7674,10372,com.alrajhiretailapp,activelaunch,{com.alrajhiretailapp/com.alrajhiretailapp.MainActivity}]",
+                banks,
+            ),
+        )
+        // Background services, bound-services, broadcasts, content providers, and subprocesses must be ignored.
+        assertNull(ShizukuReturnRules.parseLaunchEvent(
+            "I am_proc_start: [0,11894,99094,com.alrajhiretailapp:shhifkulra:b.A,bound-service,{com.alrajhiretailapp/b.A}]",
+            banks,
+        ))
+        assertNull(ShizukuReturnRules.parseLaunchEvent(
+            "I am_proc_start: [0,9001,10372,com.alrajhiretailapp,service,{com.alrajhiretailapp/.SyncService}]",
+            banks,
+        ))
+        assertNull(ShizukuReturnRules.parseLaunchEvent(
+            "I am_proc_start: [0,9002,10372,com.alrajhiretailapp,content provider,{com.alrajhiretailapp/.Prov}]",
+            banks,
+        ))
+        assertNull(ShizukuReturnRules.parseLaunchEvent(
+            "I am_proc_start: [0,9003,10372,com.alrajhiretailapp,broadcast,{com.alrajhiretailapp/.Rec}]",
+            banks,
+        ))
+        // Activity window events also trigger proactive bank foreground event.
+        assertEquals(
+            ShizukuReturnRules.BankEvent.BankForeground("com.alrajhiretailapp"),
+            ShizukuReturnRules.parseLaunchEvent(
+                "I wm_resume_activity: [0,123,456,com.alrajhiretailapp/.MainActivity]",
+                banks,
+            ),
+        )
+        assertEquals(
+            ShizukuReturnRules.BankEvent.BankForeground("com.alinma"),
+            ShizukuReturnRules.parseLaunchEvent(
+                "I wm_create_activity: [0,1,2,com.alinma/.MainActivity,android.intent.action.MAIN,NULL,NULL,0]",
+                banks,
+            ),
+        )
+        // Screen toggles track awake/asleep.
+        assertEquals(ShizukuReturnRules.BankEvent.ScreenWake(false), ShizukuReturnRules.parseLaunchEvent("I screen_toggled: 0", banks))
+        assertEquals(ShizukuReturnRules.BankEvent.ScreenWake(true), ShizukuReturnRules.parseLaunchEvent("I screen_toggled: 1", banks))
+        // Unrelated apps ignored.
+        assertNull(ShizukuReturnRules.parseLaunchEvent("I wm_resume_activity: [0,1,2,com.whatsapp/.Main,]", banks))
+        assertNull(ShizukuReturnRules.parseLaunchEvent("", banks))
+    }
 }

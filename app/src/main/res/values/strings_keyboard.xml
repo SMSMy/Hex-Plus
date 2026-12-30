@@ -226,4 +226,22 @@
     <string name="coach_tip_services_hub">Tip: tap ◎ for Services — clipboard, Fix layout, calculator, and more</string>
     <string name="coach_tip_hold_key_hints">Tip: hold a letter key for hamzas, digits, and symbols</string>
     <string name="coach_tip_inline_calc">Tip: type 25+17 and tap = in the strip to insert the result</string>
+    <!-- 0.3.9-plus keyboard additions -->
+    <string name="services_phone_keyboard">Phone keyboard</string>
+    <string name="services_incognito">Incognito</string>
+    <string name="services_incognito_on">Incognito ON</string>
+    <string name="incognito_badge_short">Incognito</string>
+    <string name="incognito_badge_label">Incognito mode active — tap to turn off</string>
+    <string name="clipboard_filter_all">All</string>
+    <string name="clipboard_filter_links">Links</string>
+    <string name="clipboard_filter_numbers">Numbers</string>
+    <string name="clipboard_filter_text">Text</string>
+    <string name="clipboard_filter_images">Images</string>
+    <string name="clipboard_filter_empty">No items match this filter</string>
+    <string name="keyboard_clipboard_add_title">Add text manually</string>
+    <string name="keyboard_clipboard_add_hint">Type text to save in clipboard…</string>
+    <string name="keyboard_clipboard_add_save">Save</string>
+    <string name="keyboard_clipboard_add_save_pin">Save &amp; pin</string>
+    <string name="coach_tip_space_vertical">Tip: swipe the space bar down to hide the keyboard, or up to open Clipboard</string>
+    <string name="coach_tip_shape_gestures">Tip: use two fingers on the keyboard to split, dock one-handed, or switch sides</string>
 </resources>

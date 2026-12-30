@@ -1131,4 +1131,44 @@
     <string name="help_keyboard_shape_title">الكيبورد بيد واحدة والمقسّم</string>
     <string name="help_keyboard_shape_body">بدّل شكل الكيبورد مباشرةً بإصبعين على لوحة المفاتيح: أبعِد إصبعين للتقسيم أو للتوسيع إلى كامل العرض، وضمّهما للدمج أو الانتقال إلى وضع اليد الواحدة مع لوحة لمس للمؤشر، واسحبهما أفقيًا للتبديل بين اليمين واليسار. ويمكنك أيضًا الضغط على أزرار الأشكال المختصرة أعلى قائمة الخدمات أو اختيار الشكل وإيقاف الإيماءات من الإعدادات › لوحة المفاتيح › شكل لوحة المفاتيح (أو الثيمات). كما يعمل سحب مسافة تبديل اللغة داخل شريط البحث في الحافظة.</string>
     <string name="help_keyboard_shape_kw">يد واحدة مقسّم كيبورد مسافة مؤشر شكل أصابع pinch spread</string>
+
+    <!-- 0.3.9-plus: التباين العالي، حجم خط المفاتيح، 7 أوضاع للشريط العلوي، لقطات SAF، فلاتر الحافظة والأسرار، تحويلات التحديد، التخفي، إيماءات المسافة الرأسية -->
+    <string name="theme_high_contrast">تباين عالٍ</string>
+    <string name="key_text_scale_title">حجم خط المفاتيح</string>
+    <string name="key_text_scale_100">100%</string>
+    <string name="key_text_scale_115">115%</string>
+    <string name="key_text_scale_130">130%</string>
+    <string name="idle_bar_numbers_between_words">الأرقام بين الكلمات</string>
+    <string name="idle_bar_numbers_between_words_detail">تظهر الأرقام عند السكون وبعد المسافة؛ وتظهر الاقتراحات أثناء كتابة الكلمة فقط ثم تعود الأرقام.</string>
+    <string name="idle_bar_numbers_idle_only">الأرقام في الفراغ فقط</string>
+    <string name="idle_bar_numbers_idle_only_detail">تظهر الأرقام فقط عندما يكون الحقل فارغًا؛ وتظهر توقعات الكلمة التالية بعد الكتابة أو المسافة.</string>
+    <string name="idle_bar_numbers_pinned">الأرقام دائمًا</string>
+    <string name="idle_bar_numbers_pinned_detail">إبقاء صف الأرقام ظاهرًا دائمًا فوق الاقتراحات (مع بقاء أولوية الشرائح العاجلة مثل الحاسبة والرمز والتحديد والتراجع).</string>
+    <string name="idle_bar_quick_keys_detail">إظهار المفاتيح السريعة المخصّصة عند السكون، والاقتراحات أثناء الكتابة.</string>
+    <string name="idle_bar_tools_detail">إظهار شريط الأدوات (الإيموجي، اللصق، الحافظة، الإعدادات، التراجع) عند السكون مع زر تبديل أثناء الاقتراحات.</string>
+    <string name="idle_bar_suggestions_detail">إظهار اقتراحات الكلمات وتوقعات الكلمة التالية فقط عند توفرها دون عناصر إضافية في السكون.</string>
+    <string name="idle_bar_no_bar">بلا شريط</string>
+    <string name="idle_bar_no_bar_detail">إخفاء الشريط العلوي لتوفير مساحة أكبر؛ مع ظهور مؤقت للرمز والحاسبة والتراجع وشريط التحديد وشارة التخفي عند الحاجة.</string>
+    <string name="space_swipe_vertical_title">سحب المسافة رأسيًا</string>
+    <string name="space_swipe_vertical_detail">اسحب مفتاح المسافة للأسفل لإخفاء الكيبورد، وللأعلى لفتح الحافظة (مُعطَّل في حقول كلمات المرور).</string>
+    <string name="clipboard_screenshots_title">إضافة لقطات الشاشة تلقائيًا</string>
+    <string name="clipboard_screenshots_detail">اختر مجلد لقطات الشاشة مرة واحدة عبر منتقي مجلدات أندرويد (وصول قراءة فقط عبر SAF دون صلاحية صور أو تخزين عامة). تُضاف اللقطات الجديدة لمدة 24 ساعة إلا إذا ثبّتها المستخدم.</string>
+    <string name="clipboard_screenshots_detail_ready">قراءة اللقطات الجديدة من المجلد المختار وإضافتها للحافظة لمدة 24 ساعة إلا إذا ثبّتها المستخدم.</string>
+    <string name="clipboard_screenshots_folder_title">مجلد لقطات الشاشة</string>
+    <string name="clipboard_screenshots_change">تغيير</string>
+    <string name="clipboard_screenshots_revoke_title">إيقاف وإلغاء صلاحية المجلد</string>
+    <string name="clipboard_screenshots_revoke_detail">إزالة صلاحية القراءة المحفوظة للمجلد المحدد وإيقاف استيراد اللقطات.</string>
+    <string name="clipboard_screenshots_pick_folder_first">افتح الإعدادات › الحافظة واختر مجلد لقطات الشاشة أولًا لتفعيل اللقطات التلقائية.</string>
+    <string name="clipboard_expire_sensitive_title">انتهاء البطاقات والآيبان بعد 24 ساعة</string>
+    <string name="clipboard_expire_sensitive_detail">تنتهي أرقام البطاقات والآيبان غير المثبّتة المنسوخة تلقائيًا بعد 24 ساعة إلا إذا ثبّتها المستخدم.</string>
+    <string name="clipboard_secret_pin_warning">تم رصد مفتاح أو رقم حساس — هل تريد التثبيت الدائم؟</string>
+    <string name="clipboard_secret_pin_confirm">تثبيت على أي حال</string>
+    <string name="selection_action_fix_layout">تصحيح تخطيط</string>
+    <string name="transform_strip_diacritics">بلا تشكيل</string>
+    <string name="transform_strip_tatweel">بلا تطويل</string>
+    <string name="transform_normalize_spaces">توحيد المسافات</string>
+    <string name="settings_privacy_incognito">وضع التخفي المؤقت (من شبكة الخدمات) يوقف تعلّم الكلمات وحفظ الحافظة ولقطات الشاشة وملفات التطبيقات وجميع طلبات الذكاء الاصطناعي خلال الجلسة الحالية حتى إيقافه أو إعادة تشغيل الكيبورد. أما لقطات الشاشة التلقائية عبر SAF فتقرأ فقط المجلد الذي تختاره صراحةً بصلاحية قراءة فقط ولا تطلب صلاحيات صور أو تخزين عامة.</string>
+    <string name="help_gestures_guide_title">دليل الإيماءات</string>
+    <string name="help_gestures_guide_body">• سحب مفتاح المسافة أفقيًا: تبديل العربية/الإنجليزية (أو تحريك المؤشر حسب الإعداد). • سحب المسافة للأسفل: إخفاء الكيبورد. • سحب المسافة للأعلى: فتح الحافظة (مُعطَّل في حقول كلمات المرور). • الضغط المطوّل على المسافة: لوحة لمس تحريك المؤشر (أو الإملاء حسب إعداد المسافة). • إيماءات الإصبعين على الكيبورد: أبعد للتقسيم/التوسيع، ضم للدمج/اليد الواحدة، واسحب جانبيًا لتبديل اليد. • الضغط المطوّل على أي حرف: الهمزات والأرقام والرموز والترقيم. • سحب زر الحذف يسارًا: حذف الكلمات أو الحروف.</string>
+    <string name="help_gestures_guide_kw">إيماءات دليل مسافة فوق تحت كيبورد تقسيم يد واحدة إخفاء حافظة</string>
 </resources>

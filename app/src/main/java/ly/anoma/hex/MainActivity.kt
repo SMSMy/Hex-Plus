@@ -113,6 +113,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private val pickScreenshotsFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            ly.anoma.hex.keyboard.ScreenshotWatcher.takePersistedReadGrant(this, uri)
+            typing.clipboardScreenshotsUri = uri.toString()
+            ly.anoma.hex.keyboard.ScreenshotWatcher.markEnabledNow(this)
+            typing.clipboardScreenshots = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,7 +166,8 @@ class MainActivity : ComponentActivity() {
                     askNotificationPermission = ::requestNotificationPermission,
                     notificationRevision = notificationRevision,
                     startPage = startPage,
-                    importModel = { importModel.launch(arrayOf("*/*")) })
+                    importModel = { importModel.launch(arrayOf("*/*")) },
+                    pickScreenshotsFolder = { runCatching { pickScreenshotsFolder.launch(null) } })
                 else SetupScreen(page, setup, ::go, ::askForMic,
                     enable = { enabling = true; startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     choose = { imm.showInputMethodPicker() }, model = model, download = ::downloadModel, rowAction = ::modelRowAction,

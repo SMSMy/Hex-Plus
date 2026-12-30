@@ -15,7 +15,7 @@ class SelectionToolsAndHubTest {
         )
         assertEquals(
             listOf(
-                SelectionAction.Fix, SelectionAction.Translate, SelectionAction.Assistant,
+                SelectionAction.FixLayout, SelectionAction.Fix, SelectionAction.Translate, SelectionAction.Assistant,
                 SelectionAction.Copy, SelectionAction.Cut, SelectionAction.Paste, SelectionAction.Clipboard,
             ),
             normal,
@@ -54,8 +54,11 @@ class SelectionToolsAndHubTest {
 
     @Test fun servicesHubOrderAndQuickKeysCodecAndLimits() {
         assertEquals(ServicesHubConfig.DEFAULT_ORDER, ServicesHubConfig.decodeOrder(null))
+        assertTrue(ServiceCardId.PhoneKeyboard in ServicesHubConfig.DEFAULT_ORDER)
+        assertTrue(ServiceCardId.Incognito in ServicesHubConfig.DEFAULT_ORDER)
+        val originalIdx = ServicesHubConfig.DEFAULT_ORDER.indexOf(ServiceCardId.HideKeyboard)
         val moved = ServicesHubConfig.move(ServicesHubConfig.DEFAULT_ORDER, ServiceCardId.HideKeyboard, up = true)
-        assertEquals(ServiceCardId.HideKeyboard, moved[moved.lastIndex - 1])
+        assertEquals(ServiceCardId.HideKeyboard, moved[originalIdx - 1])
         val encodedOrder = ServicesHubConfig.encodeOrder(moved)
         assertEquals(moved, ServicesHubConfig.decodeOrder(encodedOrder))
 

@@ -75,6 +75,7 @@ private val HELP_ENTRIES: List<HelpEntry> = listOf(
     HelpEntry("clipboard_search", R.string.help_cat_clipboard, R.string.help_clipboard_search_title, R.string.help_clipboard_search_body, R.string.help_clipboard_search_kw),
     HelpEntry("backup_widget", R.string.help_cat_clipboard, R.string.help_backup_widget_title, R.string.help_backup_widget_body, R.string.help_backup_widget_kw),
     // 4. Services hub & quick tools
+    HelpEntry("gestures_guide", R.string.help_cat_typing, R.string.help_gestures_guide_title, R.string.help_gestures_guide_body, R.string.help_gestures_guide_kw),
     HelpEntry("services_hub", R.string.help_cat_tools, R.string.help_services_hub_title, R.string.help_services_hub_body, R.string.help_services_hub_kw),
     HelpEntry("selection_enter", R.string.help_cat_tools, R.string.help_selection_and_enter_title, R.string.help_selection_and_enter_body, R.string.help_selection_and_enter_kw),
     HelpEntry("inline_calc", R.string.help_cat_tools, R.string.help_inline_calc_title, R.string.help_inline_calc_body, R.string.help_inline_calc_kw),

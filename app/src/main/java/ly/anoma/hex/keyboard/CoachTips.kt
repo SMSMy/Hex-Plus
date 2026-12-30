@@ -7,6 +7,8 @@ import ly.anoma.hex.R
 internal enum class CoachTip(val key: String, val messageRes: Int) {
     SpaceLanguage("space_language", R.string.coach_tip_space_language),
     SpaceCursor("space_cursor", R.string.coach_tip_space_cursor),
+    SpaceVertical("space_vertical", R.string.coach_tip_space_vertical),
+    ShapeGestures("shape_gestures", R.string.coach_tip_shape_gestures),
     ServicesHub("services_hub", R.string.coach_tip_services_hub),
     HoldKeyHints("hold_key_hints", R.string.coach_tip_hold_key_hints),
     InlineCalc("inline_calc", R.string.coach_tip_inline_calc);

@@ -13,6 +13,7 @@ import ly.anoma.hex.keyboard.HoldDelay
 import ly.anoma.hex.keyboard.IdleBarMode
 import ly.anoma.hex.keyboard.KeyClick
 import ly.anoma.hex.keyboard.KeyCornerStyle
+import ly.anoma.hex.keyboard.KeyTextScale
 import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardBottomSpace
 import ly.anoma.hex.keyboard.KeyboardFont
@@ -263,6 +264,18 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var clipboardImages: Boolean
         get() = prefs.getBoolean(CLIPBOARD_IMAGES, true)
         set(value) { prefs.edit().putBoolean(CLIPBOARD_IMAGES, value).apply() }
+    /** Auto-add new screenshots from user-selected SAF folder to Clipboard history (no READ_MEDIA_IMAGES). Off by default. */
+    var clipboardScreenshots: Boolean
+        get() = prefs.getBoolean(CLIPBOARD_SCREENSHOTS, false)
+        set(value) { prefs.edit().putBoolean(CLIPBOARD_SCREENSHOTS, value).apply() }
+    /** Persisted SAF tree URI for screenshot folder (kept local, never included in .hexbackup or AI agent). */
+    var clipboardScreenshotsUri: String
+        get() = prefs.getString(CLIPBOARD_SCREENSHOTS_URI, "").orEmpty()
+        set(value) { prefs.edit().putString(CLIPBOARD_SCREENSHOTS_URI, value).apply() }
+    /** Auto-expire unpinned card numbers / IBANs copied to clipboard after 24 hours. On by default. */
+    var clipboardExpireSensitive: Boolean
+        get() = prefs.getBoolean(CLIPBOARD_EXPIRE_SENSITIVE, true)
+        set(value) { prefs.edit().putBoolean(CLIPBOARD_EXPIRE_SENSITIVE, value).apply() }
     /** Predictive text / word suggestions strip for Arabic and English. On by default. */
     var predictiveText: Boolean
         get() = prefs.getBoolean(PREDICTIVE_TEXT, true)
@@ -306,6 +319,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var spaceSlide: SpaceSlide
         get() = SpaceSlide.of(prefs.getString(SPACE_SLIDE, null))
         set(value) { prefs.edit().putString(SPACE_SLIDE, value.key).apply() }
+    /** Settings › Keyboard › Vertical space bar swipe: swipe up for clipboard, down to hide keyboard. On by default. */
+    var spaceSwipeVertical: Boolean
+        get() = prefs.getBoolean(SPACE_SWIPE_VERTICAL, true)
+        set(value) { prefs.edit().putBoolean(SPACE_SWIPE_VERTICAL, value).apply() }
     /** Settings › Keyboard › Globe key in place of emoji: tap switches language, hold opens emoji. On by default. */
     var globeKey: Boolean
         get() = prefs.getBoolean(GLOBE_KEY, true)
@@ -418,6 +435,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var keyboardFont: KeyboardFont
         get() = KeyboardFont.of(prefs.getString(KEYBOARD_FONT, null))
         set(value) { prefs.edit().putString(KEYBOARD_FONT, value.key).apply() }
+    /** Keyboard › Themes: key label text scale (100% / 115% / 130%). */
+    var keyTextScale: KeyTextScale
+        get() = KeyTextScale.of(prefs.getString(KEY_TEXT_SCALE, null))
+        set(value) { prefs.edit().putString(KEY_TEXT_SCALE, value.key).apply() }
     /** Keyboard › Themes: what the idle strip shows when there are no active suggestions. */
     var idleBarMode: IdleBarMode
         get() = IdleBarMode.of(prefs.getString(IDLE_BAR_MODE, null))
@@ -563,6 +584,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val CLIPBOARD_HISTORY = "clipboardHistory"
         const val CLIPBOARD_RETENTION = "clipboardRetention"
         const val CLIPBOARD_IMAGES = "clipboardImages"
+        const val CLIPBOARD_SCREENSHOTS = "clipboardScreenshots"
+        const val CLIPBOARD_SCREENSHOTS_URI = "clipboardScreenshotsUri"
+        const val CLIPBOARD_EXPIRE_SENSITIVE = "clipboardExpireSensitive"
         const val PREDICTIVE_TEXT = "predictiveText"
         const val ARABIC_LEARN_WORDS = "arabicLearnWords"
         const val OFFER_COPIED = "offerCopied"
@@ -579,6 +603,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val HEX_KEY_LEFT = "hexKeyLeft"
         const val HOLD_SPACE = "holdSpace"
         const val SPACE_SLIDE = "spaceSlide"
+        const val SPACE_SWIPE_VERTICAL = "spaceSwipeVertical"
         const val GLOBE_KEY = "globeKey"
         const val VOLUME_IN_MENU = "volumeInMenu"
         const val RECENT_LANGUAGES_FIRST = "recentLanguagesFirst"
@@ -592,6 +617,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val KEY_CORNER_STYLE = "keyCornerStyle"
         const val KEY_SHADOW = "keyShadow"
         const val KEYBOARD_FONT = "keyboardFont"
+        const val KEY_TEXT_SCALE = "keyTextScale"
         const val IDLE_BAR_MODE = "idleBarMode"
         const val KEYBOARD_BOTTOM_SPACE = "keyboardBottomSpace"
         const val APP_PROFILES = "appProfiles"

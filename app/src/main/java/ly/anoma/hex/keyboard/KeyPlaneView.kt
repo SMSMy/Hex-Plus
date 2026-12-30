@@ -145,7 +145,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private var searchBar: EmojiSearchBar? = null
     private var search: EmojiSearchView? = null
     val searching get() = ime.engine.emojiQuery != null
-    private val typingInBar get() = searching || ime.engine.assistantQuery != null || ime.engine.clipboardQuery != null
+    private val typingInBar get() = searching || ime.engine.assistantQuery != null || ime.engine.clipboardQuery != null || ime.engine.clipboardAddQuery != null
     private var searchGrow = 0
     private var searchStrip = 0
     private val roll = Rollover()
@@ -165,6 +165,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         KeyboardMetrics.CURSOR_STEP * density,
         slop.toFloat(),
         KeyboardMetrics.LANGUAGE_START * density,
+        KeyboardMetrics.SPACE_VERTICAL_START * density,
     )
     private var cursorSlide: CursorSlide? = null
     private var spacePoint: KeyPoint? = null
@@ -352,7 +353,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     val idx = e.findPointerIndex(spacePointer)
                     if (v.isPressed && idx >= 0 && !talkingSpace) {
                         val mode = if (typingInBar) SpaceSlide.Language else ime.feedback.spaceSlide
-                        val move = spaceGesture.move(e.getX(idx), e.getY(idx), e.eventTime, mode)
+                        val verticalAllowed = !typingInBar && ime.feedback.spaceSwipeVertical && e.pointerCount == 1
+                        val move = spaceGesture.move(e.getX(idx), e.getY(idx), e.eventTime, mode, verticalAllowed)
                         if (!spaceGesture.still) removeCallbacks(holdSpace)
                         when (move) {
                             is SpaceMove.SwitchLanguage -> {
@@ -360,6 +362,21 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                                 CoachTips.markUsed(context, CoachTip.SpaceLanguage)
                                 ime.switchTypingLanguage()
                                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                            }
+                            is SpaceMove.SwipeDown -> {
+                                removeCallbacks(holdSpace)
+                                CoachTips.markUsed(context, CoachTip.SpaceVertical)
+                                tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                                ime.hideKeyboard()
+                            }
+                            is SpaceMove.SwipeUp -> {
+                                removeCallbacks(holdSpace)
+                                if (!ime.engine.secure) {
+                                    CoachTips.markUsed(context, CoachTip.SpaceVertical)
+                                    tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
+                                    if (ime.feedback.clipboardHistory) host.openClipboard()
+                                    else ime.freshLiveClip()?.let { ime.pasteLiveClip(it) }
+                                }
                             }
                             is SpaceMove.Cursor -> if (!typingInBar) {
                                 // After a hold the trackpad starts at the first whole character, not on a drift under one.

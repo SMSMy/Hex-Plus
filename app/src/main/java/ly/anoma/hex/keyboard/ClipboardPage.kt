@@ -32,25 +32,45 @@ internal class ClipboardPage(
     },
     private val cleanLinks: () -> Boolean = { false },
     private val openSearch: () -> Unit = {},
+    private val openAdd: () -> Unit = {},
     private val allowSearch: () -> Boolean = { true },
     private val redraw: () -> Unit,
 ) {
     /** The text or image path held for Pin/Delete/Hide, and whether Clear is asking. Reset when the page opens. */
     var holding: String? = null
     var clearing = false
+    var filter = ClipboardFilter.All
+    private var confirmingSecretPin: String? = null
     private val density = context.resources.displayMetrics.density
     private fun dp(n: Float) = (density * n).roundToInt()
     private fun s(id: Int) = context.getString(id)
 
+    fun reset() {
+        holding = null
+        clearing = false
+        filter = ClipboardFilter.All
+        confirmingSecretPin = null
+    }
+
     fun fill() {
-        val items = ClipboardHistory.items(context)
-        if (items.isEmpty()) {
+        val allItems = ClipboardHistory.items(context)
+        val items = ClipboardRules.filterByType(allItems, filter)
+        if (allowSearch() && !clearing) {
+            searchBar()
+            filterRow(allItems)
+        }
+        if (allItems.isEmpty()) {
             body.addView(text(s(R.string.keyboard_clipboard_empty), 14f, 450, paints.quiet).apply {
                 gravity = Gravity.CENTER; setPadding(dp(16f), dp(28f), dp(16f), dp(28f))
             }, LinearLayout.LayoutParams(-1, -2))
             return
         }
-        if (allowSearch()) searchBar()
+        if (items.isEmpty()) {
+            body.addView(text(s(R.string.clipboard_filter_empty), 14f, 450, paints.quiet).apply {
+                gravity = Gravity.CENTER; setPadding(dp(16f), dp(24f), dp(16f), dp(24f))
+            }, LinearLayout.LayoutParams(-1, -2))
+            return
+        }
         header(items.count { !it.pinned })
         val pinnedItems = items.filter { it.pinned }
         val pinnedCount = pinnedItems.size
@@ -65,6 +85,11 @@ internal class ClipboardPage(
 
     private fun searchBar() {
         fun shape(c: Int) = GradientDrawable().apply { cornerRadius = dp(18f).toFloat(); setColor(c) }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        }
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -76,7 +101,7 @@ internal class ClipboardPage(
                 addState(intArrayOf(), shape(paints.key))
             }
             setPadding(dp(12f), 0, dp(12f), 0)
-            setOnClickListener { holding = null; clearing = false; openSearch() }
+            setOnClickListener { holding = null; clearing = false; confirmingSecretPin = null; openSearch() }
         }
         pill.addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_action_search)
@@ -87,7 +112,63 @@ internal class ClipboardPage(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setPadding(dp(8f), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        body.addView(pill, LinearLayout.LayoutParams(-1, dp(38f)).apply {
+        row.addView(pill, LinearLayout.LayoutParams(0, dp(38f), 1f))
+        val addPill = text("+", 20f, 600, paints.accentInk).apply {
+            gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true
+            contentDescription = s(R.string.keyboard_clipboard_add_title)
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), shape(paints.accentPressed))
+                addState(intArrayOf(), shape(paints.accent))
+            }
+            setOnClickListener { holding = null; clearing = false; confirmingSecretPin = null; openAdd() }
+        }
+        row.addView(addPill, LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginStart = dp(6f) })
+        body.addView(row, LinearLayout.LayoutParams(-1, dp(38f)).apply {
+            val side = dp(KeyboardMetrics.SIDE + KeyboardMetrics.GAP / 2)
+            marginStart = side; marginEnd = side; bottomMargin = dp(4f)
+        })
+    }
+
+    private fun filterRow(allItems: List<CopiedText>) {
+        val scroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+        }
+        val chips = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LOCALE
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val entries = listOf(
+            ClipboardFilter.All to R.string.clipboard_filter_all,
+            ClipboardFilter.Links to R.string.clipboard_filter_links,
+            ClipboardFilter.Numbers to R.string.clipboard_filter_numbers,
+            ClipboardFilter.Text to R.string.clipboard_filter_text,
+            ClipboardFilter.Images to R.string.clipboard_filter_images,
+        )
+        for ((idx, pair) in entries.withIndex()) {
+            val (f, labelRes) = pair
+            val active = f == filter
+            val chip = text(s(labelRes), 12.5f, if (active) 600 else 450, if (active) paints.accentInk else paints.ink).apply {
+                gravity = Gravity.CENTER; isFocusable = true; includeFontPadding = false
+                setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(13f).toFloat()
+                    setColor(if (active) paints.accent else paints.key)
+                }
+                setOnClickListener {
+                    filter = f
+                    holding = null; clearing = false; confirmingSecretPin = null
+                    redraw()
+                }
+            }
+            chips.addView(chip, LinearLayout.LayoutParams(-2, dp(28f)).apply {
+                if (idx > 0) marginStart = dp(5f)
+            })
+        }
+        scroll.addView(chips)
+        body.addView(scroll, LinearLayout.LayoutParams(-1, dp(32f)).apply {
             val side = dp(KeyboardMetrics.SIDE + KeyboardMetrics.GAP / 2)
             marginStart = side; marginEnd = side; bottomMargin = dp(4f)
         })
@@ -277,10 +358,24 @@ internal class ClipboardPage(
             val actions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             fun add(labelRes: Int, act: () -> Unit) = actions.addView(action(labelRes) { act(); holding = null; redraw() },
                 LinearLayout.LayoutParams(0, dp(44f), 1f))
-            add(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin) {
-                if (item.isImage) ClipboardHistory.pinImage(context, item.imagePath!!, !item.pinned)
-                else ClipboardHistory.pin(context, item.text, !item.pinned)
-            }
+            val secret = if (!item.isImage && !item.hidden) SmartPaste.detectSecret(item.text) else null
+            actions.addView(action(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin) {
+                if (item.pinned) {
+                    if (item.isImage) ClipboardHistory.pinImage(context, item.imagePath!!, false)
+                    else ClipboardHistory.pin(context, item.text, false)
+                    holding = null
+                    confirmingSecretPin = null
+                } else if (secret != null) {
+                    confirmingSecretPin = key
+                    holding = key
+                } else {
+                    if (item.isImage) ClipboardHistory.pinImage(context, item.imagePath!!, true)
+                    else ClipboardHistory.pin(context, item.text, true)
+                    holding = null
+                    confirmingSecretPin = null
+                }
+                redraw()
+            }, LinearLayout.LayoutParams(0, dp(44f), 1f))
             add(if (item.hidden) R.string.keyboard_clipboard_show else R.string.keyboard_clipboard_hide) {
                 if (item.isImage) ClipboardHistory.setImageHidden(context, item.imagePath!!, !item.hidden)
                 else ClipboardHistory.setHidden(context, item.text, !item.hidden)
@@ -289,10 +384,34 @@ internal class ClipboardPage(
                 if (item.isImage) ClipboardHistory.deleteImage(context, item.imagePath!!)
                 else ClipboardHistory.delete(context, item.text)
             }
-            add(R.string.keyboard_clipboard_cancel) { }
+            add(R.string.keyboard_clipboard_cancel) { confirmingSecretPin = null }
             tile.addView(View(context).apply { setBackgroundColor(paints.rule) },
                 LinearLayout.LayoutParams(-1, maxOf(1, dp(0.5f))).apply { marginStart = dp(12f); marginEnd = dp(12f) })
             tile.addView(actions, LinearLayout.LayoutParams(-1, -2))
+            if (confirmingSecretPin == key && secret != null && !item.pinned) {
+                tile.addView(View(context).apply { setBackgroundColor(paints.rule) },
+                    LinearLayout.LayoutParams(-1, maxOf(1, dp(0.5f))).apply { marginStart = dp(12f); marginEnd = dp(12f) })
+                val warnRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12f), dp(6f), dp(4f), dp(6f))
+                }
+                warnRow.addView(text(s(R.string.clipboard_secret_pin_warning), 12f, 500, paints.accent).apply {
+                    maxLines = 2
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                warnRow.addView(action(R.string.clipboard_secret_pin_confirm) {
+                    ClipboardHistory.pin(context, item.text, true)
+                    holding = null
+                    confirmingSecretPin = null
+                    redraw()
+                })
+                warnRow.addView(action(R.string.keyboard_clipboard_cancel) {
+                    holding = null
+                    confirmingSecretPin = null
+                    redraw()
+                })
+                tile.addView(warnRow, LinearLayout.LayoutParams(-1, -2))
+            }
             if (item.pinned && pinnedCount >= 2 && (pinnedIndex > 0 || pinnedIndex in 0 until pinnedCount - 1)) {
                 tile.addView(View(context).apply { setBackgroundColor(paints.rule) },
                     LinearLayout.LayoutParams(-1, maxOf(1, dp(0.5f))).apply { marginStart = dp(12f); marginEnd = dp(12f) })

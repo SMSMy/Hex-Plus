@@ -268,10 +268,11 @@ internal object HexBackupStore {
     internal val ALLOWED_TYPING_KEYS: Set<String> = setOf(
         "layout", "arabicStyle", "arabicHarakatKey", "arabicKeyHints", "arabicLatinDigits", "arabicHamzaFix",
         "numberRow", "predictiveText", "arabicLearnWords", "keyColor", "keyCornerStyle", "keyShadow",
-        "keyboardFont", "idleBarMode", "keyboardBottomSpace", "servicesHubOrder", "quickBarKeys",
+        "keyboardFont", "keyTextScale", "idleBarMode", "keyboardBottomSpace", "servicesHubOrder", "quickBarKeys",
         "selectionTools", "translateLongPressEnter", "translateTarget", "appProfiles", "inlineCalculator",
-        "smartPasteCleanLinks", "coachTips", "spaceSlide", "holdSpace", "globeKey", "hexKeyLeft",
+        "smartPasteCleanLinks", "coachTips", "spaceSlide", "spaceSwipeVertical", "holdSpace", "globeKey", "hexKeyLeft",
         "keyboardHeight", "holdDelay", "autoCapitalize", "autocorrect", "spatial", "swipe", "popups", "haptics",
+        "clipboardExpireSensitive",
     )
     internal val ALLOWED_SPEECH_KEYS: Set<String> = setOf(
         "style", "spoken", "clean", "translation", "lowercase", "endWithPeriod", "formatLists",

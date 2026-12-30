@@ -9,10 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemesTest {
-    @Test fun allSevenModernAndSevenClassicThemesExistAndResolveInDarkAndLight() {
-        assertEquals(7, KeyColor.modernThemes.size)
+    @Test fun allEightModernAndSevenClassicThemesExistAndResolveInDarkAndLight() {
+        assertEquals(8, KeyColor.modernThemes.size)
         assertEquals(7, KeyColor.classicColors.size)
-        assertEquals(14, KeyColor.entries.size)
+        assertEquals(15, KeyColor.entries.size)
         for (theme in KeyColor.entries) {
             for (dark in listOf(true, false)) {
                 val sysBg = if (dark) 0xFF1C1C1E.toInt() else 0xFFE5E8EC.toInt()
@@ -112,8 +112,20 @@ class ThemesTest {
         assertTrue(KeyboardFont.of(null).usePlex)
         assertEquals("plex", KeyboardFont.of("plex").key)
         assertFalse(KeyboardFont.of("system").usePlex)
-        assertEquals(IdleBarMode.Numbers, IdleBarMode.of(null))
+        assertEquals(IdleBarMode.NumbersBetweenWords, IdleBarMode.of(null))
+        assertEquals(IdleBarMode.NumbersBetweenWords, IdleBarMode.of("numbers"))
+        assertEquals(IdleBarMode.NumbersBetweenWords, IdleBarMode.of("numbers_between_words"))
+        assertEquals(IdleBarMode.NumbersIdleOnly, IdleBarMode.of("numbers_idle_only"))
+        assertEquals(IdleBarMode.NumbersPinned, IdleBarMode.of("numbers_pinned"))
+        assertEquals(IdleBarMode.QuickKeys, IdleBarMode.of("quick_keys"))
         assertEquals(IdleBarMode.Tools, IdleBarMode.of("tools"))
+        assertEquals(IdleBarMode.Suggestions, IdleBarMode.of("suggestions"))
+        assertEquals(IdleBarMode.NoBar, IdleBarMode.of("no_bar"))
+        assertEquals(7, IdleBarMode.entries.size)
+        assertEquals(KeyTextScale.Normal, KeyTextScale.of(null))
+        assertEquals(1.0f, KeyTextScale.of("normal").factor, 0.001f)
+        assertEquals(1.15f, KeyTextScale.of("large").factor, 0.001f)
+        assertEquals(1.30f, KeyTextScale.of("extra_large").factor, 0.001f)
         assertEquals(KeyboardBottomSpace.Compact, KeyboardBottomSpace.of(null))
         assertEquals(14f, KeyboardBottomSpace.of("comfortable").extraDp, 0.01f)
     }
@@ -124,14 +136,44 @@ class ThemesTest {
         assertTrue(prefs.hexKeyLeft)
         assertTrue(prefs.keyShadow)
         assertEquals(KeyboardFont.Plex, prefs.keyboardFont)
-        assertEquals(IdleBarMode.Numbers, prefs.idleBarMode)
+        assertEquals(KeyTextScale.Normal, prefs.keyTextScale)
+        assertEquals(IdleBarMode.NumbersBetweenWords, prefs.idleBarMode)
         assertEquals(KeyboardBottomSpace.Compact, prefs.keyboardBottomSpace)
         assertEquals(KeyCornerStyle.Balanced, prefs.keyCornerStyle)
         assertTrue(prefs.appProfiles)
         assertTrue(prefs.inlineCalculator)
         assertFalse(prefs.smartPasteCleanLinks)
         assertTrue(prefs.shareToClipboard)
+        assertTrue(prefs.spaceSwipeVertical)
+        assertFalse(prefs.clipboardScreenshots)
+        assertTrue(prefs.clipboardExpireSensitive)
         prefs.keyColor = KeyColor.Emerald
         assertEquals(KeyColor.Emerald, prefs.drawnKeyColor)
+    }
+
+    @Test fun highContrastThemeMeetsWcag7To1InDarkAndLight() {
+        assertEquals(KeyColor.HighContrast, KeyColor.of("high_contrast"))
+        fun relLum(argb: Int): Double {
+            fun ch(v: Int): Double {
+                val s = v / 255.0
+                return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * ch((argb ushr 16) and 0xFF) +
+                0.7152 * ch((argb ushr 8) and 0xFF) +
+                0.0722 * ch(argb and 0xFF)
+        }
+        fun contrast(a: Int, b: Int): Double {
+            val l1 = maxOf(relLum(a), relLum(b))
+            val l2 = minOf(relLum(a), relLum(b))
+            return (l1 + 0.05) / (l2 + 0.05)
+        }
+        for (dark in listOf(true, false)) {
+            val p = KeyColor.HighContrast.palette(dark)!!
+            assertTrue("ink/bg WCAG 7:1 dark=$dark got ${contrast(p.ink, p.background)}", contrast(p.ink, p.background) >= 7.0)
+            assertTrue("ink/key WCAG 7:1 dark=$dark got ${contrast(p.ink, p.key)}", contrast(p.ink, p.key) >= 7.0)
+            assertTrue("ink/modifier WCAG 7:1 dark=$dark got ${contrast(p.ink, p.modifier)}", contrast(p.ink, p.modifier) >= 7.0)
+            assertTrue("accentInk/accent WCAG 7:1 dark=$dark got ${contrast(p.accentInk, p.accent)}", contrast(p.accentInk, p.accent) >= 7.0)
+            assertTrue("servicesInk/servicesBg WCAG 7:1 dark=$dark got ${contrast(p.servicesInk, p.servicesBg)}", contrast(p.servicesInk, p.servicesBg) >= 7.0)
+        }
     }
 }

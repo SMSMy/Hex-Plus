@@ -24,13 +24,13 @@ class AiSettingsAgentTest {
 
     @Test fun catalogCoversEveryWhitelistedSettingAndNeverExposesSecretsOrForeignLanguages() {
         assertEquals(SettingId.entries.size, SettingsCatalog.specs.size)
-        assertEquals(66, SettingId.entries.size)
+        assertEquals(70, SettingId.entries.size)
         val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
         for (id in SettingId.entries) {
             assertTrue("Prompt missing ${id.id}", prompt.contains("- ${id.id} |"))
         }
         // Never expose sensitive settings or foreign languages as modifiable catalog entries.
-        for (forbidden in listOf("api_key", "base_url", "custom_base_url", "provider", "model", "french", "german", "korean", "spanish", "japanese")) {
+        for (forbidden in listOf("api_key", "base_url", "custom_base_url", "provider", "model", "clipboard_screenshots_uri", "french", "german", "korean", "spanish", "japanese")) {
             assertFalse("Catalog unexpectedly exposes $forbidden", SettingsCatalog.byId.containsKey(forbidden))
             assertFalse("Prompt catalog unexpectedly lists $forbidden", prompt.contains("- $forbidden |"))
         }
@@ -534,5 +534,44 @@ class AiSettingsAgentTest {
         val apply = AiSettingsAgent.parsePlan(applyJson, baseSnapshot()) as SettingsPlanResult.Valid
         assertEquals(SettingsPlanStatus.Ready, apply.status)
         assertTrue(apply.quickReplies.isEmpty())
+    }
+
+    @Test fun parsesNew039SettingsAndRejectsClipboardScreenshotsUri() {
+        val raw = """
+            {
+              "status": "apply",
+              "reply": "تم تفعيل الثيم عالي التباين وخيارات شريط الأرقام.",
+              "changes": [
+                {"id": "idle_bar_mode", "value": "numbers_between_words"},
+                {"id": "key_color", "value": "high_contrast"},
+                {"id": "key_text_scale", "value": "extra_large"},
+                {"id": "space_swipe_vertical", "value": false},
+                {"id": "clipboard_screenshots", "value": true},
+                {"id": "clipboard_expire_sensitive", "value": true},
+                {"id": "clipboard_screenshots_uri", "value": "content://com.android.providers.media.documents/tree/primary%3APictures%2FScreenshots"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = AiSettingsAgent.parsePlan(raw, baseSnapshot()) as SettingsPlanResult.Valid
+        assertEquals(SettingsPlanStatus.Ready, parsed.status)
+        assertEquals(1, parsed.rejectedCount)
+        val byId = parsed.changes.associate { it.id to it.to }
+        assertEquals(6, byId.size)
+        assertEquals(SettingValue.Choice("numbers_between_words"), byId[SettingId.IdleBarMode])
+        assertEquals(SettingValue.Choice("high_contrast"), byId[SettingId.KeyColor])
+        assertEquals(SettingValue.Choice("extra_large"), byId[SettingId.KeyTextScale])
+        assertEquals(SettingValue.Bool(false), byId[SettingId.SpaceSwipeVertical])
+        assertEquals(SettingValue.Bool(true), byId[SettingId.ClipboardScreenshots])
+        assertEquals(SettingValue.Bool(true), byId[SettingId.ClipboardExpireSensitive])
+
+        val snapWithMode = baseSnapshot() + (SettingId.IdleBarMode to SettingValue.Choice("numbers_between_words"))
+        for (mode in listOf("numbers_idle_only", "numbers_pinned", "quick_keys", "tools", "suggestions", "no_bar")) {
+            val rawMode = """
+                {"status":"apply","reply":"ok","changes":[{"id":"idle_bar_mode","value":"$mode"}]}
+            """.trimIndent()
+            val parsedMode = AiSettingsAgent.parsePlan(rawMode, snapWithMode) as SettingsPlanResult.Valid
+            assertEquals(1, parsedMode.changes.size)
+            assertEquals(mode, (parsedMode.changes[0].to as SettingValue.Choice).value)
+        }
     }
 }

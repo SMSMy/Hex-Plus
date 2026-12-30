@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
  * on the left) while English reads left-to-right, instead of inheriting the keyboard plane's forced LTR direction. */
 internal class SpeechMenu(context: Context, private val ime: HexKeyboard, private val paints: KeyPaints,
                           private val title: (String) -> Unit, private val close: () -> Unit,
-                          private val openClipboardSearch: () -> Unit = {}) : ScrollView(context) {
+                          private val openClipboardSearch: () -> Unit = {},
+                          private val openClipboardAdd: () -> Unit = {}) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
         Engine(R.string.keyboard_menu_engine),
@@ -58,6 +59,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
         loadThumbnail = ime::loadClipboardThumbnail,
         cleanLinks = { ime.feedback.smartPasteCleanLinks },
         openSearch = openClipboardSearch,
+        openAdd = openClipboardAdd,
         allowSearch = { !ime.engine.secure },
         redraw = { show(Page.Clipboard) },
     )
@@ -102,7 +104,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard, privat
     /** More characters came from a key, so going back leaves the menu. */
     fun back() { if (page == Page.Home || page == Page.Accents || page == Page.Clipboard && direct) close() else home() }
     fun clipboardPage(direct: Boolean) {
-        this.direct = direct; clipboard.holding = null; clipboard.clearing = false; show(Page.Clipboard)
+        this.direct = direct; clipboard.reset(); show(Page.Clipboard)
     }
 
     private fun show(next: Page) {

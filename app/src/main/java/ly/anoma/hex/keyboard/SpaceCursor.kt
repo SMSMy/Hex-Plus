@@ -21,6 +21,8 @@ internal enum class SpaceSlide(val key: String) {
 internal sealed class SpaceMove {
     data class Cursor(val characters: Int) : SpaceMove()
     data object SwitchLanguage : SpaceMove()
+    data object SwipeDown : SpaceMove()
+    data object SwipeUp : SpaceMove()
 }
 
 /** Toggles between Arabic and English keyboard layouts (Hex AR supports English and Arabic only). */
@@ -37,6 +39,7 @@ internal class SpaceGesture(
     private val step: Float,
     private val stillSlop: Float,
     private val languageStart: Float = start,
+    private val verticalStart: Float = 0f,
 ) {
     companion object { const val QUICK_MS = 180L }
     var sliding = false
@@ -47,6 +50,9 @@ internal class SpaceGesture(
     /** A horizontal slide switched the keyboard language during this touch. */
     var switched = false
         private set
+    /** A vertical swipe triggered hide keyboard (down) or open clipboard (up) during this touch. */
+    var verticalSwiped = false
+        private set
     private var originX = 0f
     private var lastX = 0f
     private var originY = 0f
@@ -54,7 +60,7 @@ internal class SpaceGesture(
     private var moved = 0f
 
     fun down(x: Float, y: Float, time: Long) {
-        sliding = false; held = false; switched = false
+        sliding = false; held = false; switched = false; verticalSwiped = false
         originX = x; lastX = x; originY = y; downAt = time; moved = 0f
     }
 
@@ -63,13 +69,21 @@ internal class SpaceGesture(
         (move(x, y, time, SpaceSlide.Cursor) as? SpaceMove.Cursor)?.characters
 
     /** The finger moved in [mode]: moves cursor when held (trackpad) or in [SpaceSlide.Cursor],
-     * or switches language once per touch on a clear horizontal slide in [SpaceSlide.Language]. */
-    fun move(x: Float, y: Float, time: Long, mode: SpaceSlide): SpaceMove? {
+     * switches language once per touch on a clear horizontal slide in [SpaceSlide.Language],
+     * or triggers vertical SwipeDown/SwipeUp when [verticalEnabled] and angle exceeds 1.5× horizontal. */
+    fun move(x: Float, y: Float, time: Long, mode: SpaceSlide, verticalEnabled: Boolean = false): SpaceMove? {
         val dx = x - originX
         val dy = y - originY
         lastX = x
         if (held) return SpaceMove.Cursor(dx.sign.toInt() * (abs(dx) / step).toInt())
         moved = maxOf(moved, abs(dx), abs(dy))
+        if (verticalEnabled && verticalStart > 0f && !verticalSwiped && !sliding && !switched &&
+            abs(dy) >= verticalStart && abs(dy) > abs(dx) * 1.5f) {
+            verticalSwiped = true
+            switched = true
+            sliding = true
+            return if (dy > 0f) SpaceMove.SwipeDown else SpaceMove.SwipeUp
+        }
         if (mode == SpaceSlide.Language) {
             if (!switched && abs(dx) >= languageStart && abs(dx) > abs(dy) * 1.5f) {
                 switched = true

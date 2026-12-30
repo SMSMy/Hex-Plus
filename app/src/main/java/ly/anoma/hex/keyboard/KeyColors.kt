@@ -28,14 +28,34 @@ internal enum class KeyboardFont(val key: String, val label: Int, val usePlex: B
 }
 
 /** What the idle top strip shows when there are no active suggestions. */
-internal enum class IdleBarMode(val key: String, val label: Int) {
-    Numbers("numbers", R.string.idle_bar_numbers),
-    QuickKeys("quick_keys", R.string.idle_bar_quick_keys),
-    Tools("tools", R.string.idle_bar_tools),
-    Suggestions("suggestions", R.string.idle_bar_suggestions);
+internal enum class IdleBarMode(val key: String, val label: Int, val detail: Int) {
+    NumbersBetweenWords("numbers_between_words", R.string.idle_bar_numbers_between_words, R.string.idle_bar_numbers_between_words_detail),
+    NumbersIdleOnly("numbers_idle_only", R.string.idle_bar_numbers_idle_only, R.string.idle_bar_numbers_idle_only_detail),
+    NumbersPinned("numbers_pinned", R.string.idle_bar_numbers_pinned, R.string.idle_bar_numbers_pinned_detail),
+    QuickKeys("quick_keys", R.string.idle_bar_quick_keys, R.string.idle_bar_quick_keys_detail),
+    Tools("tools", R.string.idle_bar_tools, R.string.idle_bar_tools_detail),
+    Suggestions("suggestions", R.string.idle_bar_suggestions, R.string.idle_bar_suggestions_detail),
+    NoBar("no_bar", R.string.idle_bar_no_bar, R.string.idle_bar_no_bar_detail);
+
+    val isNumbersMode: Boolean
+        get() = this == NumbersBetweenWords || this == NumbersIdleOnly || this == NumbersPinned
 
     companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Numbers
+        fun of(key: String?): IdleBarMode = when (key) {
+            "numbers" -> NumbersBetweenWords
+            else -> entries.firstOrNull { it.key == key } ?: NumbersBetweenWords
+        }
+    }
+}
+
+/** Key label text scale for accessibility (100% / 115% / 130%), guarded by KeyLabels against clipping. */
+internal enum class KeyTextScale(val key: String, val label: Int, val factor: Float) {
+    Normal("normal", R.string.key_text_scale_100, 1.0f),
+    Large("large", R.string.key_text_scale_115, 1.15f),
+    ExtraLarge("extra_large", R.string.key_text_scale_130, 1.30f);
+
+    companion object {
+        fun of(key: String?): KeyTextScale = entries.firstOrNull { it.key == key } ?: Normal
     }
 }
 
@@ -230,6 +250,27 @@ internal enum class KeyColor(
     ),
     Dynamic(
         "dynamic", R.string.theme_dynamic, modern = true,
+    ),
+    HighContrast(
+        "high_contrast", R.string.theme_high_contrast, modern = true,
+        darkPalette = ThemePalette(
+            dark = true,
+            background = opaque(0x000000), key = opaque(0x1A1A1A), modifier = opaque(0x2B2B2B),
+            space = opaque(0x1A1A1A), pressed = opaque(0x4A4A4A), ink = opaque(0xFFFFFF),
+            quiet = opaque(0xE5E5E5), spaceQuiet = opaque(0xE5E5E5), popup = opaque(0x1A1A1A),
+            popupRim = opaque(0xFFFFFF), choice = opaque(0xFFFFFF), choiceInk = opaque(0x000000),
+            accent = opaque(0xFFD600), accentPressed = opaque(0xE5C000), accentInk = opaque(0x000000),
+            servicesBg = opaque(0xFFFFFF), servicesInk = opaque(0x000000), accentReturn = true,
+        ),
+        lightPalette = ThemePalette(
+            dark = false,
+            background = opaque(0xFFFFFF), key = opaque(0xF2F2F2), modifier = opaque(0xDCDCDC),
+            space = opaque(0xF2F2F2), pressed = opaque(0xC2C2C2), ink = opaque(0x000000),
+            quiet = opaque(0x141414), spaceQuiet = opaque(0x141414), popup = Color.WHITE,
+            popupRim = opaque(0x000000), choice = opaque(0x000000), choiceInk = Color.WHITE,
+            accent = opaque(0x084298), accentPressed = opaque(0x063270), accentInk = Color.WHITE,
+            servicesBg = opaque(0x000000), servicesInk = Color.WHITE, accentReturn = true,
+        ),
     ),
 
     // --- Legacy classic key colours (kept for backward compatibility) ---
@@ -449,6 +490,7 @@ internal class KeyPaints(
     val cornerDp: Float = KeyCornerStyle.Balanced.cornerDp,
     val keyShadow: Boolean = true,
     val usePlexFont: Boolean = true,
+    val textScale: Float = 1.0f,
 ) {
     private val systemDark: Boolean = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES

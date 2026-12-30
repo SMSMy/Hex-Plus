@@ -19,8 +19,10 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import java.io.File
+import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.MainActivity
@@ -97,6 +99,39 @@ internal object Diagnostics {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, THREAD) }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var jobs = 0L
+
+    /** Lightweight in-memory ring buffer of bank/Shizuku timing codes (codes and durations ONLY: zero package names, zero text). */
+    internal data class BankDiagEntry(val uptimeMs: Long, val code: String, val durationMs: Long? = null)
+
+    private val bankDiagLock = Any()
+    private val bankDiagLog = ArrayDeque<BankDiagEntry>(24)
+    private val bootUptimeMs = System.currentTimeMillis()
+
+    fun recordBankEvent(code: String, durationMs: Long? = null) {
+        val safeCode = code.filter { it.isLetterOrDigit() || it == '_' || it == '-'.code.toChar() }.take(32)
+        if (safeCode.isEmpty()) return
+        val now = System.currentTimeMillis()
+        synchronized(bankDiagLock) {
+            if (bankDiagLog.size >= 24) bankDiagLog.removeFirst()
+            bankDiagLog.addLast(BankDiagEntry(now - bootUptimeMs, safeCode, durationMs))
+        }
+    }
+
+    fun bankEventLines(): String {
+        val snapshot = synchronized(bankDiagLock) { bankDiagLog.toList() }
+        if (snapshot.isEmpty()) return "Bank timing log: none"
+        return buildString {
+            append("Bank timing log (codes and durations only, in memory):\n")
+            for (e in snapshot) {
+                val dur = e.durationMs?.let { " (${it} ms)" } ?: ""
+                append("  +${e.uptimeMs} ms  ${e.code}$dur\n")
+            }
+        }.trimEnd()
+    }
+
+    fun clearBankEventsForTest() {
+        synchronized(bankDiagLock) { bankDiagLog.clear() }
+    }
 
     val busy get() = app.value is Speed.Running || keyboard.value is Speed.Running
 
@@ -641,6 +676,7 @@ internal fun report(facts: List<String>?, app: Diagnostics.Speed, keyboard: Diag
     append("Hex diagnostics\n")
     facts?.forEach { append(it).append('\n') }
     if (taps != null) append(taps).append('\n')
+    append(Diagnostics.bankEventLines()).append('\n')
     append('\n').append(lastDictationLines(last))
     for ((title, speed) in listOf("Speed test in the app" to app, "Speed test in the keyboard, open in another app" to keyboard)) {
         append('\n').append(title).append(": ")

@@ -79,9 +79,9 @@ target_link_options(hexenglish PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 add_custom_command(TARGET hexenglish POST_BUILD VERBATIM
     COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:hexenglish> -P ${CMAKE_CURRENT_LIST_DIR}/check-imports.cmake)
 
-# Lightweight local dictation engine (dkaraush/tinyasr, GPL-3.0) built in no_std C-API mode so the resulting static
+# Lightweight local dictation engine (dkaraush/tinyasr, Apache-2.0) built in no_std C-API mode so the resulting static
 # archive carries no std runtime hooks (no prctl/dlopen/fork/exec imports) and passes check-imports.cmake.
-# Cloned sparsely (~2 MB) at pinned commit 39021c5372df3d311c9968583c60331e03ab097b, skipping the 1.3 GB models/ dir.
+# Cloned sparsely (~2 MB) at pinned commit ded454fb883c967cbb970a866170ada4b7f85fc9, skipping the 1.3 GB models/ dir.
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(TINYASR_RUST_TARGET "aarch64-linux-android")
     set(TINYASR_LINKER_PREFIX "aarch64-linux-android${ANDROID_PLATFORM}-clang")
@@ -96,7 +96,7 @@ else()
 endif()
 find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{USERPROFILE}/.cargo/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
 
-set(TINYASR_COMMIT "39021c5372df3d311c9968583c60331e03ab097b")
+set(TINYASR_COMMIT "ded454fb883c967cbb970a866170ada4b7f85fc9")
 ExternalProject_Add(tinyasr_rs
     DOWNLOAD_COMMAND ${CMAKE_COMMAND} -DSRC=<SOURCE_DIR> -DCOMMIT=${TINYASR_COMMIT}
         -P ${CMAKE_CURRENT_LIST_DIR}/fetch-tinyasr.cmake

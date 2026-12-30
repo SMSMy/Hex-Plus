@@ -225,4 +225,22 @@
     <string name="coach_tip_services_hub">تلميح: انقر ◎ لفتح الخدمات — الحافظة، تصحيح التخطيط، الحاسبة والمزيد</string>
     <string name="coach_tip_hold_key_hints">تلميح: اضغط مطولًا على أي حرف للهمزات والأرقام والرموز</string>
     <string name="coach_tip_inline_calc">تلميح: اكتب 25+17 ثم انقر = في الشريط لإدراج الناتج</string>
+    <!-- إضافات الكيبورد 0.3.9-plus -->
+    <string name="services_phone_keyboard">كيبورد الهاتف</string>
+    <string name="services_incognito">التخفي</string>
+    <string name="services_incognito_on">التخفي مفعّل</string>
+    <string name="incognito_badge_short">تخفي</string>
+    <string name="incognito_badge_label">وضع التخفي المؤقت مفعّل — انقر لإيقافه</string>
+    <string name="clipboard_filter_all">الكل</string>
+    <string name="clipboard_filter_links">روابط</string>
+    <string name="clipboard_filter_numbers">أرقام</string>
+    <string name="clipboard_filter_text">نصوص</string>
+    <string name="clipboard_filter_images">صور</string>
+    <string name="clipboard_filter_empty">لا توجد عناصر مطابقة لهذا الفلتر</string>
+    <string name="keyboard_clipboard_add_title">إضافة نص يدويًا</string>
+    <string name="keyboard_clipboard_add_hint">اكتب النص لحفظه في الحافظة…</string>
+    <string name="keyboard_clipboard_add_save">حفظ</string>
+    <string name="keyboard_clipboard_add_save_pin">حفظ وتثبيت</string>
+    <string name="coach_tip_space_vertical">تلميح: اسحب مفتاح المسافة للأسفل لإخفاء الكيبورد، أو للأعلى لفتح الحافظة</string>
+    <string name="coach_tip_shape_gestures">تلميح: استخدم إصبعين على الكيبورد للتقسيم أو اليد الواحدة أو تبديل الجهة</string>
 </resources>

@@ -172,6 +172,8 @@ internal object KeyboardMetrics {
     const val CURSOR_STEP = 12.6f
     /** A horizontal slide on space switches the keyboard language after this much travel (dp). */
     const val LANGUAGE_START = 32f
+    /** Vertical space bar swipe threshold in dp (up = clipboard, down = hide keyboard). */
+    const val SPACE_VERTICAL_START = 24f
     /** A slide left from delete selects a word after this much travel, one more each step; a press
      * that went further than the cancel distance deletes nothing on its own (Gboard: about 140 px,
      * 95 px, and under 107 px on the Pixel 8). Held still, delete repeats every 50 ms after 400 ms. */

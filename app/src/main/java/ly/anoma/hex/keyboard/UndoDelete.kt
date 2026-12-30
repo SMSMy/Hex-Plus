@@ -6,10 +6,22 @@ internal class UndoDeleteState(private val ttlMs: Long = TTL_MS) {
     private var text: String = ""
     private var at: Long = Long.MIN_VALUE
     private var lastDeleteAt: Long = Long.MIN_VALUE
+    private var replacement: String? = null
 
     fun record(deleted: String?, now: Long, secure: Boolean) {
         if (secure || deleted.isNullOrEmpty()) return
         text = deleted
+        at = now
+        lastDeleteAt = now
+        replacement = null
+    }
+
+    /** Records a 10-second in-place replacement undo (e.g. selection text transform): undo restores [original]
+     * in place of [replaced]. */
+    fun recordReplace(original: String, replaced: String, now: Long, secure: Boolean = false) {
+        if (secure || original.isEmpty() || replaced.isEmpty() || original == replaced) return
+        text = original
+        replacement = replaced
         at = now
         lastDeleteAt = now
     }
@@ -17,8 +29,9 @@ internal class UndoDeleteState(private val ttlMs: Long = TTL_MS) {
     /** Coalesces a word deleted while holding Delete: prepends to an active burst within [BURST_MS]. */
     fun recordHeldWord(deleted: String?, now: Long, secure: Boolean) {
         if (secure || deleted.isNullOrEmpty()) return
-        val continuing = text.isNotEmpty() && now - lastDeleteAt in 0..BURST_MS
+        val continuing = replacement == null && text.isNotEmpty() && now - lastDeleteAt in 0..BURST_MS
         text = if (continuing) deleted + text else deleted
+        replacement = null
         at = now
         lastDeleteAt = now
     }
@@ -34,10 +47,21 @@ internal class UndoDeleteState(private val ttlMs: Long = TTL_MS) {
         return text
     }
 
+    /** The replaced text when undo represents an in-place replacement instead of a trailing deletion, or null. */
+    fun currentReplacement(now: Long): String? {
+        if (text.isEmpty()) return null
+        if (now - at !in 0..ttlMs) {
+            clear()
+            return null
+        }
+        return replacement
+    }
+
     val hasRecord: Boolean get() = text.isNotEmpty()
 
     fun clear() {
         text = ""
+        replacement = null
         at = Long.MIN_VALUE
         lastDeleteAt = Long.MIN_VALUE
     }

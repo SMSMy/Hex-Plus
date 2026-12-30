@@ -18,6 +18,7 @@ internal enum class SettingId(val id: String) {
     KeyboardLayout("keyboard_layout"),
     KeyboardHeight("keyboard_height"),
     SpaceSlide("space_slide"),
+    SpaceSwipeVertical("space_swipe_vertical"),
     HoldSpace("hold_space"),
     GlobeKey("globe_key"),
     Autocorrect("autocorrect"),
@@ -30,6 +31,7 @@ internal enum class SettingId(val id: String) {
     KeyCornerStyle("key_corner_style"),
     KeyShadow("key_shadow"),
     KeyboardFont("keyboard_font"),
+    KeyTextScale("key_text_scale"),
     IdleBarMode("idle_bar_mode"),
     KeyboardBottomSpace("keyboard_bottom_space"),
     AppProfiles("app_profiles"),
@@ -53,6 +55,8 @@ internal enum class SettingId(val id: String) {
     ClipboardHistory("clipboard_history"),
     ClipboardRetention("clipboard_retention"),
     ClipboardImages("clipboard_images"),
+    ClipboardScreenshots("clipboard_screenshots"),
+    ClipboardExpireSensitive("clipboard_expire_sensitive"),
     OtpFromClipboard("otp_from_clipboard"),
     KeyboardTools("keyboard_tools"),
     ClipboardKeys("clipboard_keys"),
@@ -119,6 +123,8 @@ internal object SettingsCatalog {
             "Keyboard key height step"),
         SettingSpec(SettingId.SpaceSlide, SettingKind.Choice(listOf("language", "cursor")),
             "What sliding horizontally on the space bar does: language (switch Arabic/English) or cursor (move text cursor)"),
+        SettingSpec(SettingId.SpaceSwipeVertical, SettingKind.Bool,
+            "Swipe space bar vertically: swipe up to open clipboard, swipe down to hide keyboard. On by default. Colloquial Arabic: 'فعّل سحب المسافة فوق وتحت' / 'مسافة فوق وتحت' / 'vertical space swipe' -> true; 'أوقف السحب الرأسي للمسافة' -> false"),
         SettingSpec(SettingId.HoldSpace, SettingKind.Choice(listOf("cursor", "languages", "dictation")),
             "What holding the space bar still does: cursor (trackpad to move cursor), languages (language picker), dictation (voice dictation)"),
         SettingSpec(SettingId.GlobeKey, SettingKind.Bool,
@@ -136,8 +142,8 @@ internal object SettingsCatalog {
         SettingSpec(SettingId.SilentKeys, SettingKind.Bool,
             "Silent keys (mutes key click while keeping haptics and dictation sounds)"),
         SettingSpec(SettingId.KeyColor,
-            SettingKind.Choice(listOf("obsidian", "emerald", "graphite", "parchment", "sandstone", "lavender", "dynamic", "automatic", "black", "white", "navy", "forest", "ember", "burgundy")),
-            "Keyboard theme: obsidian (default), emerald, graphite, parchment, sandstone, lavender, dynamic (Material You), or classic colors automatic, black, white, navy, forest, ember, burgundy"),
+            SettingKind.Choice(listOf("obsidian", "emerald", "graphite", "parchment", "sandstone", "lavender", "dynamic", "high_contrast", "automatic", "black", "white", "navy", "forest", "ember", "burgundy")),
+            "Keyboard theme: obsidian (default), emerald, graphite, parchment, sandstone, lavender, dynamic (Material You), high_contrast (7:1 accessible), or classic colors automatic, black, white, navy, forest, ember, burgundy"),
         SettingSpec(SettingId.KeyCornerStyle,
             SettingKind.Choice(listOf("sharp", "balanced", "rounded")),
             "Keycap corner shape: sharp (5dp), balanced (8.5dp, default), rounded (12dp)"),
@@ -146,9 +152,12 @@ internal object SettingsCatalog {
         SettingSpec(SettingId.KeyboardFont,
             SettingKind.Choice(listOf("plex", "system")),
             "Keyboard keycap font family: plex (IBM Plex Sans Arabic, default) or system"),
+        SettingSpec(SettingId.KeyTextScale,
+            SettingKind.Choice(listOf("normal", "large", "extra_large")),
+            "Keyboard key label text size for accessibility: normal (100%), large (115%), extra_large (130%). Colloquial Arabic: 'كبّر خط الكيبورد' / 'خط مفاتيح أكبر' -> large/extra_large; 'رجع حجم خط المفاتيح' -> normal"),
         SettingSpec(SettingId.IdleBarMode,
-            SettingKind.Choice(listOf("numbers", "quick_keys", "tools", "suggestions")),
-            "What the idle top strip shows: numbers (digits row & suggestions, default), quick_keys (your custom quick keys / المفاتيح السريعة), tools (tools row only), or suggestions (suggestions only)"),
+            SettingKind.Choice(listOf("numbers_between_words", "numbers_idle_only", "numbers_pinned", "quick_keys", "tools", "suggestions", "no_bar")),
+            "What the idle top strip shows: numbers_between_words (digits between words, default), numbers_idle_only (digits when field empty only), numbers_pinned (digits always pinned), quick_keys (custom quick keys / المفاتيح السريعة), tools (tools row), suggestions (suggestions only), no_bar (hide strip). Colloquial Arabic: 'أرقام بين الكلمات' -> numbers_between_words; 'الأرقام في الفراغ فقط' -> numbers_idle_only; 'الأرقام دائمًا' / 'ثبّت الأرقام' -> numbers_pinned; 'بلا شريط' / 'أخفِ الشريط العلوي' -> no_bar"),
         SettingSpec(SettingId.KeyboardBottomSpace,
             SettingKind.Choice(listOf("compact", "comfortable")),
             "Extra bottom space below the keyboard: compact (0dp, default) or comfortable (14dp)"),
@@ -196,6 +205,10 @@ internal object SettingsCatalog {
             "Clipboard history retention: permanent (Samsung style, keeps until deleted), temporary (1 hour SwiftKey/Gboard), day (24h), week (7 days)"),
         SettingSpec(SettingId.ClipboardImages, SettingKind.Bool,
             "Save copied images locally in clipboard history"),
+        SettingSpec(SettingId.ClipboardScreenshots, SettingKind.Bool,
+            "Auto-add new screenshots from the selected folder to Clipboard history for 24 hours (requires folder picker permission in Settings; never exposes raw folder URI). Colloquial Arabic: 'أضف لقطات الشاشة تلقائيًا' / 'التقطت الشاشة للحافظة' -> true; 'أوقف لقطات الشاشة' -> false"),
+        SettingSpec(SettingId.ClipboardExpireSensitive, SettingKind.Bool,
+            "Auto-expire unpinned card numbers and IBANs in clipboard after 24 hours. On by default"),
         SettingSpec(SettingId.OtpFromClipboard, SettingKind.Bool,
             "Offer copied verification codes (OTP) from clipboard for 5 minutes"),
         SettingSpec(SettingId.KeyboardTools, SettingKind.Bool,
@@ -326,9 +339,18 @@ internal object AiSettingsAgent {
         sb.append("- \"زوايا المفاتيح حادة\" / \"sharp corners\" => {\"id\":\"key_corner_style\",\"value\":\"sharp\"}\n")
         sb.append("- \"زوايا المفاتيح دائرية\" / \"rounded keys\" => {\"id\":\"key_corner_style\",\"value\":\"rounded\"}\n")
         sb.append("- \"ظل المفاتيح\" / \"key shadow\" => {\"id\":\"key_shadow\",\"value\":true}\n")
-        sb.append("- \"أظهر الأرقام فوق الكيبورد\" / \"أرقام في الشريط\" => {\"id\":\"idle_bar_mode\",\"value\":\"numbers\"}\n")
-        sb.append("- \"شريط الأدوات فقط\" => {\"id\":\"idle_bar_mode\",\"value\":\"tools\"}\n")
-        sb.append("- \"الاقتراحات فقط\" => {\"id\":\"idle_bar_mode\",\"value\":\"suggestions\"}\n")
+        sb.append("- \"أظهر الأرقام فوق الكيبورد\" / \"أرقام بين الكلمات\" / \"numbers between words\" => {\"id\":\"idle_bar_mode\",\"value\":\"numbers_between_words\"}\n")
+        sb.append("- \"الأرقام في الفراغ فقط\" / \"numbers empty only\" => {\"id\":\"idle_bar_mode\",\"value\":\"numbers_idle_only\"}\n")
+        sb.append("- \"الأرقام دائماً\" / \"ثبّت الأرقام\" / \"numbers pinned\" => {\"id\":\"idle_bar_mode\",\"value\":\"numbers_pinned\"}\n")
+        sb.append("- \"المفاتيح السريعة\" / \"quick keys\" => {\"id\":\"idle_bar_mode\",\"value\":\"quick_keys\"}\n")
+        sb.append("- \"شريط الأدوات\" / \"tools bar\" => {\"id\":\"idle_bar_mode\",\"value\":\"tools\"}\n")
+        sb.append("- \"الاقتراحات فقط\" / \"suggestions only\" => {\"id\":\"idle_bar_mode\",\"value\":\"suggestions\"}\n")
+        sb.append("- \"بلا شريط\" / \"أخفِ الشريط العلوي\" / \"no bar\" => {\"id\":\"idle_bar_mode\",\"value\":\"no_bar\"}\n")
+        sb.append("- \"ثيم تباين عالي\" / \"High Contrast theme\" => {\"id\":\"key_color\",\"value\":\"high_contrast\"}\n")
+        sb.append("- \"كبّر خط المفاتيح\" / \"تكبير خط الكيبورد\" / \"large key text\" => {\"id\":\"key_text_scale\",\"value\":\"large\"}; 'خط مفاتيح كبير جداً' / 'extra large key text' -> extra_large; 'الحجم العادي لخط المفاتيح' -> normal\n")
+        sb.append("- \"سحب المسافة فوق وتحت\" / \"vertical space gesture\" => {\"id\":\"space_swipe_vertical\",\"value\":true}\n")
+        sb.append("- \"لقطات الشاشة تلقائياً للحافظة\" / \"auto screenshots\" => {\"id\":\"clipboard_screenshots\",\"value\":true}\n")
+        sb.append("- \"انتهاء صلاحية البطاقات والآيبان بعد 24 ساعة\" / \"expire cards 24h\" => {\"id\":\"clipboard_expire_sensitive\",\"value\":true}\n")
         sb.append("- \"مسافة مريحة تحت الكيبورد\" / \"space below keyboard\" => {\"id\":\"keyboard_bottom_space\",\"value\":\"comfortable\"}\n")
         sb.append("- \"ملفات تعريف التطبيقات\" / \"لغة لكل تطبيق\" / \"app profiles\" => {\"id\":\"app_profiles\",\"value\":true}\n")
         sb.append("- \"الآلة الحاسبة في الكيبورد\" / \"حاسبة سطرية\" / \"inline calculator\" => {\"id\":\"inline_calculator\",\"value\":true}\n")

@@ -82,6 +82,16 @@ internal fun BankingSettingsPage(
     val shizukuReturn = remember(revision) { typing.bankShizukuReturn }
     var pendingEnableShizuku by remember { mutableStateOf(false) }
     val shizukuStatus = remember(refreshTick, revision) { ShizukuBankManager.status(context) }
+    LaunchedEffect(shizukuReturn, selected, targetIme, shizukuStatus) {
+        if (shizukuReturn && selected.isNotEmpty() && shizukuStatus == ShizukuBankManager.Status.Ready) {
+            val resolved = BankSwitch.findTargetIme(context, context.packageName, targetIme)
+            if (resolved != null) {
+                ShizukuBankManager.armProactiveGuard(context, resolved.id, selected)
+            }
+        } else {
+            ShizukuBankManager.disarmProactiveGuard()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshTick++ }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import ly.anoma.hex.keyboard.IdleBarMode
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.KeyCornerStyle
+import ly.anoma.hex.keyboard.KeyTextScale
 import ly.anoma.hex.keyboard.KeyboardBottomSpace
 import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardShape
@@ -53,6 +54,7 @@ internal fun ThemesSettingsPage(
     val cornerStyle = remember(revision) { typing.keyCornerStyle }
     val keyShadow = remember(revision) { typing.keyShadow }
     val keyboardFont = remember(revision) { typing.keyboardFont }
+    val keyTextScale = remember(revision) { typing.keyTextScale }
     val idleBarMode = remember(revision) { typing.idleBarMode }
     val bottomSpace = remember(revision) { typing.keyboardBottomSpace }
     val hexKeyLeft = remember(revision) { typing.hexKeyLeft }
@@ -173,6 +175,22 @@ internal fun ThemesSettingsPage(
             Rule()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label(stringResource(R.string.key_text_scale_title), weight = FontWeight.Medium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KeyTextScale.entries.forEach { scale ->
+                        val active = scale == keyTextScale
+                        SegmentChip(
+                            text = stringResource(scale.label),
+                            active = active,
+                            mod = Modifier.weight(1f),
+                            onClick = { typing.keyTextScale = scale },
+                        )
+                    }
+                }
+            }
+            Rule()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Label(stringResource(R.string.key_corner_title), weight = FontWeight.Medium)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KeyCornerStyle.entries.forEach { style ->
@@ -211,8 +229,11 @@ internal fun ThemesSettingsPage(
                 if (index != 0) Rule()
                 Entry(
                     title = stringResource(mode.label),
+                    note = stringResource(mode.detail),
                     value = if (mode == idleBarMode) "✓" else "",
                     action = { typing.idleBarMode = mode },
+                    titleLines = 2,
+                    noteLines = 3,
                 )
             }
             Rule()

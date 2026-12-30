@@ -2,7 +2,7 @@ package ly.anoma.hex.speech
 
 import ly.anoma.hex.words.Json
 
-/** JNI bridge to libhextinyasr.so (dkaraush/tinyasr, GPL-3.0) and pure-JVM JSON chunk parser.
+/** JNI bridge to libhextinyasr.so (dkaraush/tinyasr, Apache-2.0) and pure-JVM JSON chunk parser.
  * Strict single-language rule: [decode] accepts exactly one language code ("ar" or "en"), never a list.
  * For Automatic AR/EN, call [detectLanguage] with "ar,en" first and pass the chosen code to [decode]. */
 internal object TinyAsr {

@@ -44,9 +44,11 @@ import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.keyboard.IdleBarMode
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.KeyCornerStyle
+import ly.anoma.hex.keyboard.KeyTextScale
 import ly.anoma.hex.keyboard.KeyboardBottomSpace
 import ly.anoma.hex.keyboard.KeyboardFont
 import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.ScreenshotWatcher
 import ly.anoma.hex.keyboard.ShareToClipboard
 import ly.anoma.hex.keyboard.SpaceSlide
 import ly.anoma.hex.speech.AiCallResult
@@ -119,6 +121,7 @@ internal object HexSettingsAdapter {
             SettingId.TranslateTarget to SettingValue.Choice(typing.translateTarget.key),
             SettingId.KeyboardHeight to SettingValue.Choice(typing.height.key),
             SettingId.SpaceSlide to SettingValue.Choice(typing.spaceSlide.key),
+            SettingId.SpaceSwipeVertical to SettingValue.Bool(typing.spaceSwipeVertical),
             SettingId.HoldSpace to SettingValue.Choice(typing.holdSpace.key),
             SettingId.GlobeKey to SettingValue.Bool(typing.globeKey),
             SettingId.Autocorrect to SettingValue.Bool(typing.autocorrect),
@@ -131,6 +134,7 @@ internal object HexSettingsAdapter {
             SettingId.KeyCornerStyle to SettingValue.Choice(typing.keyCornerStyle.key),
             SettingId.KeyShadow to SettingValue.Bool(typing.keyShadow),
             SettingId.KeyboardFont to SettingValue.Choice(typing.keyboardFont.key),
+            SettingId.KeyTextScale to SettingValue.Choice(typing.keyTextScale.key),
             SettingId.IdleBarMode to SettingValue.Choice(typing.idleBarMode.key),
             SettingId.KeyboardBottomSpace to SettingValue.Choice(typing.keyboardBottomSpace.key),
             SettingId.AppProfiles to SettingValue.Bool(typing.appProfiles),
@@ -151,6 +155,8 @@ internal object HexSettingsAdapter {
             SettingId.ClipboardHistory to SettingValue.Bool(typing.clipboardHistory),
             SettingId.ClipboardRetention to SettingValue.Choice(typing.clipboardRetention.key),
             SettingId.ClipboardImages to SettingValue.Bool(typing.clipboardImages),
+            SettingId.ClipboardScreenshots to SettingValue.Bool(typing.clipboardScreenshots && typing.clipboardScreenshotsUri.isNotBlank()),
+            SettingId.ClipboardExpireSensitive to SettingValue.Bool(typing.clipboardExpireSensitive),
             SettingId.OtpFromClipboard to SettingValue.Bool(typing.otpFromClipboard),
             SettingId.KeyboardTools to SettingValue.Bool(typing.keyboardTools),
             SettingId.ClipboardKeys to SettingValue.Bool(typing.clipboardKeys),
@@ -300,6 +306,7 @@ internal object HexSettingsAdapter {
                     typing.customHeight = false
                 }
                 SettingId.SpaceSlide -> (value as? SettingValue.Choice)?.let { typing.spaceSlide = SpaceSlide.of(it.value) }
+                SettingId.SpaceSwipeVertical -> (value as? SettingValue.Bool)?.let { typing.spaceSwipeVertical = it.value }
                 SettingId.HoldSpace -> (value as? SettingValue.Choice)?.let { typing.holdSpace = HoldSpace.of(it.value) }
                 SettingId.GlobeKey -> (value as? SettingValue.Bool)?.let { typing.globeKey = it.value }
                 SettingId.Autocorrect -> (value as? SettingValue.Bool)?.let { typing.autocorrect = it.value }
@@ -321,6 +328,7 @@ internal object HexSettingsAdapter {
                 SettingId.KeyCornerStyle -> (value as? SettingValue.Choice)?.let { typing.keyCornerStyle = KeyCornerStyle.of(it.value) }
                 SettingId.KeyShadow -> (value as? SettingValue.Bool)?.let { typing.keyShadow = it.value }
                 SettingId.KeyboardFont -> (value as? SettingValue.Choice)?.let { typing.keyboardFont = KeyboardFont.of(it.value) }
+                SettingId.KeyTextScale -> (value as? SettingValue.Choice)?.let { typing.keyTextScale = KeyTextScale.of(it.value) }
                 SettingId.IdleBarMode -> (value as? SettingValue.Choice)?.let { typing.idleBarMode = IdleBarMode.of(it.value) }
                 SettingId.KeyboardBottomSpace -> (value as? SettingValue.Choice)?.let { typing.keyboardBottomSpace = KeyboardBottomSpace.of(it.value) }
                 SettingId.AppProfiles -> (value as? SettingValue.Bool)?.let { typing.appProfiles = it.value }
@@ -378,6 +386,17 @@ internal object HexSettingsAdapter {
                     typing.clipboardRetention = ClipboardRetention.of(it.value)
                 }
                 SettingId.ClipboardImages -> (value as? SettingValue.Bool)?.let { typing.clipboardImages = it.value }
+                SettingId.ClipboardScreenshots -> (value as? SettingValue.Bool)?.let { v ->
+                    if (!v.value) {
+                        typing.clipboardScreenshots = false
+                    } else if (ScreenshotWatcher.hasPersistedReadGrant(context, typing.clipboardScreenshotsUri)) {
+                        typing.clipboardScreenshots = true
+                    } else {
+                        typing.clipboardScreenshots = false
+                        Toast.makeText(context, R.string.clipboard_screenshots_pick_folder_first, Toast.LENGTH_LONG).show()
+                    }
+                }
+                SettingId.ClipboardExpireSensitive -> (value as? SettingValue.Bool)?.let { typing.clipboardExpireSensitive = it.value }
                 SettingId.OtpFromClipboard -> (value as? SettingValue.Bool)?.let { typing.otpFromClipboard = it.value }
                 SettingId.KeyboardTools -> (value as? SettingValue.Bool)?.let { typing.keyboardTools = it.value }
                 SettingId.ClipboardKeys -> (value as? SettingValue.Bool)?.let { typing.clipboardKeys = it.value }
@@ -421,6 +440,7 @@ internal object HexSettingsAdapter {
         SettingId.KeyboardLayout -> R.string.settings_keyboard_layout
         SettingId.KeyboardHeight -> R.string.settings_keyboard_height
         SettingId.SpaceSlide -> R.string.settings_space_slide
+        SettingId.SpaceSwipeVertical -> R.string.space_swipe_vertical_title
         SettingId.HoldSpace -> R.string.hold_space
         SettingId.GlobeKey -> R.string.settings_globe_key
         SettingId.Autocorrect -> R.string.settings_autocorrect
@@ -433,6 +453,7 @@ internal object HexSettingsAdapter {
         SettingId.KeyCornerStyle -> R.string.key_corner_title
         SettingId.KeyShadow -> R.string.key_shadow_title
         SettingId.KeyboardFont -> R.string.keyboard_font_title
+        SettingId.KeyTextScale -> R.string.key_text_scale_title
         SettingId.IdleBarMode -> R.string.idle_bar_title
         SettingId.KeyboardBottomSpace -> R.string.bottom_space_title
         SettingId.AppProfiles -> R.string.app_profiles_title
@@ -457,6 +478,8 @@ internal object HexSettingsAdapter {
         SettingId.ClipboardHistory -> R.string.clipboard_history
         SettingId.ClipboardRetention -> R.string.clipboard_retention_title
         SettingId.ClipboardImages -> R.string.clipboard_images
+        SettingId.ClipboardScreenshots -> R.string.clipboard_screenshots_title
+        SettingId.ClipboardExpireSensitive -> R.string.clipboard_expire_sensitive_title
         SettingId.OtpFromClipboard -> R.string.otp_from_clipboard
         SettingId.KeyboardTools -> R.string.keyboard_tools
         SettingId.ClipboardKeys -> R.string.clipboard_keys
@@ -492,6 +515,7 @@ internal object HexSettingsAdapter {
             SettingId.KeyColor -> context.getString(KeyColor.of(value.value).label)
             SettingId.KeyCornerStyle -> context.getString(KeyCornerStyle.of(value.value).label)
             SettingId.KeyboardFont -> context.getString(KeyboardFont.of(value.value).label)
+            SettingId.KeyTextScale -> context.getString(KeyTextScale.of(value.value).label)
             SettingId.IdleBarMode -> context.getString(IdleBarMode.of(value.value).label)
             SettingId.TranslateTarget -> context.getString(
                 when (TranslateTarget.of(value.value)) {

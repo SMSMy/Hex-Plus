@@ -218,4 +218,13 @@ class KeyboardShapeTest {
         assertNull(gPrev.onMove(0, 210f, 180f, 1, 790f, 460f))
         assertFalse(gPrev.isActive)
     }
+
+    @Test fun oneHandedTrackpadButtonsUseTwoRowsBelow140dp() {
+        assertTrue(OneHandedLayoutRules.useTwoRows(80f))
+        assertTrue(OneHandedLayoutRules.useTwoRows(96f))
+        assertTrue(OneHandedLayoutRules.useTwoRows(139.9f))
+        assertFalse(OneHandedLayoutRules.useTwoRows(140f))
+        assertFalse(OneHandedLayoutRules.useTwoRows(180f))
+        assertFalse(OneHandedLayoutRules.useTwoRows(240f))
+    }
 }

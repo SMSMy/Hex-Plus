@@ -96,7 +96,7 @@ internal class ServicesHubView(
             quickBar.visibility = GONE
         }
 
-        val byId = HashMap<ServiceCardId, CardSpec>(9)
+        val byId = HashMap<ServiceCardId, CardSpec>(11)
         byId[ServiceCardId.WritingAssistant] = CardSpec(
             ServiceCardId.WritingAssistant, R.string.services_writing_assistant, R.drawable.ic_sparkles,
         ) {
@@ -151,20 +151,36 @@ internal class ServicesHubView(
             close()
             ime.hideKeyboard()
         }
+        byId[ServiceCardId.PhoneKeyboard] = CardSpec(
+            ServiceCardId.PhoneKeyboard, R.string.services_phone_keyboard, R.drawable.ic_phone_keyboard,
+        ) {
+            close()
+            ime.switchToPhoneKeyboardManual()
+        }
+        byId[ServiceCardId.Incognito] = CardSpec(
+            ServiceCardId.Incognito,
+            if (ime.incognitoMode) R.string.services_incognito_on else R.string.services_incognito,
+            R.drawable.ic_incognito,
+        ) {
+            close()
+            ime.toggleIncognito()
+        }
 
-        val cards = ArrayList<CardSpec>(9)
+        val cards = ArrayList<CardSpec>(11)
         for (id in ime.feedback.servicesHubOrder) {
             when (id) {
                 ServiceCardId.WritingAssistant -> if (!secure && learns) byId[id]?.let(cards::add)
                 // Clipboard stays available in secure fields whenever History is on so users can paste saved items.
                 ServiceCardId.Clipboard -> if (!secure || ime.feedback.clipboardHistory) byId[id]?.let(cards::add)
                 ServiceCardId.CopyAll, ServiceCardId.CutAll -> if (!secure) byId[id]?.let(cards::add)
+                ServiceCardId.Incognito -> if (!secure) byId[id]?.let(cards::add)
                 else -> byId[id]?.let(cards::add)
             }
         }
 
         val rows = (cards.size + 2) / 3
-        val gap = dp(8)
+        val dense = rows >= 4
+        val gap = dp(if (dense) 6 else 8)
         for (r in 0 until rows) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -174,7 +190,7 @@ internal class ServicesHubView(
             for (c in 0..2) {
                 val spec = cards.getOrNull(r * 3 + c)
                 if (spec != null) {
-                    val card = buildCard(spec)
+                    val card = buildCard(spec, dense = dense)
                     val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                     if (c > 0) lp.marginStart = gap
                     row.addView(card, lp)
@@ -191,11 +207,12 @@ internal class ServicesHubView(
         }
     }
 
-    private fun buildCard(spec: CardSpec): LinearLayout {
+    private fun buildCard(spec: CardSpec, dense: Boolean = false): LinearLayout {
+        val active = spec.id == ServiceCardId.Incognito && ime.incognitoMode
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
-            gravity = Gravity.BOTTOM or Gravity.START
+            gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             isClickable = true
             contentDescription = context.getString(spec.labelRes)
@@ -207,35 +224,44 @@ internal class ServicesHubView(
             }
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat(); setColor(paints.pressed)
+                    cornerRadius = dp(16).toFloat(); setColor(if (active) paints.accentPressed else paints.pressed)
                 })
                 addState(intArrayOf(), GradientDrawable().apply {
-                    cornerRadius = dp(16).toFloat(); setColor(paints.key)
+                    cornerRadius = dp(16).toFloat(); setColor(if (active) paints.accent else paints.key)
                 })
             }
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(10), dp(if (dense) 6 else 8), dp(10), dp(if (dense) 6 else 8))
             setOnClickListener {
                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
                 spec.action()
             }
         }
+        val iconTint = if (active) paints.accentInk else paints.ink
         val iconView: View = if (spec.iconRes != null) ImageView(context).apply {
             setImageResource(spec.iconRes)
-            imageTintList = ColorStateList.valueOf(paints.ink)
+            imageTintList = ColorStateList.valueOf(iconTint)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         } else View(context)
-        val iconSize = if (quickBar.visibility == VISIBLE) dp(19) else dp(22)
-        card.addView(iconView, LayoutParams(iconSize, iconSize))
-        card.addView(View(context), LayoutParams(1, 0, 1f))
+        val iconSize = when {
+            dense || quickBar.visibility == VISIBLE -> dp(18)
+            else -> dp(22)
+        }
+        card.addView(iconView, LayoutParams(iconSize, iconSize).apply {
+            if (dense) gravity = Gravity.CENTER_HORIZONTAL
+        })
+        if (!dense) card.addView(View(context), LayoutParams(1, 0, 1f))
+        else card.addView(View(context), LayoutParams(1, dp(4)))
         card.addView(TextView(context).apply {
             text = context.getString(spec.labelRes)
             useKeyFont(500, paints.usePlexFont)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
-            setTextColor(paints.ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (dense) 12.5f else 13.5f)
+            setTextColor(if (active) paints.accentInk else paints.ink)
             maxLines = 2
             includeFontPadding = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            if (dense) gravity = Gravity.CENTER_HORIZONTAL
+        })
         return card
     }
 }

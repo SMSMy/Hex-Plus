@@ -12,21 +12,33 @@ import androidx.compose.ui.unit.dp
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.ClipboardRetention
 import ly.anoma.hex.keyboard.ClipboardWidgetProvider
+import ly.anoma.hex.keyboard.ScreenshotClipboardRules
+import ly.anoma.hex.keyboard.ScreenshotWatcher
 import ly.anoma.hex.keyboard.ShareToClipboard
 import ly.anoma.hex.typing.TypingPreferences
 
 /** Settings › Keyboard › Clipboard: enable/disable history, permanent (Samsung-style) vs temporary (SwiftKey/Gboard 1h,
- * 24h, 7d) retention, image clipboard, instant copied pill and OTP codes. */
+ * 24h, 7d) retention, image clipboard, screenshots via SAF, instant copied pill, OTP codes, secret expiry & link cleaning. */
 @Composable
-internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
+internal fun ClipboardSettingsPage(
+    typing: TypingPreferences,
+    revision: Int,
+    pickScreenshotsFolder: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val history = remember(revision) { typing.clipboardHistory }
     val retention = remember(revision) { typing.clipboardRetention }
     val images = remember(revision) { typing.clipboardImages }
+    val screenshots = remember(revision) { typing.clipboardScreenshots }
+    val screenshotsUri = remember(revision) { typing.clipboardScreenshotsUri }
+    val expireSensitive = remember(revision) { typing.clipboardExpireSensitive }
     val offerCopied = remember(revision) { typing.offerCopied }
     val otp = remember(revision) { typing.otpFromClipboard }
     val cleanLinks = remember(revision) { typing.smartPasteCleanLinks }
     val shareToClip = remember(revision) { typing.shareToClipboard }
+    val hasReadGrant = remember(screenshotsUri) {
+        ScreenshotWatcher.hasPersistedReadGrant(context, screenshotsUri)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card {
@@ -50,6 +62,60 @@ internal fun ClipboardSettingsPage(typing: TypingPreferences, revision: Int) {
                 titleLines = 2,
             ) {
                 typing.clipboardImages = it
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.clipboard_screenshots_title),
+                note = stringResource(
+                    if (hasReadGrant) R.string.clipboard_screenshots_detail_ready
+                    else R.string.clipboard_screenshots_detail
+                ),
+                on = history && images && screenshots && hasReadGrant,
+                enabled = history && images,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) { want ->
+                if (want) {
+                    if (hasReadGrant) {
+                        typing.clipboardScreenshots = true
+                    } else if (pickScreenshotsFolder != null) {
+                        pickScreenshotsFolder()
+                    }
+                } else {
+                    typing.clipboardScreenshots = false
+                }
+            }
+            if (hasReadGrant && screenshotsUri.isNotBlank()) {
+                Rule()
+                Entry(
+                    title = stringResource(R.string.clipboard_screenshots_folder_title),
+                    note = ScreenshotClipboardRules.folderDisplayName(screenshotsUri),
+                    value = stringResource(R.string.clipboard_screenshots_change),
+                    action = { pickScreenshotsFolder?.invoke() },
+                )
+                Rule()
+                Entry(
+                    title = stringResource(R.string.clipboard_screenshots_revoke_title),
+                    note = stringResource(R.string.clipboard_screenshots_revoke_detail),
+                    value = "",
+                    action = {
+                        ScreenshotWatcher.releasePersistedReadGrant(context, screenshotsUri)
+                        typing.clipboardScreenshots = false
+                        typing.clipboardScreenshotsUri = ""
+                        ScreenshotWatcher.clearState(context)
+                    },
+                )
+            }
+            Rule()
+            Toggle(
+                title = stringResource(R.string.clipboard_expire_sensitive_title),
+                note = stringResource(R.string.clipboard_expire_sensitive_detail),
+                on = history && expireSensitive,
+                enabled = history,
+                noteLines = Int.MAX_VALUE,
+                titleLines = 2,
+            ) {
+                typing.clipboardExpireSensitive = it
             }
             Rule()
             Toggle(

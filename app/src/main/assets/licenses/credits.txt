@@ -4,8 +4,8 @@ Faster English dictation (Labs): Parakeet TDT-CTC 110M model weights by NVIDIA, 
 quantized to 8 bits by the transcribe.cpp authors; downloaded only when you ask. See parakeet-model.txt.
 Primary dictation model: Cohere Transcribe 2 Nano (cohere-transcribe-2.0-nano) weights by Cohere Labs, Apache License
 2.0, converted to GGUF and quantized to Q8_0 by handy-computer; downloaded or imported only on request.
-Lightweight dictation engine: tinyasr by dkaraush and contributors, GNU General Public License v3.0 (GPL-3.0).
-Full licence: tinyasr-gpl3.txt. Optional Silero VAD v5/v6 model and runtime (MIT License). Downloaded only when selected.
+Lightweight dictation engine: tinyasr by dkaraush and contributors, Apache License 2.0 (Apache-2.0).
+Full licence: apache-2.0.txt. Optional Silero VAD v5/v6 model and runtime (MIT License). Downloaded only when selected.
 transcribe.cpp by the transcribe.cpp authors, with ggml, miniz and Silero VAD code. MIT. See transcribe.cpp.txt.
 Kotlin and AndroidX: Apache License 2.0. LLVM libc++: Apache 2.0 with LLVM exceptions.
 The keyboard's emoji panel: the AndroidX emoji picker and Guava, by Google. Apache License 2.0.
