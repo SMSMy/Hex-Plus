@@ -81,15 +81,14 @@ internal class ClipboardSearchView(
         useKeyFont(450, paints.usePlexFont)
         setTextColor(quiet)
         gravity = Gravity.CENTER_VERTICAL
-        includeFontPadding = false
         visibility = GONE
     }
     private val query = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f)
         useKeyFont(450, paints.usePlexFont)
         setTextColor(ink)
+        gravity = Gravity.CENTER_VERTICAL
         isSingleLine = true
-        includeFontPadding = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val hint = TextView(context).apply {
@@ -97,8 +96,8 @@ internal class ClipboardSearchView(
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f)
         useKeyFont(450, paints.usePlexFont)
         setTextColor(quiet)
+        gravity = Gravity.CENTER_VERTICAL
         isSingleLine = true
-        includeFontPadding = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val caret = View(context).apply { setBackgroundColor(ink) }
@@ -188,11 +187,11 @@ internal class ClipboardSearchView(
                 useKeyFont(450, usePlexFont)
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
                 setTextColor(ink)
-                includeFontPadding = false
+                gravity = Gravity.CENTER_VERTICAL
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 maxWidth = dp(200f)
-                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                setPadding(dp(12f), 0, dp(12f), 0)
                 isFocusable = true
                 contentDescription = label
                 background = StateListDrawable().apply {

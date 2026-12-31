@@ -5,12 +5,15 @@ import android.content.res.ColorStateList
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.useKeyFont
@@ -29,21 +32,29 @@ internal class ServicesHubView(
     private val density = resources.displayMetrics.density
     private fun dp(value: Number) = (value.toFloat() * density).roundToInt()
     private val quickBar = LinearLayout(context)
+    private val scroll = ScrollView(context)
     private val grid = LinearLayout(context)
 
     init {
         orientation = VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         setBackgroundColor(paints.background)
-        setPadding(dp(10), dp(8), dp(10), dp(14))
+        setPadding(dp(10), dp(6), dp(10), dp(8))
         quickBar.orientation = HORIZONTAL
         quickBar.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         quickBar.gravity = Gravity.CENTER_VERTICAL
         quickBar.visibility = GONE
-        addView(quickBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+        addView(quickBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(6) })
+        scroll.isFillViewport = true
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.isVerticalFadingEdgeEnabled = true
+        scroll.setFadingEdgeLength(dp(12))
+        scroll.overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS
+        scroll.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
         grid.orientation = VERTICAL
         grid.layoutDirection = View.LAYOUT_DIRECTION_LOCALE
-        addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        scroll.addView(grid, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     private data class CardSpec(
@@ -54,6 +65,7 @@ internal class ServicesHubView(
     )
 
     fun fill() {
+        scroll.scrollTo(0, 0)
         quickBar.removeAllViews()
         grid.removeAllViews()
         val secure = ime.engine.secure
@@ -70,7 +82,6 @@ internal class ServicesHubView(
                     setTextColor(paints.ink)
                     gravity = Gravity.CENTER
                     maxLines = 1
-                    includeFontPadding = false
                     layoutDirection = View.LAYOUT_DIRECTION_LOCALE
                     isFocusable = true
                     contentDescription = qk.label
@@ -181,27 +192,31 @@ internal class ServicesHubView(
         val rows = (cards.size + 2) / 3
         val dense = rows >= 4
         val gap = dp(if (dense) 6 else 8)
+        val minRowHeight = dp(if (dense) 48 else 56)
         for (r in 0 until rows) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_LOCALE
                 weightSum = 3f
+                minimumHeight = minRowHeight
             }
             for (c in 0..2) {
                 val spec = cards.getOrNull(r * 3 + c)
                 if (spec != null) {
                     val card = buildCard(spec, dense = dense)
+                    card.minimumHeight = minRowHeight
                     val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                     if (c > 0) lp.marginStart = gap
                     row.addView(card, lp)
                 } else {
                     val spacer = View(context)
+                    spacer.minimumHeight = minRowHeight
                     val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                     if (c > 0) lp.marginStart = gap
                     row.addView(spacer, lp)
                 }
             }
-            val rowLp = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            val rowLp = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f)
             if (r > 0) rowLp.topMargin = gap
             grid.addView(row, rowLp)
         }
@@ -212,7 +227,8 @@ internal class ServicesHubView(
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LOCALE
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(if (dense) 48 else 56)
             isFocusable = true
             isClickable = true
             contentDescription = context.getString(spec.labelRes)
@@ -230,7 +246,7 @@ internal class ServicesHubView(
                     cornerRadius = dp(16).toFloat(); setColor(if (active) paints.accent else paints.key)
                 })
             }
-            setPadding(dp(10), dp(if (dense) 6 else 8), dp(10), dp(if (dense) 6 else 8))
+            setPadding(dp(if (dense) 6 else 8), dp(if (dense) 3 else 6), dp(if (dense) 6 else 8), dp(if (dense) 3 else 6))
             setOnClickListener {
                 tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
                 spec.action()
@@ -242,26 +258,26 @@ internal class ServicesHubView(
             imageTintList = ColorStateList.valueOf(iconTint)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         } else View(context)
-        val iconSize = when {
-            dense || quickBar.visibility == VISIBLE -> dp(18)
-            else -> dp(22)
-        }
+        val iconSize = dp(if (dense) 18 else 20)
         card.addView(iconView, LayoutParams(iconSize, iconSize).apply {
-            if (dense) gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
         })
-        if (!dense) card.addView(View(context), LayoutParams(1, 0, 1f))
-        else card.addView(View(context), LayoutParams(1, dp(4)))
+        card.addView(View(context), LayoutParams(1, dp(if (dense) 1 else 4)))
         card.addView(TextView(context).apply {
             text = context.getString(spec.labelRes)
             useKeyFont(500, paints.usePlexFont)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (dense) 12.5f else 13.5f)
             setTextColor(if (active) paints.accentInk else paints.ink)
-            maxLines = 2
-            includeFontPadding = false
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(
+                if (dense) 9 else 10,
+                if (dense) 12 else 13,
+                1,
+                TypedValue.COMPLEX_UNIT_DIP,
+            )
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            if (dense) gravity = Gravity.CENTER_HORIZONTAL
-        })
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(if (dense) 23 else 25)))
         return card
     }
 }

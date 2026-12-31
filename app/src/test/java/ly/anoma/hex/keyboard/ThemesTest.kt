@@ -145,6 +145,9 @@ class ThemesTest {
         assertFalse(prefs.smartPasteCleanLinks)
         assertTrue(prefs.shareToClipboard)
         assertTrue(prefs.spaceSwipeVertical)
+        assertTrue(prefs.autoSpacePunctuation)
+        assertTrue(prefs.quickPeriod)
+        assertTrue(prefs.enterTrimsTrailingSpace)
         assertFalse(prefs.clipboardScreenshots)
         assertTrue(prefs.clipboardExpireSensitive)
         prefs.keyColor = KeyColor.Emerald

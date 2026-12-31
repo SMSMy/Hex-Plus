@@ -1248,10 +1248,11 @@ internal class KeyboardEngine(
                 return
             }
             sameAnchor(pickedAnchor, b) -> { clearSpaces(); spaceAnchor = b; spaceAt = now; showPredictions(b); return }
-            (word != null || (wordField && literalLayout)) && !exactField && sameAnchor(spaceAnchor, b) &&
-                now - spaceAt <= SpaceRules.DOUBLE_SPACE_MS && SpaceRules.periodFits(b) -> {
+            feedback.quickPeriod && (word != null || (wordField && literalLayout)) && !exactField &&
+                sameAnchor(spaceAnchor, b) && now - spaceAt <= SpaceRules.DOUBLE_SPACE_MS && SpaceRules.periodFits(b) -> {
                 clearSpaces()
-                if (replace(" ", ". ")) { resetTyping(); showPredictions(advanceBefore(b, 1, ". ")); inputDone(); return }
+                val inserted = SpaceRules.quickPeriodReplacement(feedback.autoSpacePunctuation, afterOnce())
+                if (replace(" ", inserted)) { resetTyping(); showPredictions(advanceBefore(b, 1, inserted)); inputDone(); return }
             }
         }
         // Space never changes a swiped word: it is a reading, not a typo (iPhone Hex).
@@ -1273,9 +1274,10 @@ internal class KeyboardEngine(
                 val inserted = arFix.replacement + " "
                 if (replace(arFix.original, inserted)) {
                     cancelChip()
-                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = " ")
-                    if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + inserted.length - arFix.original.length)
+                    val caretBase = expectedCaret
                     resetTyping()
+                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = " ")
+                    if (caretBase >= 0) recordExpectedCaret(caretBase + inserted.length - arFix.original.length)
                     afterSpace(now, advanceBefore(b, arFix.original.length, inserted))
                     if (feedback.keyboardTools) surface?.toolsChanged()
                     return
@@ -1377,6 +1379,36 @@ internal class KeyboardEngine(
         // ("Hello,", or "Hello, " with Space after punctuation); in a URL field, so does any mark that joins a word
         // ("github." and "github/", never "github /").
         val typedSpace = sameAnchor(pickedAnchor, b) || sameAnchor(fixedAnchor, b)
+        val autoSpaceEdit = if (value.length == 1) {
+            SpaceRules.autoSpacePunctuationEdit(
+                enabled = feedback.autoSpacePunctuation && !secure && !keyEventEditor && pad == null,
+                exactField = exactField,
+                mark = value[0],
+                before = b,
+                after = afterOnce(),
+                hasSelection = hasSelection(),
+            )
+        } else null
+        if (autoSpaceEdit != null && autoSpaceEdit.deleteBefore == 1) {
+            clearSpaces()
+            if (replace(b.takeLast(1), autoSpaceEdit.textToInsert)) {
+                if (value.length == 1 && !value[0].isLetter()) teachEnd(b) else adaptive?.forget()
+                if (mark) learnKept(b)
+                resetTyping()
+                val after = advanceBefore(b, 1, autoSpaceEdit.textToInsert)
+                if (typedSpace && feedback.marksKeepSpace && autoSpaceEdit.addedTrailingSpace &&
+                    SpaceRules.movesPickedSpace(value[0], exactField)) {
+                    pickedAnchor = after
+                }
+                if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !secure && !keyEventEditor) {
+                    showArabicSuggestions(after)
+                } else {
+                    showPredictions(if (word != null) after else null)
+                }
+                inputDone()
+                return
+            }
+        }
         if (value.length == 1 && SpaceRules.takesPickedSpace(value[0], exactField) && typedSpace && b.endsWith(" ")) {
             clearSpaces()
             // Labs › Keyboard › Space after punctuation: the space goes after the mark instead ("here, "), and a space
@@ -1395,10 +1427,11 @@ internal class KeyboardEngine(
         val text = if (value.any { it in SpaceRules.JOINERS || it.isWhitespace() }) b else takeHeldSpace(b)
         clearSpaces()
         val w = word
+        val tail = autoSpaceEdit?.textToInsert ?: value
         if (mark && w == null && literalLayout && layoutLanguage() == Spoken.Arabic && !exactField && canEndWord()) {
             val arSwap = arabicShortcutFor(text)
             if (arSwap != null) {
-                val inserted = arSwap.replacement + value
+                val inserted = arSwap.replacement + tail
                 if (replace(arSwap.original, inserted)) {
                     resetTyping()
                     val after = advanceBefore(text, arSwap.original.length, inserted)
@@ -1409,12 +1442,13 @@ internal class KeyboardEngine(
             }
             val arFix = arabicFixFor(text)
             if (arFix != null) {
-                val inserted = arFix.replacement + value
+                val inserted = arFix.replacement + tail
                 if (replace(arFix.original, inserted)) {
                     cancelChip()
-                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = value.toString())
-                    if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + inserted.length - arFix.original.length)
+                    val caretBase = expectedCaret
                     resetTyping()
+                    undo = Undo("ar", arFix.original, arFix.replacement, speed = 0.0, trailing = tail)
+                    if (caretBase >= 0) recordExpectedCaret(caretBase + inserted.length - arFix.original.length)
                     val after = advanceBefore(text, arFix.original.length, inserted)
                     showArabicSuggestions(after)
                     if (feedback.keyboardTools) surface?.toolsChanged()
@@ -1426,7 +1460,7 @@ internal class KeyboardEngine(
         if (mark && w != null && pad == null && !exactField && canEndWord() && !afterSwipe) {
             val swap = w.textReplacement(text)
             if (swap != null) {
-                val inserted = smartWord(swap.replacement) + value
+                val inserted = smartWord(swap.replacement) + tail
                 if (replace(swap.original, inserted)) {
                     teachEnd(text, swap); resetTyping()
                     showPredictions(advanceBefore(text, swap.original.length, inserted)); inputDone(); return
@@ -1436,14 +1470,14 @@ internal class KeyboardEngine(
                 val lang = w.decoder.model.language
                 val speed = w.speed
                 val fix = w.finish(value[0], commit = ::smartWord) { orig, repl -> feedback.blocked(lang, orig, repl) }
-                if (fix != null && replace(fix.original, fix.replacement + value)) {
+                if (fix != null && replace(fix.original, fix.replacement + tail)) {
                     cancelChip()
                     val caretBase = if (expectedCaret >= 0) expectedCaret else selStart
                     teachEnd(text, fix)
                     w.reset()
-                    undo = Undo(lang, fix.original, fix.replacement, speed, trailing = value)
-                    if (caretBase >= 0) recordExpectedCaret(caretBase + fix.replacement.length + value.length - fix.original.length)
-                    showPredictions(advanceBefore(text, fix.original.length, fix.replacement + value))
+                    undo = Undo(lang, fix.original, fix.replacement, speed, trailing = tail)
+                    if (caretBase >= 0) recordExpectedCaret(caretBase + fix.replacement.length + tail.length - fix.original.length)
+                    showPredictions(advanceBefore(text, fix.original.length, fix.replacement + tail))
                     if (feedback.keyboardTools) surface?.toolsChanged()
                     inputDone()
                     return
@@ -1454,8 +1488,8 @@ internal class KeyboardEngine(
         if (value.length == 1 && !value[0].isLetter()) teachEnd(text) else adaptive?.forget()
         if (mark) learnKept(b)
         resetTyping()
-        val ok = commitToTarget(value)
-        val after = if (ok) advanceBefore(text, 0, value) else null
+        val ok = commitToTarget(tail)
+        val after = if (ok) advanceBefore(text, 0, tail) else null
         if (literalLayout && layoutLanguage() == Spoken.Arabic && wordField && !secure && !keyEventEditor) {
             showArabicSuggestions(after)
         } else {
@@ -1540,8 +1574,10 @@ internal class KeyboardEngine(
         emojiQuery?.let { it.enter(); return }
         assistantQuery?.let { it.enter(); return }
         clipboardQuery?.let { it.enter(); return }
+        clipboardAddQuery?.let { it.enter(); return }
         edited()
         endComposing()
+        val hadSelection = hasSelection()
         val b = if (keyEventEditor) "" else before()
         // A text replacement that ends the text goes in before the line break or the editor's action;
         // teach adaptive touch before resetting the word in progress.
@@ -1580,8 +1616,16 @@ internal class KeyboardEngine(
             info?.imeOptions ?: 0, info?.actionLabel, info?.actionId ?: 0)) {
             EnterPress.Action -> tracker.sent()
             EnterPress.LineBreak -> {
-                if (commitToTarget("\n")) {
-                    val after = advanceBefore(afterSwap, 0, "\n")
+                val shouldTrim = !secure && !keyEventEditor && SpaceRules.shouldTrimTrailingSpaceOnEnter(
+                    enabled = feedback.enterTrimsTrailingSpace,
+                    before = afterSwap,
+                    after = afterOnce(),
+                    hasSelection = hadSelection,
+                )
+                val trimmed = shouldTrim && replace(afterSwap.takeLast(1), "\n")
+                val committed = trimmed || commitToTarget("\n")
+                if (committed) {
+                    val after = advanceBefore(afterSwap, if (trimmed) 1 else 0, "\n")
                     if (word != null) showPredictions(after) else refreshIdleStrip(after)
                 }
                 inputDone()

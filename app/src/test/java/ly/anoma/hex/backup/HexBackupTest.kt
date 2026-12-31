@@ -18,6 +18,9 @@ class HexBackupTest {
             "keyboardFont" to "s:plex",
             "quickBarKeys" to "s:[{\"label\":\"؟\",\"text\":\"؟ \"}]",
             "arabicHamzaFix" to "b:1",
+            "autoSpacePunctuation" to "b:1",
+            "quickPeriod" to "b:0",
+            "enterTrimsTrailingSpace" to "b:1",
         ),
         speech = mapOf(
             "vocabularyTerms" to "s:Hex+\nأحمد",

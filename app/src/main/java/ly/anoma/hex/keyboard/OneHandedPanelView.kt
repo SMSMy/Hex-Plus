@@ -190,8 +190,8 @@ private class CursorTrackpadView(
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11f)
         setTextColor(paints.quiet)
         gravity = Gravity.CENTER
-        includeFontPadding = false
         maxLines = 3
+        setPadding(dp(4f), 0, dp(4f), 0)
     }
     private var activePointer = MotionEvent.INVALID_POINTER_ID
     private var anchorX = 0f

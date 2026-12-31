@@ -19,6 +19,9 @@ internal enum class SettingId(val id: String) {
     KeyboardHeight("keyboard_height"),
     SpaceSlide("space_slide"),
     SpaceSwipeVertical("space_swipe_vertical"),
+    AutoSpacePunctuation("auto_space_punctuation"),
+    QuickPeriod("quick_period"),
+    EnterTrimsTrailingSpace("enter_trims_trailing_space"),
     HoldSpace("hold_space"),
     GlobeKey("globe_key"),
     Autocorrect("autocorrect"),
@@ -125,6 +128,12 @@ internal object SettingsCatalog {
             "What sliding horizontally on the space bar does: language (switch Arabic/English) or cursor (move text cursor)"),
         SettingSpec(SettingId.SpaceSwipeVertical, SettingKind.Bool,
             "Swipe space bar vertically: swipe up to open clipboard, swipe down to hide keyboard. On by default. Colloquial Arabic: 'فعّل سحب المسافة فوق وتحت' / 'مسافة فوق وتحت' / 'vertical space swipe' -> true; 'أوقف السحب الرأسي للمسافة' -> false"),
+        SettingSpec(SettingId.AutoSpacePunctuation, SettingKind.Bool,
+            "Smart auto-space after punctuation (.,!?)]} ،؛؟): deletes one trailing ASCII space or ZWSP and places one after unless already present (never ASCII : or ;, nor URL fields). On by default. Colloquial Arabic: 'فعّل المسافة التلقائية بعد الترقيم', 'مسافة بعد النقطة', 'مسافة بعد الفاصلة' -> true; 'أوقف المسافة التلقائية للترقيم' -> false. English: 'auto space after punctuation', 'smart spacing' -> true/false"),
+        SettingSpec(SettingId.QuickPeriod, SettingKind.Bool,
+            "Quick period on double-space: two quick Space taps after a word insert '. ' (or '.' if Auto-space is off), skipping punctuation/newlines. On by default. Colloquial Arabic: 'فعّل النقطة السريعة', 'مسافتين يحطون نقطة', 'نقطتين بالمسافة المزدوجة' -> true; 'أوقف النقطة السريعة' -> false. English: 'double space for period', 'quick period' -> true/false"),
+        SettingSpec(SettingId.EnterTrimsTrailingSpace, SettingKind.Bool,
+            "Trim one trailing space (ASCII space, NBSP, ZWSP, U+0F0B/U+0F0C) when pressing Enter at end of text. Independent of Auto-space and Quick period. On by default. Colloquial Arabic: 'فعّل حذف المسافة عند إنتر', 'نظف المسافة الأخيرة قبل سطر جديد' -> true; 'أوقف حذف المسافة عند إنتر' -> false. English: 'trim trailing space on enter' -> true/false"),
         SettingSpec(SettingId.HoldSpace, SettingKind.Choice(listOf("cursor", "languages", "dictation")),
             "What holding the space bar still does: cursor (trackpad to move cursor), languages (language picker), dictation (voice dictation)"),
         SettingSpec(SettingId.GlobeKey, SettingKind.Bool,
@@ -349,6 +358,9 @@ internal object AiSettingsAgent {
         sb.append("- \"ثيم تباين عالي\" / \"High Contrast theme\" => {\"id\":\"key_color\",\"value\":\"high_contrast\"}\n")
         sb.append("- \"كبّر خط المفاتيح\" / \"تكبير خط الكيبورد\" / \"large key text\" => {\"id\":\"key_text_scale\",\"value\":\"large\"}; 'خط مفاتيح كبير جداً' / 'extra large key text' -> extra_large; 'الحجم العادي لخط المفاتيح' -> normal\n")
         sb.append("- \"سحب المسافة فوق وتحت\" / \"vertical space gesture\" => {\"id\":\"space_swipe_vertical\",\"value\":true}\n")
+        sb.append("- \"فعّل المسافة التلقائية بعد الترقيم\" / \"auto space after punctuation\" => {\"id\":\"auto_space_punctuation\",\"value\":true}\n")
+        sb.append("- \"فعّل النقطة السريعة بالمسافة المزدوجة\" / \"quick period on double space\" => {\"id\":\"quick_period\",\"value\":true}\n")
+        sb.append("- \"فعّل حذف المسافة الأخيرة عند Enter\" / \"trim trailing space on enter\" => {\"id\":\"enter_trims_trailing_space\",\"value\":true}\n")
         sb.append("- \"لقطات الشاشة تلقائياً للحافظة\" / \"auto screenshots\" => {\"id\":\"clipboard_screenshots\",\"value\":true}\n")
         sb.append("- \"انتهاء صلاحية البطاقات والآيبان بعد 24 ساعة\" / \"expire cards 24h\" => {\"id\":\"clipboard_expire_sensitive\",\"value\":true}\n")
         sb.append("- \"مسافة مريحة تحت الكيبورد\" / \"space below keyboard\" => {\"id\":\"keyboard_bottom_space\",\"value\":\"comfortable\"}\n")

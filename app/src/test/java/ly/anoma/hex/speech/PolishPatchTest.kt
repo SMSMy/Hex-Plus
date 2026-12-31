@@ -116,7 +116,7 @@ class PolishPatchTest {
         override fun unregisterOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 
-    private fun prefs() = TypingPreferences(FakePrefs())
+    private fun prefs() = TypingPreferences(FakePrefs()).apply { autoSpacePunctuation = false }
 
     private fun engine(
         target: KeyboardTextTarget,

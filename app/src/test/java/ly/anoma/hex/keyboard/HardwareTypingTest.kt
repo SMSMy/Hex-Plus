@@ -140,7 +140,7 @@ class HardwareTypingTest {
         val surface = RecordingSurface()
         val engine = KeyboardEngine(
             target = editor,
-            feedback = TypingPreferences(MemoryPrefs()),
+            feedback = TypingPreferences(MemoryPrefs()).apply { autoSpacePunctuation = false },
             layoutLanguage = { Spoken.English },
             typingLanguage = { "en" },
             loadDecoder = { SpatialDecoder(model) },

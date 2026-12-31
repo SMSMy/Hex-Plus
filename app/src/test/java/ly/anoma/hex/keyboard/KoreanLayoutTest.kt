@@ -101,7 +101,7 @@ class KoreanLayoutTest {
         val editor = ComposingEditor(initial)
         val engine = KeyboardEngine(
             target = editor,
-            feedback = TypingPreferences(MemoryPrefs()),
+            feedback = TypingPreferences(MemoryPrefs()).apply { autoSpacePunctuation = false },
             layoutLanguage = { layout },
             typingLanguage = { null },
             loadDecoder = { error("Korean has no typing model") },

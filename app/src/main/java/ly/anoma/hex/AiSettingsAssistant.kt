@@ -122,6 +122,9 @@ internal object HexSettingsAdapter {
             SettingId.KeyboardHeight to SettingValue.Choice(typing.height.key),
             SettingId.SpaceSlide to SettingValue.Choice(typing.spaceSlide.key),
             SettingId.SpaceSwipeVertical to SettingValue.Bool(typing.spaceSwipeVertical),
+            SettingId.AutoSpacePunctuation to SettingValue.Bool(typing.autoSpacePunctuation),
+            SettingId.QuickPeriod to SettingValue.Bool(typing.quickPeriod),
+            SettingId.EnterTrimsTrailingSpace to SettingValue.Bool(typing.enterTrimsTrailingSpace),
             SettingId.HoldSpace to SettingValue.Choice(typing.holdSpace.key),
             SettingId.GlobeKey to SettingValue.Bool(typing.globeKey),
             SettingId.Autocorrect to SettingValue.Bool(typing.autocorrect),
@@ -307,6 +310,9 @@ internal object HexSettingsAdapter {
                 }
                 SettingId.SpaceSlide -> (value as? SettingValue.Choice)?.let { typing.spaceSlide = SpaceSlide.of(it.value) }
                 SettingId.SpaceSwipeVertical -> (value as? SettingValue.Bool)?.let { typing.spaceSwipeVertical = it.value }
+                SettingId.AutoSpacePunctuation -> (value as? SettingValue.Bool)?.let { typing.autoSpacePunctuation = it.value }
+                SettingId.QuickPeriod -> (value as? SettingValue.Bool)?.let { typing.quickPeriod = it.value }
+                SettingId.EnterTrimsTrailingSpace -> (value as? SettingValue.Bool)?.let { typing.enterTrimsTrailingSpace = it.value }
                 SettingId.HoldSpace -> (value as? SettingValue.Choice)?.let { typing.holdSpace = HoldSpace.of(it.value) }
                 SettingId.GlobeKey -> (value as? SettingValue.Bool)?.let { typing.globeKey = it.value }
                 SettingId.Autocorrect -> (value as? SettingValue.Bool)?.let { typing.autocorrect = it.value }
@@ -441,6 +447,9 @@ internal object HexSettingsAdapter {
         SettingId.KeyboardHeight -> R.string.settings_keyboard_height
         SettingId.SpaceSlide -> R.string.settings_space_slide
         SettingId.SpaceSwipeVertical -> R.string.space_swipe_vertical_title
+        SettingId.AutoSpacePunctuation -> R.string.settings_auto_space_punctuation
+        SettingId.QuickPeriod -> R.string.settings_quick_period
+        SettingId.EnterTrimsTrailingSpace -> R.string.settings_enter_trims_trailing_space
         SettingId.HoldSpace -> R.string.hold_space
         SettingId.GlobeKey -> R.string.settings_globe_key
         SettingId.Autocorrect -> R.string.settings_autocorrect

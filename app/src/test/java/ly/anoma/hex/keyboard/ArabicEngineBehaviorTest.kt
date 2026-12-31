@@ -151,7 +151,38 @@ class ArabicEngineBehaviorTest {
         engine.pickSuggestion("مرحبا")
         assertEquals("مرحبا ", editor.text.toString())
         engine.type("،")
-        assertEquals("مرحبا،", editor.text.toString())
+        assertEquals("مرحبا، ", editor.text.toString())
+
+        // With auto-space off, the legacy no-trailing-space behavior is preserved.
+        val prefsOff = TypingPreferences(MemoryPrefs()).apply {
+            predictiveText = true
+            arabicLearnWords = true
+            keyboardTools = false
+            marksKeepSpace = false
+            autoSpacePunctuation = false
+        }
+        val offEd = FakeEditor("")
+        val offEng = KeyboardEngine(
+            target = offEd,
+            feedback = prefsOff,
+            layoutLanguage = { Spoken.Arabic },
+            typingLanguage = { null },
+            loadDecoder = { error("Arabic literal layout must not load spatial decoder") },
+            clock = { 1_000L },
+            main = null,
+            arabicPredictor = { ArabicPredictor(baseDict = emptyList(), phrases = emptyList()) },
+        ).also {
+            it.startInput(EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                initialSelStart = 0
+                initialSelEnd = 0
+            })
+            it.configureTyping()
+        }
+        offEng.pickSuggestion("مرحبا")
+        assertEquals("مرحبا ", offEd.text.toString())
+        offEng.type("،")
+        assertEquals("مرحبا،", offEd.text.toString())
     }
 
     @Test fun showArabicSuggestionsSuppressesStartersAfterNonArabicText() {

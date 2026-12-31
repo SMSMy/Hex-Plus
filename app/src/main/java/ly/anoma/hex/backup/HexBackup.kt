@@ -271,6 +271,7 @@ internal object HexBackupStore {
         "keyboardFont", "keyTextScale", "idleBarMode", "keyboardBottomSpace", "servicesHubOrder", "quickBarKeys",
         "selectionTools", "translateLongPressEnter", "translateTarget", "appProfiles", "inlineCalculator",
         "smartPasteCleanLinks", "coachTips", "spaceSlide", "spaceSwipeVertical", "holdSpace", "globeKey", "hexKeyLeft",
+        "autoSpacePunctuation", "quickPeriod", "enterTrimsTrailingSpace",
         "keyboardHeight", "holdDelay", "autoCapitalize", "autocorrect", "spatial", "swipe", "popups", "haptics",
         "clipboardExpireSensitive",
     )

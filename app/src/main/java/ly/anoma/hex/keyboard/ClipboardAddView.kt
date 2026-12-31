@@ -60,9 +60,9 @@ internal class ClipboardAddView(
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f)
         useKeyFont(450, paints.usePlexFont)
         setTextColor(ink)
+        gravity = Gravity.CENTER_VERTICAL
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
-        includeFontPadding = false
         textDirection = View.TEXT_DIRECTION_ANY_RTL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -71,8 +71,8 @@ internal class ClipboardAddView(
         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
         useKeyFont(450, paints.usePlexFont)
         setTextColor(quiet)
+        gravity = Gravity.CENTER_VERTICAL
         isSingleLine = true
-        includeFontPadding = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val saveKey: TextView
@@ -125,7 +125,6 @@ internal class ClipboardAddView(
             setTextColor(if (primary) paints.accentInk else ink)
             gravity = Gravity.CENTER
             maxLines = 1
-            includeFontPadding = false
             setPadding(dp(8f), 0, dp(8f), 0)
             isFocusable = true
             background = if (primary) GradientDrawable().apply {

@@ -81,6 +81,7 @@ private val HELP_ENTRIES: List<HelpEntry> = listOf(
     HelpEntry("inline_calc", R.string.help_cat_tools, R.string.help_inline_calc_title, R.string.help_inline_calc_body, R.string.help_inline_calc_kw),
     HelpEntry("undo_profiles", R.string.help_cat_tools, R.string.help_undo_profiles_title, R.string.help_undo_profiles_body, R.string.help_undo_profiles_kw),
     HelpEntry("keyboard_shape", R.string.help_cat_typing, R.string.help_keyboard_shape_title, R.string.help_keyboard_shape_body, R.string.help_keyboard_shape_kw),
+    HelpEntry("smart_spacing", R.string.help_cat_typing, R.string.help_smart_spacing_title, R.string.help_smart_spacing_body, R.string.help_smart_spacing_kw),
     // 5. Themes & Material You
     HelpEntry("themes_material", R.string.help_cat_themes, R.string.help_themes_material_title, R.string.help_themes_material_body, R.string.help_themes_material_kw),
     HelpEntry("themes_font_shape", R.string.help_cat_themes, R.string.help_themes_font_shape_title, R.string.help_themes_font_shape_body, R.string.help_themes_font_shape_kw),

@@ -182,7 +182,6 @@ internal class AssistantPanel(
             setTextColor(color)
             this.maxLines = maxLines
             ellipsize = TextUtils.TruncateAt.END
-            includeFontPadding = false
             setLineSpacing(0f, 1.1f)
             textDirection = TEXT_DIRECTION_ANY_RTL
         }
@@ -226,7 +225,6 @@ internal class AssistantPanel(
             content.addView(TextView(context).apply {
                 text = context.getString(titleRes)
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f); useInter(500); setTextColor(paints.quiet)
-                includeFontPadding = false
                 setPadding(dp(2f), dp(1f), dp(2f), dp(2f))
             })
             var i = 0
@@ -334,7 +332,6 @@ internal class AssistantPanel(
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
             useInter(450)
             setTextColor(paints.ink)
-            includeFontPadding = false
             setLineSpacing(0f, 1.15f)
             textDirection = TEXT_DIRECTION_ANY_RTL
             background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(paints.surfaceAlt) }

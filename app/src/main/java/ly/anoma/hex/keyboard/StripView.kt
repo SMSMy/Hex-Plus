@@ -392,7 +392,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         copyLabel.apply {
             useKeyFont(500, paints.usePlexFont); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(190)
         }
         copyIcon.setImageResource(R.drawable.ic_clipboard)
@@ -533,7 +533,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
                 setTextColor(paints.accentInk)
                 maxLines = 1
-                includeFontPadding = false
             })
             setOnClickListener {
                 host.flushRollover()
@@ -585,7 +584,6 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
                 setTextColor(0xFFFFFFFF.toInt())
                 maxLines = 1
-                includeFontPadding = false
             }
             addView(updateText, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             visibility = GONE

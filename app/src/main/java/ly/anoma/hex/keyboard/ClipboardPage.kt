@@ -151,8 +151,8 @@ internal class ClipboardPage(
             val (f, labelRes) = pair
             val active = f == filter
             val chip = text(s(labelRes), 12.5f, if (active) 600 else 450, if (active) paints.accentInk else paints.ink).apply {
-                gravity = Gravity.CENTER; isFocusable = true; includeFontPadding = false
-                setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
+                gravity = Gravity.CENTER; isFocusable = true; includeFontPadding = true
+                setPadding(dp(11f), 0, dp(11f), 0)
                 background = GradientDrawable().apply {
                     cornerRadius = dp(13f).toFloat()
                     setColor(if (active) paints.accent else paints.key)
@@ -163,12 +163,12 @@ internal class ClipboardPage(
                     redraw()
                 }
             }
-            chips.addView(chip, LinearLayout.LayoutParams(-2, dp(28f)).apply {
+            chips.addView(chip, LinearLayout.LayoutParams(-2, dp(30f)).apply {
                 if (idx > 0) marginStart = dp(5f)
             })
         }
         scroll.addView(chips)
-        body.addView(scroll, LinearLayout.LayoutParams(-1, dp(32f)).apply {
+        body.addView(scroll, LinearLayout.LayoutParams(-1, dp(34f)).apply {
             val side = dp(KeyboardMetrics.SIDE + KeyboardMetrics.GAP / 2)
             marginStart = side; marginEnd = side; bottomMargin = dp(4f)
         })

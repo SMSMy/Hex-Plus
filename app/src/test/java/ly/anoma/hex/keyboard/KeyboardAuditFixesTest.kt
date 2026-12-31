@@ -265,6 +265,7 @@ class KeyboardAuditFixesTest {
 
         // Picked suggestion + comma when before() lags right after pickSuggestion's commit.
         val pick = Harness("")
+        pick.prefs.autoSpacePunctuation = false
         pick.tap("hel")
         pick.editor.lagBeforeReadOnCommit = true
         pick.engine.pickSuggestion("Hello")
@@ -417,6 +418,7 @@ class KeyboardAuditFixesTest {
 
     @Test fun punctuationAutocorrectSupportsBackspaceUndoAndBlocksRepeatedRejections() {
         val h = Harness("say ")
+        h.prefs.autoSpacePunctuation = false
         h.tap("teh")
         h.engine.type(".")
         assertEquals("say the.", h.editor.text.toString())

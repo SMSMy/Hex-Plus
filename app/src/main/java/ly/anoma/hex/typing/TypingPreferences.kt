@@ -323,6 +323,18 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var spaceSwipeVertical: Boolean
         get() = prefs.getBoolean(SPACE_SWIPE_VERTICAL, true)
         set(value) { prefs.edit().putBoolean(SPACE_SWIPE_VERTICAL, value).apply() }
+    /** Settings › Keyboard › Smart auto-space after punctuation (.,!?)]} ،؛؟): deletes one trailing space/ZWSP and adds one after unless already present. On by default. */
+    var autoSpacePunctuation: Boolean
+        get() = prefs.getBoolean(AUTO_SPACE_PUNCTUATION, true)
+        set(value) { prefs.edit().putBoolean(AUTO_SPACE_PUNCTUATION, value).apply() }
+    /** Settings › Keyboard › Quick period on double-space: two quick taps of Space insert ". " (or "." when Auto-space is off). On by default. */
+    var quickPeriod: Boolean
+        get() = prefs.getBoolean(QUICK_PERIOD, true)
+        set(value) { prefs.edit().putBoolean(QUICK_PERIOD, value).apply() }
+    /** Settings › Keyboard › Trim one trailing space when pressing Enter at end of text. On by default, independent of Auto-space & Quick period. */
+    var enterTrimsTrailingSpace: Boolean
+        get() = prefs.getBoolean(ENTER_TRIMS_TRAILING_SPACE, true)
+        set(value) { prefs.edit().putBoolean(ENTER_TRIMS_TRAILING_SPACE, value).apply() }
     /** Settings › Keyboard › Globe key in place of emoji: tap switches language, hold opens emoji. On by default. */
     var globeKey: Boolean
         get() = prefs.getBoolean(GLOBE_KEY, true)
@@ -604,6 +616,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val HOLD_SPACE = "holdSpace"
         const val SPACE_SLIDE = "spaceSlide"
         const val SPACE_SWIPE_VERTICAL = "spaceSwipeVertical"
+        const val AUTO_SPACE_PUNCTUATION = "autoSpacePunctuation"
+        const val QUICK_PERIOD = "quickPeriod"
+        const val ENTER_TRIMS_TRAILING_SPACE = "enterTrimsTrailingSpace"
         const val GLOBE_KEY = "globeKey"
         const val VOLUME_IN_MENU = "volumeInMenu"
         const val RECENT_LANGUAGES_FIRST = "recentLanguagesFirst"

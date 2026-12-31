@@ -296,6 +296,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val holdSpace = remember(revision) { typing.holdSpace }
     val spaceSlide = remember(revision) { typing.spaceSlide }
     val spaceSwipeVertical = remember(revision) { typing.spaceSwipeVertical }
+    val autoSpacePunctuation = remember(revision) { typing.autoSpacePunctuation }
+    val quickPeriod = remember(revision) { typing.quickPeriod }
+    val enterTrimsTrailingSpace = remember(revision) { typing.enterTrimsTrailingSpace }
     val globeKey = remember(revision) { typing.globeKey }
     val arabicStyle = remember(revision) { typing.arabicStyle }
     val arabicHarakatKey = remember(revision) { typing.arabicHarakatKey }
@@ -783,6 +786,12 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 value = stringResource(spaceSlide.label), action = { open(Page.SpaceSlide) })
                             Rule(); Toggle(stringResource(R.string.space_swipe_vertical_title),
                                 stringResource(R.string.space_swipe_vertical_detail), spaceSwipeVertical, noteLines = 3) { typing.spaceSwipeVertical = it }
+                            Rule(); Toggle(stringResource(R.string.settings_auto_space_punctuation),
+                                stringResource(R.string.settings_auto_space_punctuation_detail), autoSpacePunctuation, noteLines = 3) { typing.autoSpacePunctuation = it }
+                            Rule(); Toggle(stringResource(R.string.settings_quick_period),
+                                stringResource(R.string.settings_quick_period_detail), quickPeriod, noteLines = 3) { typing.quickPeriod = it }
+                            Rule(); Toggle(stringResource(R.string.settings_enter_trims_trailing_space),
+                                stringResource(R.string.settings_enter_trims_trailing_space_detail), enterTrimsTrailingSpace, noteLines = 3) { typing.enterTrimsTrailingSpace = it }
                             Rule(); Toggle(stringResource(R.string.settings_globe_key),
                                 stringResource(R.string.settings_globe_key_detail), globeKey) { typing.globeKey = it }
                             Rule(); Toggle(stringResource(R.string.settings_auto_capitalisation), stringResource(R.string.settings_auto_capitalisation_detail),

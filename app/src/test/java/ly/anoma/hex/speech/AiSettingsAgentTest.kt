@@ -24,7 +24,7 @@ class AiSettingsAgentTest {
 
     @Test fun catalogCoversEveryWhitelistedSettingAndNeverExposesSecretsOrForeignLanguages() {
         assertEquals(SettingId.entries.size, SettingsCatalog.specs.size)
-        assertEquals(70, SettingId.entries.size)
+        assertEquals(73, SettingId.entries.size)
         val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
         for (id in SettingId.entries) {
             assertTrue("Prompt missing ${id.id}", prompt.contains("- ${id.id} |"))
@@ -573,5 +573,40 @@ class AiSettingsAgentTest {
             assertEquals(1, parsedMode.changes.size)
             assertEquals(mode, (parsedMode.changes[0].to as SettingValue.Choice).value)
         }
+    }
+
+    @Test fun parsesSmartSpacingSettings0391() {
+        val raw = """
+            {
+              "status": "apply",
+              "reply": "تم تفعيل المسافة التلقائية بعد الترقيم.",
+              "changes": [
+                {"id": "auto_space_punctuation", "value": true},
+                {"id": "quick_period", "value": false},
+                {"id": "enter_trims_trailing_space", "value": true}
+              ]
+            }
+        """.trimIndent()
+        val snap = baseSnapshot() + mapOf(
+            SettingId.AutoSpacePunctuation to SettingValue.Bool(false),
+            SettingId.QuickPeriod to SettingValue.Bool(true),
+            SettingId.EnterTrimsTrailingSpace to SettingValue.Bool(false),
+        )
+        val parsed = AiSettingsAgent.parsePlan(raw, snap) as SettingsPlanResult.Valid
+        assertEquals(SettingsPlanStatus.Ready, parsed.status)
+        assertEquals(0, parsed.rejectedCount)
+        assertEquals(3, parsed.changes.size)
+        val byId = parsed.changes.associate { it.id to it.to }
+        assertEquals(SettingValue.Bool(true), byId[SettingId.AutoSpacePunctuation])
+        assertEquals(SettingValue.Bool(false), byId[SettingId.QuickPeriod])
+        assertEquals(SettingValue.Bool(true), byId[SettingId.EnterTrimsTrailingSpace])
+
+        val prompt = AiSettingsAgent.systemPrompt(baseSnapshot())
+        for (id in listOf("auto_space_punctuation", "quick_period", "enter_trims_trailing_space")) {
+            assertTrue("Prompt missing $id", prompt.contains("- $id |"))
+        }
+        assertTrue(prompt.contains("المسافة التلقائية بعد الترقيم"))
+        assertTrue(prompt.contains("النقطة السريعة"))
+        assertTrue(prompt.contains("حذف المسافة الأخيرة عند Enter"))
     }
 }

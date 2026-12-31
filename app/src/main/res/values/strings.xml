@@ -1147,4 +1147,15 @@
     <string name="help_gestures_guide_title">Gestures guide</string>
     <string name="help_gestures_guide_body">• Space bar horizontal swipe: switch Arabic/English (or move cursor if selected in settings). • Space bar swipe down: hide keyboard. • Space bar swipe up: open Clipboard (disabled in password fields). • Hold space bar: move cursor trackpad (or dictate according to Hold space setting). • Two-finger keyboard gestures: spread to split/expand, pinch to merge/dock, slide sideways to switch one-handed side. • Hold a key: hamzas, digits, punctuation, and symbols. • Swipe Delete left: delete words or characters.</string>
     <string name="help_gestures_guide_kw">gestures guide space swipe vertical clipboard hide keyboard split one handed hold key إيماءات دليل مسافة فوق تحت</string>
+
+    <!-- 0.3.9.1-plus: Smart spacing policies -->
+    <string name="settings_auto_space_punctuation">Auto-space after punctuation</string>
+    <string name="settings_auto_space_punctuation_detail">After .,!?)]} ،؛؟ deletes one preceding ASCII space or ZWSP and places a space after the mark unless one already follows.</string>
+    <string name="settings_quick_period">Quick period on double-space</string>
+    <string name="settings_quick_period_detail">Two quick Space taps after a word insert “. ” (or “.” if Auto-space is off). Skipped after punctuation or line breaks.</string>
+    <string name="settings_enter_trims_trailing_space">Trim trailing space on Enter</string>
+    <string name="settings_enter_trims_trailing_space_detail">Removes one trailing space at the end of text when pressing Enter. Works independently of Auto-space and Quick period.</string>
+    <string name="help_smart_spacing_title">Smart spacing &amp; quick period</string>
+    <string name="help_smart_spacing_body">Three independent options in Settings › Keyboard: • Auto-space after punctuation (.,!?)]} ،؛؟) removes one trailing space/ZWSP before the mark and adds one after unless already followed by space. • Quick period inserts “. ” on a fast double-space after a word (never after punctuation or inside URLs). • Trim trailing space on Enter removes one final space (or NBSP/ZWSP) only at the end of text.</string>
+    <string name="help_smart_spacing_kw">smart spacing auto space punctuation quick period double space enter trim مسافة تلقائية نقطة سريعة ترقيم إنتر</string>
 </resources>
