@@ -168,8 +168,14 @@ $releaseNotes = if ($Notes) { $Notes } else {
 "@
 }
 
-gh release create $tag $apkPath --repo $Repo --target $Branch --title "Hex+ $version" --notes $releaseNotes
-if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+$notesFile = [System.IO.Path]::GetTempFileName()
+try {
+    [System.IO.File]::WriteAllText($notesFile, $releaseNotes, [System.Text.UTF8Encoding]::new($false))
+    & gh release create $tag $apkPath --repo $Repo --target $Branch --title "Hex+ $version" --notes-file $notesFile
+    if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+} finally {
+    if (Test-Path -LiteralPath $notesFile) { Remove-Item -Force -LiteralPath $notesFile }
+}
 [System.IO.File]::WriteAllText((Join-Path $root 'latest.json'), $latest, [System.Text.UTF8Encoding]::new($false))
 Write-Host "Wrote latest.json (version=$version, code=$code, size=$($item.Length), sha256=$sha256)"
 Write-Host "Release published: https://github.com/$Repo/releases/tag/$tag"
